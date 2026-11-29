@@ -712,13 +712,20 @@ function fileBilan(hub: Hub, fiche: Improvement, outcome: "atteint" | "partiel" 
   void hub.post(OWNER_CHAT, `Auto-amélioration : bilan de « ${fiche.title} » — ${label}. ${note}`, "system", "health");
 }
 
-/** Une fiche 'launched' dont la PR du groupe est fusionnée passe 'merged' (jamais fusionné par Clark). */
+/** Une fiche 'launched' dont la PR du groupe est fusionnée passe 'merged' (jamais fusionné par Clark) ; groupe jeté : 'detected'. */
 export function detectMerges(hub: Hub, now: Date): void {
   const { store } = hub.deps;
   for (const fiche of store.improve.fiches(["launched"])) {
     if (fiche.group_id == null) continue;
     const group = store.dev.group(fiche.group_id);
-    if (!group?.pr_status) continue;
+    // Groupe jeté (ou disparu) sans PR fusionnée : la fiche n'a plus de suite. Elle redevient « détectée »,
+    // sinon elle bloque toute nouvelle proposition (une seule à la fois).
+    if (!group || group.status === "discarded") {
+      store.improve.setStatus(fiche.source, fiche.signature, "detected", now);
+      void hub.post(OWNER_CHAT, `Auto-amélioration : le groupe de « ${fiche.title} » a été jeté, la fiche est remise de côté. Elle ne sera reproposée que si le problème revient.`, "system", "health");
+      continue;
+    }
+    if (!group.pr_status) continue;
     let pr: PrStatus;
     try {
       pr = JSON.parse(group.pr_status) as PrStatus;
