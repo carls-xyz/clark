@@ -985,3 +985,19 @@ test("retour arrière réel : le script figé (data/) porte la version CANDIDATE
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("auto-amélioration : groupe jeté sans PR → la fiche lancée redevient détectée et ne bloque plus les propositions", () => {
+  const { hub } = setup();
+  const store = hub.deps.store;
+  store.improve.upsertFiche({ signature: "jete", source: "task", title: "Tâches en échec", examples: ["échec"], before: { days: [{ day: "2026-11-24", count: 6 }], total: 6 }, status: "proposed" });
+  const fid = store.improve.fiche("task", "jete")!.id;
+  const projectId = store.dev.addProject({ name: "clark-jete", path: "/clark-jete", baseBranch: "main" });
+  const groupId = store.dev.createGroup({ projectId, title: "Auto-amélioration : jete", instruction: "x", engine: "claude", planWorktree: "/plan" });
+  store.improve.decide(fid, "launched", NOW, groupId);
+  detectMerges(hub, NOW);
+  assert.equal(store.improve.get(fid)?.status, "launched", "groupe encore ouvert : rien ne change");
+  store.dev.updateGroup(groupId, { status: "discarded" });
+  detectMerges(hub, NOW);
+  assert.equal(store.improve.get(fid)?.status, "detected");
+  assert.deepEqual(store.improve.fiches(["launched"]), []);
+});

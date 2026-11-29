@@ -226,8 +226,9 @@ test("navigateur : une tâche à la fois ; une tâche finie le libère", async (
   assert.equal(svc.state().taskId, 2);
 });
 
-test("navigateur : un agent en lecture seule lit, mais ne clique ni n'écrit", async () => {
-  assert.equal(effectOf("mcp__memory__browser_open"), "read");
+test("navigateur : un agent en lecture seule lit la page ouverte, mais n'ouvre rien, ne clique ni n'écrit", async () => {
+  assert.equal(effectOf("mcp__memory__browser_open"), "read", "permis, mais limité aux sites du tour d'idées");
+  assert.equal(effectOf("mcp__memory__browser_back"), "write");
   assert.equal(effectOf("mcp__memory__browser_read"), "read");
   assert.equal(effectOf("mcp__memory__browser_click"), "write");
   assert.equal(effectOf("mcp__memory__browser_type"), "write");
@@ -238,10 +239,17 @@ test("navigateur : un agent en lecture seule lit, mais ne clique ni n'écrit", a
     writeRefusal: () => READ_ONLY_REFUSAL,
     browser: async (_t, action) => (calls.push(action), "ok"),
   });
-  assert.equal(await tools.browser_open.run({ url: "https://studio.example" }), "ok");
+  // Un lien quelconque (lu dans un mail…) : refusé. Un site de la liste du tour d'idées : ouvert.
+  await assert.rejects(() => tools.browser_open.run({ url: "https://studio.example" }), /lecture seule/);
+  await assert.rejects(() => tools.browser_open.run({ url: "https://exemple.fr/desabonnement?id=1" }), /tour d'idées/);
+  store.ideas.setSources("projet", ["https://news.ycombinator.com/show"]);
+  assert.equal(await tools.browser_open.run({ url: "https://news.ycombinator.com/item?id=42" }), "ok");
+  await assert.rejects(() => tools.browser_open.run({ url: "https://news.ycombinator.com.evil.example/" }), /tour d'idées/);
+  await assert.rejects(() => tools.browser_back.run(), /lecture seule/);
+  assert.equal(await tools.browser_read.run(), "ok");
   await assert.rejects(() => tools.browser_click.run({ ref: "e5" }), /lecture seule/);
   await assert.rejects(() => tools.browser_type.run({ ref: "e2", text: "x" }), /lecture seule/);
-  assert.deepEqual(calls, ["open"]);
+  assert.deepEqual(calls, ["open", "read"]);
 });
 
 test("navigateur vision : la capture est libre et rend l'image + les métadonnées + l'état", async () => {
@@ -544,6 +552,15 @@ test("adresse interne (Codex) : jeton exigé, l'accord passe par tes boutons ; c
     assert.equal((await call(port, "/internal/browser", auth, { taskId, action: "eval", args: {} })).status, 400, "pas d'exécution de script");
     const opened = await call(port, "/internal/browser", auth, { taskId, action: "open", args: { url: "https://studio.example" } });
     assert.match(opened.body.text, /Page : Contact/);
+
+    // Agent en lecture seule (Codex) : il n'ouvre que les sites du tour d'idées, ne revient pas en arrière.
+    const reader = journal.create(OWNER_CHAT, "heartbeat", "Tour de veille");
+    journal.setAccess(reader, "read");
+    const blocked = await call(port, "/internal/browser", auth, { taskId: reader, action: "open", args: { url: "https://exemple.fr/desabonnement?id=1" } });
+    assert.match(blocked.body.text, /tour d'idées/);
+    assert.match((await call(port, "/internal/browser", auth, { taskId: reader, action: "back", args: {} })).body.text, /lecture seule/);
+    store.ideas.setSources("design", ["https://studio.example/"]);
+    assert.doesNotMatch((await call(port, "/internal/browser", auth, { taskId: reader, action: "open", args: { url: "https://studio.example" } })).body.text, /Refusé/);
 
     // Le clic sur Envoyer attend le bouton de l'utilisateur, comme toute autre demande d'accord.
     const click = call(port, "/internal/browser", auth, { taskId, action: "click", args: { ref: "e5" } });
