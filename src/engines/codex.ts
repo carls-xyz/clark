@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { paths } from "../config.ts";
 import { failMidRun, type Deps, type RunResult, type executeTask } from "../core/agent.ts";
 import { buildSystemPrompt } from "../core/prompt.ts";
-import { classify, READ_ONLY_REFUSAL, summarize } from "../policy/permissions.ts";
+import { classify, effectOf, READ_ONLY_REFUSAL, summarize } from "../policy/permissions.ts";
 import { Bindings } from "./bindings.ts";
 import { mergeQuota, readQuota, type Quota } from "./quota.ts";
 import type { ModelChoice } from "./choices.ts";
@@ -358,6 +358,44 @@ export function createCodexEngine(
       return ok;
     };
 
+    /**
+     * Accord pour un appel d'outil MCP, selon la politique de Clark : la même que pour le moteur
+     * Claude (src/policy/permissions.ts). Lecture seule : aucune écriture. Outils de Clark et serveurs
+     * déclarés en lecture seule : sans bouton, ils gardent leurs propres garde-fous (boîte d'envoi,
+     * accords du navigateur, refus d'écrire). Tout autre serveur : l'accord de l'utilisateur, à chaque appel.
+     */
+    const refused = new Set<string>();
+    const allowMcpTool = async (itemId: string, tool: string, input: Record<string, unknown>) => {
+      const tier = classify(tool, input, ROOTS);
+      if (readOnly && effectOf(tool) === "write") {
+        journal.recordStep({ taskId, toolUseId: itemId, tool, input, tier, status: "denied", attempt: run.attempt });
+        store.audit(tool, "denied-read-only", input);
+        refused.add(itemId);
+        return false;
+      }
+      if (tier === "auto") {
+        store.audit(tool, tier, input);
+        return true;
+      }
+      const ok = await ask(itemId, tool, input, summarize(tool, input));
+      if (!ok) refused.add(itemId);
+      return ok;
+    };
+    /**
+     * L'appel d'outil en cours auquel se rapporte une demande d'accord : même serveur, même outil. Deux
+     * appels du même outil peuvent être en cours ensemble : on prend celui qui a les mêmes arguments, et
+     * seulement un appel auquel on n'a pas encore répondu (le plus ancien) : une seconde demande pour le
+     * même appel ne vient pas de Codex, elle est refusée.
+     */
+    const answered = new Set<string>();
+    const pendingMcpCall = (server: string, tool: string, input: Record<string, unknown>): { id: string } | undefined => {
+      const running = [...items.values()].filter((i) => i.type === "mcpToolCall" && i.server === server && i.tool === tool && i.status === "inProgress");
+      const args = JSON.stringify(input);
+      const same = running.filter((i) => JSON.stringify(i.arguments ?? {}) === args);
+      const pool = same.length ? same : running;
+      return pool.find((i) => !answered.has(i.id));
+    };
+
     routes.set(threadId, async (req) => {
       const p = req.params ?? {};
       switch (req.method) {
@@ -384,8 +422,27 @@ export function createCodexEngine(
           const ok = await ask(p.itemId, "Edit", { file_path: files[0], files }, `Modification de fichiers :\n${files.join("\n") || "(fichiers non précisés)"}${root}${why}`);
           return { decision: ok ? "accept" : "decline" };
         }
-        case "mcpServer/elicitation/request":
-          return { action: "decline", content: null, _meta: null };
+        case "mcpServer/elicitation/request": {
+          // Deux demandes arrivent par ce canal. Un serveur MCP qui veut une saisie de l'utilisateur :
+          // toujours refusé. Et l'accord pour un appel d'outil MCP (`codex_approval_kind`) : Clark
+          // applique alors sa politique. Tout refuser privait Codex de la mémoire, des mails et de
+          // l'agenda, sans que l'utilisateur voie la moindre demande.
+          const decline = { action: "decline", content: null, _meta: null };
+          const meta = p._meta ?? {};
+          if (meta.codex_approval_kind !== "mcp_tool_call" || typeof p.serverName !== "string" || typeof meta.tool_name !== "string") return decline;
+          const tool = `mcp__${p.serverName}__${meta.tool_name}`;
+          const input = (meta.tool_params ?? {}) as Record<string, unknown>;
+          // La demande doit correspondre à un appel annoncé et encore en cours (son début la précède) :
+          // sans lui, rien ne prouve qu'elle vient de Codex, et rien ne pourrait être journalisé.
+          const item = pendingMcpCall(p.serverName, meta.tool_name, input);
+          if (!item) {
+            console.warn(`[clark] accord demandé pour ${tool} sans appel en cours : refusé`);
+            return decline;
+          }
+          answered.add(item.id);
+          // Accepté pour cet appel seulement : jamais « pour la session » ni « toujours » (`persist`).
+          return (await allowMcpTool(item.id, tool, input)) ? { action: "accept", content: {}, _meta: null } : decline;
+        }
         case "item/tool/requestUserInput": {
           // Codex demande l'accord pour un outil MCP (serveur réglé sur « demander ») : on le
           // transmet à l'utilisateur. Seulement « Allow » (cet appel) ou « Cancel » ; jamais
@@ -429,8 +486,9 @@ export function createCodexEngine(
           const step = stepOf(item);
           if (!step) return;
           announce(item); // au cas où le début n'aurait pas été vu
-          if (item.status === "declined") {
-            journal.recordStep({ taskId, toolUseId: item.id, tool: step.tool, input: step.input, tier: "ask", status: "denied", attempt: run.attempt });
+          if (item.status === "declined" || (refused.has(item.id) && item.status !== "completed")) {
+            // Refusé par Clark ou par l'utilisateur : « refusé », pas « en erreur » (Codex rend un échec pour un outil MCP décliné).
+            journal.recordStep({ taskId, toolUseId: item.id, tool: step.tool, input: step.input, tier: refused.has(item.id) ? classify(step.tool, step.input, ROOTS) : "ask", status: "denied", attempt: run.attempt });
           } else {
             journal.completeStep(item.id, outputOf(item), item.status === "failed");
           }

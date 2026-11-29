@@ -51,7 +51,7 @@ export function watchdogInstalled(home = homedir()): boolean {
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 /** Seuils : au-delà, un problème. */
-export const LIMITS = { queuedMinutes: 15, failures24h: 3, failureStreak: 3, backupHours: 36, repeatedError: 5, alertError: 20, quotaPercent: 90, freeGBWarn: 2, freeGBBad: 0.5 } as const;
+export const LIMITS = { queuedMinutes: 15, failures24h: 3, failureStreak: 3, toolStreak: 6, backupHours: 36, repeatedError: 5, alertError: 20, quotaPercent: 90, freeGBWarn: 2, freeGBBad: 0.5 } as const;
 
 const parseAt = (at: string) => Date.parse(`${at.replace(" ", "T")}Z`);
 
@@ -79,6 +79,31 @@ export function failureStreaks(rows: Finished[], sinceMs: number): { engine: str
       count++;
     }
     if (count >= LIMITS.failureStreak) out.push({ engine, count, cause: redactSecrets((first.result ?? "").replace(/\s+/g, " ").trim()).slice(0, 140) });
+  }
+  return out;
+}
+
+/** Combien d'étapes récentes du journal sont relues pour repérer des outils coupés (une dizaine de jours d'usage). */
+const TOOL_WINDOW = 3000;
+
+type ToolCall = { id: number; engine: string; status: string; output: string | null; updated_at: string };
+
+/**
+ * Outils coupés : par moteur, les derniers appels aux outils de Clark (mémoire, mails, agenda, coffre)
+ * qui ont tous fini en erreur, sans un seul réussi depuis. Les tâches, elles, passent pour réussies :
+ * un moteur privé de ses outils répond « rien à signaler » à chaque tour. Un refus de lecture seule
+ * n'est pas une panne : « denied » n'est pas relu, et une erreur « Refusé… » est ignorée.
+ */
+export function toolOutages(rows: ToolCall[], sinceMs: number): { engine: string; count: number; cause: string }[] {
+  const out: { engine: string; count: number; cause: string }[] = [];
+  for (const engine of new Set(rows.map((r) => r.engine))) {
+    // Un refus de lecture seule revient parfois en erreur (moteur Claude) : ce n'est pas une panne.
+    const mine = rows.filter((r) => r.engine === engine && !(r.output ?? "").startsWith("Refusé")).sort((a, b) => b.id - a.id);
+    const first = mine[0];
+    if (!first || first.status !== "error" || parseAt(first.updated_at) < sinceMs) continue;
+    const stop = mine.findIndex((r) => r.status !== "error");
+    const count = stop < 0 ? mine.length : stop;
+    if (count >= LIMITS.toolStreak) out.push({ engine, count, cause: redactSecrets((first.output ?? "").replace(/\s+/g, " ").trim()).slice(0, 100) });
   }
   return out;
 }
@@ -221,6 +246,21 @@ export function healthReport(hub: Hub, src: HealthSources) {
   for (const s of failureStreaks(finished, now.getTime() - 24 * HOUR)) {
     const label = s.engine === "claude" ? "Claude" : s.engine === "codex" ? "Codex" : s.engine;
     problems.push({ id: `echecs-suite:${s.engine}`, level: "warn", text: `${label} : les ${s.count} dernières tâches ont échoué de la même façon — ${s.cause}`, href: "#sante", alert: "normal" });
+  }
+
+  // Outils de Clark tous en erreur sur un moteur : il tourne sans mémoire, mails ni agenda, et ne le dit pas.
+  // Relu chaque minute : seulement les dernières étapes du journal, pas toute la table.
+  const calls = store.db
+    .prepare(
+      `SELECT s.id, t.engine, s.status, s.output, s.updated_at FROM steps s JOIN tasks t ON t.id = s.task_id
+       WHERE s.id > (SELECT COALESCE(MAX(id), 0) - ${TOOL_WINDOW} FROM steps) AND s.tool LIKE 'mcp__memory__%' AND t.engine IS NOT NULL AND s.status IN ('done', 'error')
+       ORDER BY s.id DESC`,
+    )
+    .all() as ToolCall[];
+  for (const o of toolOutages(calls, now.getTime() - 24 * HOUR)) {
+    const label = o.engine === "claude" ? "Claude" : o.engine === "codex" ? "Codex" : o.engine;
+    const many = o.count > 50 ? "plus de 50" : String(o.count);
+    problems.push({ id: `outils:${o.engine}`, level: "warn", text: `${label} : ses ${many} derniers appels aux outils de Clark (mémoire, mails, agenda) ont tous échoué — ${o.cause}`, href: "#sante", alert: "normal" });
   }
 
   // Erreurs répétées depuis le démarrage.
