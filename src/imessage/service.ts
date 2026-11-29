@@ -243,8 +243,10 @@ export class MessagesService {
   }
 }
 
+/** Début du message rendu quand iMessage est illisible : c'est une panne de l'outil, pas une réponse. */
+export const NO_ACCESS = "Je ne peux pas lire iMessage";
 export const accessText = () =>
-  `Je ne peux pas lire iMessage : il faut donner l'« accès complet au disque » à node (${nodeBinary()}) dans Réglages Système › Confidentialité et sécurité, puis redémarrer Clark.`;
+  `${NO_ACCESS} : il faut donner l'« accès complet au disque » à node (${nodeBinary()}) dans Réglages Système › Confidentialité et sécurité, puis redémarrer Clark.`;
 
 let current: MessagesService | null = null;
 export const setMessages = (m: MessagesService | null) => void (current = m);

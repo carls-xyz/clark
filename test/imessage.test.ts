@@ -14,7 +14,8 @@ import { connectIMessage } from "../src/gateway/imessage.ts";
 import { startWeb } from "../src/gateway/web.ts";
 import { appleDate, handleKey, MacMessages, textFromAttributedBody, toAppleDate } from "../src/imessage/backend.ts";
 import { MemoryMessages } from "../src/imessage/memory-backend.ts";
-import { CLARK_PREFIX, MessagesService, parseReply } from "../src/imessage/service.ts";
+import { accessText, CLARK_PREFIX, MessagesService, parseReply } from "../src/imessage/service.ts";
+import { memoryTools } from "../src/memory/tools.ts";
 import { Store } from "../src/memory/store.ts";
 import { effectOf, READ_ONLY_REFUSAL } from "../src/policy/permissions.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
@@ -262,4 +263,13 @@ test("base de Messages : la lecture réelle (requêtes SQL) sur une copie de son
   } finally {
     delete process.env.CLARK_IMESSAGE_DB;
   }
+});
+
+test("iMessage illisible (accès complet au disque) : l'outil échoue au lieu de rendre une lecture réussie", async () => {
+  const store = new Store(":memory:");
+  const tools = memoryTools(store, { taskId: () => 1, writeRefusal: () => null, messages: async () => accessText() });
+  await assert.rejects(() => tools.messages_recent.run({ hours: 48 }), /accès complet au disque/);
+  await assert.rejects(() => tools.messages_read.run({ chat: "c1" }), /accès complet au disque/);
+  const fine = memoryTools(store, { taskId: () => 1, writeRefusal: () => null, messages: async () => "Aucune conversation iMessage depuis 48 h." });
+  assert.equal(await fine.messages_recent.run({ hours: 48 }), "Aucune conversation iMessage depuis 48 h.");
 });
