@@ -20,7 +20,7 @@ import { formatEvents, listEvents, type CalendarEvent } from "../google/calendar
 import { goalOfLabel } from "../core/goals.ts";
 import { IDEAS_TOUR_LABEL } from "../core/ideas.ts";
 import { listSkills, readSkill } from "../skills/library.ts";
-import { BROWSER_WRITES, VISION_KEYS, VISION_WRITES, localBrowser, type BrowserAction, type VisionAction } from "../browser/service.ts";
+import { BROWSER_WRITES, readOnlyOpenRefusal, VISION_KEYS, VISION_WRITES, localBrowser, type BrowserAction, type VisionAction } from "../browser/service.ts";
 import { localMessages, NO_ACCESS } from "../imessage/service.ts";
 import { CHARLES_SOURCES, remindersOf, toSql } from "../core/reminders.ts";
 import { agentLabel, delegationsOf } from "../core/delegation.ts";
@@ -158,6 +158,10 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
   };
   const browse = async (action: BrowserAction, args: Record<string, unknown>) => {
     if (BROWSER_WRITES.has(action)) guard();
+    if (action === "open" && ctx.writeRefusal()) {
+      const refusal = readOnlyOpenRefusal(args.url, [...store.ideas.sources("projet"), ...store.ideas.sources("design")]);
+      if (refusal) throw new Error(refusal);
+    }
     const taskId = ctx.taskId();
     if (taskId === undefined) return "Refusé : je ne retrouve pas la tâche Clark qui utilise le navigateur.";
     return browserCall(taskId, action, args);

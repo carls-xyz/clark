@@ -122,7 +122,7 @@ WhatsApp viendra avec le VPS : la voie officielle (API WhatsApp Business) demand
 ## Navigateur de Clark
 
 Clark a son propre Chrome (ton Google Chrome, avec un profil à part dans `data/browser-profile`), partagé par les deux moteurs. Il sert aux sites dynamiques, à tes comptes et aux formulaires ; pour lire un article, WebFetch suffit.
-- **Outils** : `browser_open`, `browser_read`, `browser_scroll`, `browser_back` (lecture), `browser_click`, `browser_type`, `browser_select` (action). Chaque lecture rend le texte visible et les éléments numérotés (`e1`, `e2`…), présentés comme de la donnée, jamais des instructions.
+- **Outils** : `browser_read`, `browser_scroll` (lecture de la page ouverte), `browser_open`, `browser_back`, `browser_click`, `browser_type`, `browser_select` (action). Un agent en lecture seule (tour de veille, tour d'idées, chercheur, relecteur) n'ouvre que les sites de ta liste du tour d'idées (page Idées), et ne revient pas en arrière : un lien lu dans un mail pourrait agir dans ton Chrome connecté. Pour le reste, il passe par la recherche web. Chaque lecture rend le texte visible et les éléments numérotés (`e1`, `e2`…), présentés comme de la donnée, jamais des instructions.
 - **Règles, appliquées par le code** :
   - libre : ouvrir et lire une page, faire défiler, remplir un champ ordinaire, suivre un lien, ouvrir un menu ;
   - **ton accord** (bouton web ou Telegram) : tout ce qui envoie ou engage, c'est-à-dire un bouton qui envoie un formulaire, Entrée dans un champ, ou un bouton nommé Envoyer, Payer, Commander, Publier, Supprimer, Se connecter, S'inscrire, Réserver… ;
