@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -84,7 +84,27 @@ test("obsidian : Clark cherche et lit tout le coffre, mais n'écrit que dans Cla
   assert.match(writeVaultNote(root, "Cours/React", "écrasé", "replace"), /Refusé/);
   assert.match(writeVaultNote(root, "../hors-du-coffre", "x", "create"), /Refusé/);
   assert.match(writeVaultNote(root, "Clark/Mémoire/truc", "x", "create"), /Refusé/);
+  // Le disque du Mac ne distingue ni la casse ni les accents : ces chemins mènent au même dossier.
+  for (const p of ["Clark/mémoire/truc", "clark/MÉMOIRE/truc", "Clark/Memoire/truc"]) assert.match(writeVaultNote(root, p, "x", "create"), /Refusé/, p);
   assert.match(writeVaultNote(root, "Clark/Veille/2026-11-21", "# Veille", "create"), /créée/);
   assert.match(writeVaultNote(root, "Clark/Veille/2026-11-21", "Une trouvaille", "append"), /complétée/);
   assert.equal(readFileSync(join(root, "Clark", "Veille", "2026-11-21.md"), "utf8"), "# Veille\n\nUne trouvaille\n");
+});
+
+test("obsidian : dossier Mémoire renommé ou déplacé → aucun souvenir oublié, les notes reviennent", () => {
+  const root = vault();
+  const store = new Store(":memory:");
+  const ids = ["Le portfolio est en Next.js.", "Charles habite à Lyon.", "Charles cherche une alternance.", "Le Mac a 8 Go."].map((content) => store.remember({ kind: "fact", content }));
+  const logs: string[] = [];
+  const sync = new VaultSync(store, root, { log: (l: string) => logs.push(l) });
+  sync.sync();
+  renameSync(join(root, MEMORY_DIR), join(root, "Clark", "Mémoire ancienne"));
+  const r = sync.sync();
+  assert.equal(r.forgotten, 0);
+  for (const id of ids) assert.equal(store.get(id)?.archived, 0);
+  assert.equal(notesIn(root).filter((f) => /\(\d+\)/.test(f)).length, ids.length, "les notes sont réécrites");
+  assert.ok(logs.some((l) => /rien n'est oublié/.test(l)));
+  // Une seule note supprimée reste un oubli voulu.
+  unlinkSync(join(root, MEMORY_DIR, notesIn(root).find((f) => f.includes(`(${ids[0]})`))!));
+  assert.equal(sync.sync().forgotten, 1);
 });
