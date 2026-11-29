@@ -19,16 +19,22 @@ export function announcesNextStep(text: string): boolean {
     /(shall i (continue|proceed)|let me now|next,? i('ll| will))[^?]*[?.:]?\s*$/.test(end);
 }
 
+/** Une réponse de l'utilisateur qui arrête la tâche : rien ne doit repartir de lui-même après. */
+export const cancels = (answer: string) => /^(annuler|annule|stop|arr[êe]te|non)\b/i.test(answer.trim());
+
 export type Verdict = { verdict: "done" | "continue" | "user" | "blocked"; missing: string[] };
 
-export function judgePrompt(request: string, steps: { text: string; failed: boolean }[], answer: string): string {
+export function judgePrompt(request: string, steps: { text: string; failed: boolean }[], answer: string, exchanges: { question: string; answer: string }[] = []): string {
   const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
   return `Tu vérifies si un assistant a fini le travail demandé. Tu n'as aucun outil ; tu réponds seulement par un bloc JSON.
 
 Demande de Charles :
 ${clip(request, 2000)}
 
-Dernières actions de l'assistant :
+${exchanges.length ? `Réponses de Charles pendant la tâche (elles priment sur la demande) :
+${exchanges.map((e) => `- À « ${clip(e.question.replace(/\s+/g, " "), 200)} », il a répondu « ${clip(e.answer, 200)} »`).join("\n")}
+
+` : ""}Dernières actions de l'assistant :
 ${steps.length ? steps.map((s) => `- ${s.failed ? "[ÉCHEC] " : ""}${clip(s.text, 200)}`).join("\n") : "(aucune)"}
 
 Réponse finale de l'assistant :

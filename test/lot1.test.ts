@@ -62,6 +62,47 @@ test("fin de tâche : le juge voit qu'il manque une partie → Clark continue un
   assert.equal(texts.at(-1), "Les trois mails sont prêts.");
 });
 
+/** Une tâche qui, pendant son tour, pose une question (le plan) à laquelle l'utilisateur répond. */
+function setupWithAnswer(answer: string, judge: (p: string) => Promise<string>) {
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const prompts: string[] = [];
+  const execute = (async (_d, taskId, opts) => {
+    prompts.push(opts.prompt);
+    journal.announceStep({ taskId, toolUseId: `s${taskId}`, tool: "Read", input: { file_path: "/w/a.md" }, tier: "read" as never });
+    journal.completeStep(`s${taskId}`, "ok", false);
+    if (prompts.length === 1) {
+      const q = store.questions.ask({ taskId, agent: null, question: "J'écris trois relances.\n\nPlan :\n1. relances", options: ["Démarrer", "Annuler"] });
+      store.questions.answer(q, answer);
+    }
+    const text = "C'est noté.";
+    journal.finish(taskId, "done", text, 0);
+    return { text, costUsd: 0, status: "done" as const };
+  }) as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute, executors: { claude: execute }, judge });
+  return { hub, prompts };
+}
+
+test("fin de tâche : « Annuler » au plan → rien ne repart, même si le juge verrait un manque", async () => {
+  let calls = 0;
+  const { hub, prompts } = setupWithAnswer("Annuler", async () => (++calls, '{"verdict":"continue","missing":["le troisième mail"]}'));
+  submitRequest(hub, "Écris trois mails de relance", { source: "web" });
+  await wait(() => prompts.length >= 1);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(prompts.length, 1, "aucune suite automatique");
+  assert.equal(calls, 0, "le juge n'est même pas consulté");
+});
+
+test("fin de tâche : le juge voit les réponses données pendant la tâche", async () => {
+  const judged: string[] = [];
+  const { hub, prompts } = setupWithAnswer("Ton direct, pas formel", async (p) => (judged.push(p), '{"verdict":"done","missing":[]}'));
+  submitRequest(hub, "Écris trois mails de relance", { source: "web" });
+  await wait(() => judged.length === 1);
+  assert.match(judged[0], /Réponses de Charles pendant la tâche[\s\S]*« Ton direct, pas formel »/);
+  assert.equal(prompts.length, 1);
+});
+
 test("message pendant le travail : glissé dans le tour en cours, pas mis en file", async () => {
   const store = new Store(":memory:");
   const journal = new TaskJournal(store.db);
