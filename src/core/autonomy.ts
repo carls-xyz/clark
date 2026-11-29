@@ -124,8 +124,11 @@ export function decisionsOf(db: DatabaseSync): Decisions {
 export function parisDayStart(now = new Date()): string {
   const p = parisParts(now);
   const [y, m, d] = p.date.split("-").map(Number);
-  // Décalage Paris/UTC à cet instant (à la minute près), appliqué à minuit, heure de Paris.
-  const offset = Math.round((Date.UTC(y, m - 1, d, p.hour, p.minute) - now.getTime()) / 60_000) * 60_000;
+  // Décalage Paris/UTC à cet instant, arrondi au quart d'heure (tous les fuseaux en sont des multiples), appliqué
+  // à minuit, heure de Paris. Arrondi à la minute, les secondes le faisaient glisser (« 23:01 » au lieu de « 23:00 ») :
+  // la clé du jour changeait, et le résumé de 21 h partait deux fois.
+  const QUARTER = 15 * 60_000;
+  const offset = Math.round((Date.UTC(y, m - 1, d, p.hour, p.minute) - now.getTime()) / QUARTER) * QUARTER;
   const start = new Date(Date.UTC(y, m - 1, d) - offset);
   return start.toISOString().slice(0, 19).replace("T", " ");
 }
