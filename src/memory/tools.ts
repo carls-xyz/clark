@@ -289,6 +289,7 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         steps: z.array(z.string().min(2).max(120)).min(1).max(6).describe("Les étapes prévues"),
       },
       async run({ understanding, steps }: { understanding: string; steps: string[] }) {
+        guard(); // seconde barrière : le refus en lecture seule ne repose pas que sur le moteur
         if (notFromCharles()) return "Pas de validation à demander ici : démarre.";
         const taskId = ctx.taskId()!;
         const question = `${understanding}\n\nPlan :\n${steps.map((x, i) => `${i + 1}. ${x}`).join("\n")}`;
@@ -425,6 +426,7 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         mission: z.string().min(10).max(20_000).describe("La mission complète : contexte utile, ce qu'il doit rendre"),
       },
       async run({ agent, mission }: { agent: "chercheur" | "redacteur" | "relecteur" | "contenu"; mission: string }) {
+        guard(); // seconde barrière : le refus en lecture seule ne repose pas que sur le moteur
         const refusal = notOrchestrator();
         if (refusal) return refusal;
         const d = delegationsOf(store.db);
@@ -442,6 +444,7 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         project: z.string().max(80).optional().describe("Nom du projet (tel que dans Dev › Projets) ; inutile s'il n'y en a qu'un"),
       },
       async run({ instruction, project }: { instruction: string; project?: string }) {
+        guard(); // seconde barrière : le refus en lecture seule ne repose pas que sur le moteur
         const refusal = notOrchestrator();
         if (refusal) return refusal;
         const d = delegationsOf(store.db);
@@ -510,6 +513,7 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         "Crée un rappel ponctuel pour Charles (« rappelle-moi demain à 9 h de… »), envoyé à l'heure dite dans la conversation et sur Telegram. Seulement quand Charles le demande lui-même. « at » en heure de Paris : AAAA-MM-JJTHH:MM.",
       shape: { text: z.string().min(3).max(300), at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/) },
       run({ text, at }: { text: string; at: string }) {
+        guard(); // seconde barrière : le refus en lecture seule ne repose pas que sur le moteur
         const refusal = notFromCharles();
         if (refusal) return refusal;
         const due = parisToUtc(at);
@@ -529,6 +533,7 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         weekday: z.number().int().min(1).max(7).optional().describe("Pour weekly : 1 = lundi … 7 = dimanche"),
       },
       run(args: { name: string; prompt: string; frequency: "daily" | "weekdays" | "weekly" | "hourly"; time: string; weekday?: number }) {
+        guard(); // seconde barrière : le refus en lecture seule ne repose pas que sur le moteur
         const refusal = notFromCharles();
         if (refusal) return refusal;
         try {

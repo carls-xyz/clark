@@ -85,6 +85,21 @@ test("moteur Claude : en lecture seule, écriture, shell et mémoire sont refus�
   assert.ok(journal.steps(id).filter((s) => s.tool !== "Read" && !s.tool.endsWith("recall")).every((s) => s.status === "denied"));
 });
 
+test("lecture seule : un tour de veille peut dire « rien de neuf » ou « pas abouti », et la tâche en garde la trace", async () => {
+  const { store, journal } = base();
+  const id = journal.create(OWNER_CHAT, "heartbeat", "x");
+  const policy = createPolicy({ store, journal, taskId: id, roots: ["/ws"], access: "read", approve: async () => assert.fail("aucune validation ne doit être demandée") });
+  const ctx = (n: string) => ({ signal: new AbortController().signal, toolUseID: n }) as Parameters<typeof policy>[2];
+  assert.equal((await policy("mcp__memory__nothing_new", {}, ctx("n")))?.behavior, "allow");
+  assert.equal((await policy("mcp__memory__report_failure", { reason: "source introuvable" }, ctx("f")))?.behavior, "allow");
+  // Ces deux outils ne marquent que le tour de l'agent lui-même.
+  const tools = memoryTools(store, { taskId: () => id, writeRefusal: () => "Refusé" });
+  tools.nothing_new.run();
+  assert.deepEqual(journal.outcome(id), { outcome: "quiet", note: null });
+  tools.report_failure.run({ reason: "source introuvable" });
+  assert.deepEqual(journal.outcome(id), { outcome: "failed", note: "source introuvable" });
+});
+
 // ── Moteur Codex : bac à sable en lecture seule, élargissements refusés ──
 
 test("moteur Codex : en lecture seule, bac à sable read-only et demandes d'écriture refusées sans rien demander", async () => {

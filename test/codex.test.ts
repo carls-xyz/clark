@@ -361,3 +361,158 @@ test("codex en lecture seule (relecteur) : une commande de pure lecture passe, t
   const mixed = await run("/bin/zsh -lc 'cat a.txt; rm a.txt'", [{ type: "read", path: "a.txt", command: "cat a.txt" }, { type: "unknown", command: "rm a.txt" }]);
   assert.equal(mixed.decision, "decline", "une lecture suivie d'autre chose : refusé");
 });
+
+/**
+ * Codex ≥ 0.167 demande l'accord pour un outil MCP par `mcpServer/elicitation/request` (forme relevée
+ * sur un vrai tour). Le faux serveur enchaîne les appels : accepté → l'outil répond ; refusé → échec
+ * « user rejected MCP tool call », comme le vrai.
+ */
+function mcpElicitationPath(calls: { server: string; tool: string; args: Record<string, unknown>; meta?: Record<string, unknown> | null; unannounced?: boolean }[], opts: { together?: boolean } = {}) {
+  const start = (io: any, n: number) => {
+    const c = calls[n];
+    if (!c.unannounced) io.send({ method: "item/started", params: { threadId: T, turnId: "turn-1", item: { type: "mcpToolCall", id: `call-${n}`, server: c.server, tool: c.tool, arguments: c.args, status: "inProgress" } } });
+  };
+  let answers = 0;
+  const ask = (io: any, n: number) => {
+    const c = calls[n];
+    const meta = c.meta === undefined ? { codex_approval_kind: "mcp_tool_call", persist: ["session", "always"], tool_name: c.tool, tool_description: "…", tool_params: c.args } : c.meta;
+    if (!opts.together) start(io, n);
+    io.send({
+      id: 100 + n,
+      method: "mcpServer/elicitation/request",
+      params: { threadId: T, turnId: "turn-1", serverName: c.server, mode: "form", _meta: meta, message: `Allow the ${c.server} MCP server to run tool "${c.tool}"?`, requestedSchema: { type: "object", properties: {} } },
+    });
+  };
+  return (msg: any, io: any) => {
+    if (msg.method === "turn/start") {
+      io.reply({ turn: { id: "turn-1", status: "inProgress" } });
+      if (!opts.together) return ask(io, 0);
+      // Appels lancés ensemble : tous annoncés, puis toutes les demandes d'accord.
+      calls.forEach((_, n) => start(io, n));
+      calls.forEach((_, n) => ask(io, n));
+      return;
+    }
+    if (typeof msg.id === "number" && msg.id >= 100 && msg.result) {
+      const n = msg.id - 100;
+      const c = calls[n];
+      const ok = msg.result.action === "accept";
+      io.send({
+        method: "item/completed",
+        params: { threadId: T, turnId: "turn-1", item: { type: "mcpToolCall", id: `call-${n}`, server: c.server, tool: c.tool, arguments: c.args, status: ok ? "completed" : "failed", result: ok ? { content: [{ type: "text", text: "ok" }] } : null, error: ok ? null : { message: "user rejected MCP tool call" } } },
+      });
+      answers++;
+      if (!opts.together && n + 1 < calls.length) return ask(io, n + 1);
+      if (answers < calls.length) return;
+      io.send({ method: "item/completed", params: { threadId: T, turnId: "turn-1", item: { type: "agentMessage", id: "m1", text: "Fini.", phase: "final_answer" } } });
+      io.send({ method: "turn/completed", params: { threadId: T, turn: { id: "turn-1", status: "completed", error: null } } });
+      return;
+    }
+    return happyPath(msg, io);
+  };
+}
+const answerOf = (sent: any[], n: number) => sent.find((m) => m.id === 100 + n && m.result)?.result;
+const stepsOf = (store: Store) => (store.db.prepare("SELECT tool, status, tier FROM steps ORDER BY id").all() as { tool: string; status: string; tier: string }[]).map((r) => ({ ...r }));
+const ACCEPT = { action: "accept", content: {}, _meta: null };
+const DECLINE = { action: "decline", content: null, _meta: null };
+
+test("codex : un outil de Clark (mémoire, mails) passe sans bouton, pour cet appel seulement", async () => {
+  const { transport, sent } = fakeCodex(mcpElicitationPath([{ server: "memory", tool: "recall", args: { query: "relances" } }, { server: "memory", tool: "propose_memory", args: { content: "x" } }]));
+  const { hub, store, conversation } = setup(transport);
+  void hub.enqueue(OWNER_CHAT, "Que sais-tu de mes relances ?", "chat", "web");
+  await until(() => conversation.recent(OWNER_CHAT).some((m) => m.text === "Fini."));
+  // Ni « session » ni « always » : `_meta` reste vide, la demande reviendra à chaque appel.
+  assert.deepEqual(answerOf(sent, 0), ACCEPT);
+  assert.deepEqual(answerOf(sent, 1), ACCEPT);
+  assert.equal(hub.approvals().length, 0, "aucun bouton pour les outils de Clark");
+  assert.deepEqual(stepsOf(store), [
+    { tool: "mcp__memory__recall", status: "done", tier: "auto" },
+    { tool: "mcp__memory__propose_memory", status: "done", tier: "auto" },
+  ]);
+});
+
+test("codex en lecture seule : lire et rendre compte passent, écrire est refusé sans rien te demander", async () => {
+  const { transport, sent } = fakeCodex(
+    mcpElicitationPath([
+      { server: "memory", tool: "mail_search", args: { query: "facture" } },
+      { server: "memory", tool: "nothing_new", args: {} },
+      { server: "memory", tool: "report_failure", args: { reason: "source introuvable" } },
+      { server: "memory", tool: "propose_memory", args: { content: "x" } },
+      { server: "memory", tool: "send_mail", args: { to: "a@b.c" } },
+    ]),
+  );
+  const { hub, store, conversation } = setup(transport);
+  void hub.enqueue(OWNER_CHAT, "Tour de veille", "chat", "web", { access: "read" });
+  await until(() => conversation.recent(OWNER_CHAT).some((m) => m.text === "Fini."));
+  assert.deepEqual([0, 1, 2, 3, 4].map((n) => answerOf(sent, n).action), ["accept", "accept", "accept", "decline", "decline"]);
+  assert.equal(hub.approvals().length, 0);
+  // Un refus de Clark reste « refusé » : ce n'est pas une panne de l'outil.
+  assert.deepEqual(stepsOf(store).map((s) => s.status), ["done", "done", "done", "denied", "denied"]);
+  assert.deepEqual((store.db.prepare("SELECT decision FROM audit WHERE tool = 'mcp__memory__send_mail'").all() as { decision: string }[]).map((r) => r.decision), ["denied-read-only"]);
+});
+
+test("codex : un serveur MCP ajouté demande ton accord par ce canal aussi ; ton refus → décliné", async () => {
+  for (const yes of [true, false]) {
+    const { transport, sent } = fakeCodex(mcpElicitationPath([{ server: "notion", tool: "create_page", args: { title: "Relances" } }]));
+    const { hub, store, conversation } = setup(transport);
+    store.mcp.add({ name: "notion", transport: "stdio", command: "npx", args: ["-y", "x"], envVars: ["NOTION_TOKEN"] });
+    void hub.enqueue(OWNER_CHAT, "Crée la page Relances dans Notion", "chat", "web");
+    await until(() => hub.approvals().length === 1);
+    assert.match(hub.approvals()[0].summary, /^Outil « create_page » du serveur MCP notion :/);
+    hub.resolveApproval(hub.approvals()[0].id, yes);
+    await until(() => conversation.recent(OWNER_CHAT).some((m) => m.text === "Fini."));
+    assert.deepEqual(answerOf(sent, 0), yes ? ACCEPT : DECLINE);
+    assert.deepEqual(stepsOf(store), [{ tool: "mcp__notion__create_page", status: yes ? "done" : "denied", tier: "ask" }]);
+  }
+});
+
+test("codex : un serveur MCP qui réclame une saisie (vraie élicitation) reste refusé, sans bouton", async () => {
+  // Sans la marque de Codex, avec une autre marque, sans nom d'outil ; ou bien marquée comme un accord
+  // d'outil, mais sans aucun appel de cet outil en cours (rien ne la relie à Codex).
+  const cases: { meta?: Record<string, unknown> | null; unannounced?: boolean }[] = [{ meta: null }, { meta: { codex_approval_kind: "autre", tool_name: "recall" } }, { meta: { codex_approval_kind: "mcp_tool_call" } }, { unannounced: true }];
+  for (const c of cases) {
+    const { transport, sent } = fakeCodex(mcpElicitationPath([{ server: "memory", tool: "recall", args: {}, ...c }]));
+    const { hub, conversation } = setup(transport);
+    void hub.enqueue(OWNER_CHAT, "Bonjour", "chat", "web");
+    await until(() => conversation.recent(OWNER_CHAT).some((m) => m.text === "Fini."));
+    assert.deepEqual(answerOf(sent, 0), DECLINE);
+    assert.equal(hub.approvals().length, 0);
+  }
+});
+
+test("codex : deux appels du même outil en cours ensemble : chaque accord va au bon appel", async () => {
+  const { transport, sent } = fakeCodex(
+    mcpElicitationPath(
+      [
+        { server: "notion", tool: "create_page", args: { title: "Relances" } },
+        { server: "notion", tool: "create_page", args: { title: "Brouillon" } },
+      ],
+      { together: true },
+    ),
+  );
+  const { hub, store, conversation } = setup(transport);
+  store.mcp.add({ name: "notion", transport: "stdio", command: "npx", args: ["-y", "x"], envVars: ["NOTION_TOKEN"] });
+  void hub.enqueue(OWNER_CHAT, "Crée deux pages dans Notion", "chat", "web");
+  await until(() => hub.approvals().length === 2);
+  // On répond d'abord à la seconde demande, par un refus : c'est bien le second appel qui est refusé.
+  const of = (title: string) => hub.approvals().find((a) => a.summary.includes(title))!;
+  hub.resolveApproval(of("Brouillon").id, false);
+  hub.resolveApproval(of("Relances").id, true);
+  await until(() => conversation.recent(OWNER_CHAT).some((m) => m.text === "Fini."));
+  assert.deepEqual([answerOf(sent, 0).action, answerOf(sent, 1).action], ["accept", "decline"]);
+  const steps = (store.db.prepare("SELECT tool_use_id AS id, status FROM steps ORDER BY id").all() as { id: string; status: string }[]).map((r) => ({ ...r }));
+  assert.deepEqual(steps, [
+    { id: "call-0", status: "done" },
+    { id: "call-1", status: "denied" },
+  ]);
+});
+
+test("codex : une seconde demande d'accord pour un appel déjà traité est refusée", async () => {
+  // Un seul appel annoncé, deux demandes identiques : la seconde ne correspond à aucun appel en attente.
+  const call = { server: "memory", tool: "recall", args: { query: "relances" } };
+  const { transport, sent } = fakeCodex(mcpElicitationPath([call, { ...call, unannounced: true }], { together: true }));
+  const { hub, conversation } = setup(transport);
+  void hub.enqueue(OWNER_CHAT, "Que sais-tu de mes relances ?", "chat", "web");
+  await until(() => conversation.recent(OWNER_CHAT).some((m) => m.text === "Fini."));
+  assert.deepEqual([answerOf(sent, 0), answerOf(sent, 1)], [ACCEPT, DECLINE]);
+  assert.equal(hub.approvals().length, 0);
+});

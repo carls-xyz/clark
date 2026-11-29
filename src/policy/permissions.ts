@@ -36,6 +36,10 @@ const READ_ONLY = new Set([
   "mcp__memory__recall",
   "mcp__memory__ask_charles",
   "mcp__memory__report_progress",
+  // Dire « rien de neuf » ou « je n'ai pas abouti » ne marque que le tour de l'agent lui-même : sans
+  // ça, un tour de veille (en lecture seule) ne pouvait rien signaler et passait toujours pour réussi.
+  "mcp__memory__nothing_new",
+  "mcp__memory__report_failure",
   // Une proposition n'agit sur rien : c'est l'utilisateur qui décide de la lancer.
   "mcp__memory__propose_initiative",
   // Noter une idée ou rendre l'avis sur une idée : rien ne change dehors, Charles trie ensuite.

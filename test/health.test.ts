@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import type { Config } from "../src/config.ts";
 import type { executeTask } from "../src/core/agent.ts";
 import { Conversation } from "../src/core/conversation.ts";
-import { failureStreaks, healthReport, repeatedErrors, userStopped } from "../src/core/health.ts";
+import { failureStreaks, healthReport, repeatedErrors, toolOutages, userStopped } from "../src/core/health.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { redactSecrets } from "../src/core/redact.ts";
 import { Store } from "../src/memory/store.ts";
@@ -138,4 +138,58 @@ test("échecs en série : un moteur dont les tâches échouent toutes pareil par
   assert.ok(!s.cause.includes(TOKEN));
   // Une série ancienne (plus rien depuis 24 h) n'est plus signalée.
   assert.deepEqual(failureStreaks(same, Date.parse("2026-11-28T12:00:00Z")), []);
+});
+
+test("outils coupés : un moteur dont tous les appels aux outils de Clark échouent part en alerte, même si ses tâches réussissent", () => {
+  const { store, journal, hub } = setup();
+  const backups = join(root, "backups-outils");
+  mkdirSync(backups);
+  writeFileSync(join(backups, "clark-2026-11-22.db"), "x");
+  const base = { root, logFile: join(root, "absent.log"), backupDir: backups, now: new Date(), git: (a: string[]) => (a[0] === "rev-parse" ? "abcdef1234567" : "main"), freeBytes: () => 50e9 };
+  hub.setConnection("claude", { ready: true, account: "abonnement", problem: null });
+  hub.setConnection("codex", { ready: true, account: "ChatGPT", problem: null });
+  let n = 0;
+  // Un tour de veille « réussi » : la tâche finit bien, seul l'appel d'outil dit ce qui s'est passé.
+  const call = (engine: string, tool: string, status: "done" | "error" | "denied", output = "ok") => {
+    const id = journal.create(OWNER_CHAT, "heartbeat", "tour de veille");
+    journal.setEngine(id, engine);
+    const use = `appel-${++n}`;
+    journal.announceStep({ taskId: id, toolUseId: use, tool, input: {}, tier: "auto" });
+    if (status === "denied") journal.recordStep({ taskId: id, toolUseId: use, tool, input: {}, tier: "auto", status: "denied" });
+    else journal.completeStep(use, output, status === "error");
+    journal.finish(id, "done", "Rien à signaler.", 0);
+  };
+  const REJET = 'erreur : {"message":"user rejected MCP tool call"}';
+  const outils = () => healthReport(hub, base).problems.filter((p) => p.id.startsWith("outils:"));
+
+  // Cinq erreurs de suite : pas encore. Les réussites de l'autre moteur ne les masquent pas ; un refus de
+  // lecture seule et un outil hors de Clark ne comptent ni pour ni contre.
+  for (const tool of ["recall", "mail_search", "calendar_events", "messages_recent", "vault_search"]) call("codex", `mcp__memory__${tool}`, "error", REJET);
+  call("claude", "mcp__memory__recall", "done");
+  call("codex", "mcp__memory__propose_memory", "denied");
+  call("codex", "WebSearch", "done");
+  assert.deepEqual(outils(), []);
+
+  // La sixième : Codex tourne à l'aveugle. Aucune tâche n'a échoué, l'alerte part quand même.
+  call("codex", "mcp__memory__recall", "error", REJET);
+  const [p] = outils();
+  assert.equal(p.id, "outils:codex");
+  assert.equal(p.alert, "normal");
+  assert.match(p.text, /^Codex : ses 6 derniers appels aux outils de Clark \(mémoire, mails, agenda\) ont tous échoué — erreur : \{"message":"user rejected MCP tool call"\}/);
+  assert.equal(healthReport(hub, base).failures.length, 0);
+  assert.deepEqual(healthReport(hub, base).problems.filter((x) => x.id.startsWith("echecs")), []);
+
+  // Un appel réussi : les outils répondent de nouveau, l'alerte tombera d'elle-même.
+  call("codex", "mcp__memory__recall", "done");
+  assert.deepEqual(outils(), []);
+
+  // Une vieille panne (plus de 24 h sans nouvel appel) ne reste pas affichée ; des erreurs éparses non plus.
+  const at = (h: number) => new Date(Date.now() - h * 3600_000).toISOString().slice(0, 19).replace("T", " ");
+  const row = (id: number, status: string, hoursAgo: number) => ({ id, engine: "codex", status, output: REJET, updated_at: at(hoursAgo) });
+  const since = Date.now() - 24 * 3600_000;
+  assert.equal(toolOutages([1, 2, 3, 4, 5, 6].map((i) => row(i, "error", 30)), since).length, 0);
+  assert.equal(toolOutages([1, 2, 3, 4, 5, 6].map((i) => row(i, "error", 2)), since)[0].count, 6);
+  assert.equal(toolOutages([1, 2, 3, 4, 5, 6, 7].map((i) => row(i, i === 4 ? "done" : "error", 2)), since).length, 0);
+  // Six refus de lecture seule revenus en erreur (moteur Claude) : pas une panne.
+  assert.equal(toolOutages([1, 2, 3, 4, 5, 6].map((i) => ({ ...row(i, "error", 2), output: "Refusé : cet agent est en lecture seule." })), since).length, 0);
 });
