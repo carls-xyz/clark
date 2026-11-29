@@ -8,6 +8,7 @@ import type { executeTask } from "../src/core/agent.ts";
 import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { googleFetch, GoogleNotConnected, googleStatus } from "../src/google/auth.ts";
+import { buildSystemPrompt } from "../src/core/prompt.ts";
 import { addHour, createEvent, type NewEvent } from "../src/google/calendar.ts";
 import { bodyOf, MAIL_DATA_NOTE, parseAddresses, rawMessage, type MailFull, type OutgoingMail } from "../src/google/gmail.ts";
 import { Store } from "../src/memory/store.ts";
@@ -251,4 +252,10 @@ test("agenda : l'événement part à l'heure de Paris, ou en journée entière",
   assert.deepEqual(bodies[0].body.end, { dateTime: "2026-11-30T10:00:00", timeZone: "Europe/Paris" });
   assert.deepEqual([bodies[1].body.start, bodies[1].body.end], [{ date: "2026-12-31" }, { date: "2027-01-01" }]);
   assert.equal(addHour("23:30"), "23:59");
+});
+
+test("consigne : l'agenda n'est plus dit en lecture seule, create_event y est nommé", () => {
+  const sys = buildSystemPrompt(new Store(":memory:"), join(tmpdir(), "rien"));
+  assert.doesNotMatch(sys, /agenda est en lecture seule/i);
+  assert.match(sys, /create_event/);
 });
