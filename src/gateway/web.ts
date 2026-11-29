@@ -64,7 +64,7 @@ import { deleteCommand, listCommands, listSkills, saveCommand, validateCommand, 
 import { DEFAULT_MAX_TURNS, MAX_TURNS_LIMIT } from "../core/goals.ts";
 import { PERSONALITY_LIMIT, readPersonality, savePersonality } from "../core/personality.ts";
 import { frenchVoices, resolveVoice, speak, transcribe, voiceStatus } from "../voice/voice.ts";
-import { BROWSER_ACTIONS, BROWSER_WRITES, VISION_ACTIONS, VISION_WRITES, type BrowserAction, type BrowserService, type VisionAction } from "../browser/service.ts";
+import { BROWSER_ACTIONS, BROWSER_WRITES, readOnlyOpenRefusal, VISION_ACTIONS, VISION_WRITES, type BrowserAction, type BrowserService, type VisionAction } from "../browser/service.ts";
 import { browserJournal } from "../browser/journal.ts";
 import { rulesView, TRUST_LIST_ENABLED } from "../browser/sensitive.ts";
 import { isInternal } from "../core/internal.ts";
@@ -1096,6 +1096,11 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       if (!actions.includes(action)) throw new HttpError(400, "Action inconnue");
       const writes = vision ? VISION_WRITES.has(action as VisionAction) : BROWSER_WRITES.has(action as BrowserAction);
       if (writes && task.access === "read") return json(res, 200, { text: READ_ONLY_REFUSAL });
+      if (!vision && action === "open" && task.access === "read") {
+        const args = (body.args ?? {}) as Record<string, unknown>;
+        const refusal = readOnlyOpenRefusal(args.url, [...store.ideas.sources("projet"), ...store.ideas.sources("design")]);
+        if (refusal) return json(res, 200, { text: refusal });
+      }
       if (!opts.browser) return json(res, 200, { text: "Le navigateur n'est pas disponible ici." });
       const args = body.args && typeof body.args === "object" ? (body.args as Record<string, unknown>) : {};
       if (vision) {

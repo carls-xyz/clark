@@ -54,10 +54,11 @@ const READ_ONLY = new Set([
   "mcp__memory__calendar_events",
   // Lire le web dans le navigateur ne change rien ; cliquer, écrire, choisir sont des écritures
   // (et le navigateur demande l'accord de l'utilisateur pour ce qui engage).
+  // Ouvrir une page : en lecture seule, seulement vers les sites du tour d'idées (vérifié par l'outil et par
+  // /internal/browser, qui voient l'adresse). Revenir en arrière (browser_back) est une écriture.
   "mcp__memory__browser_open",
   "mcp__memory__browser_read",
   "mcp__memory__browser_scroll",
-  "mcp__memory__browser_back",
   "mcp__memory__computer_screenshot",
   "mcp__memory__computer_scroll",
   // Lire ses iMessages ne change rien ; envoyer (send_imessage) est une écriture.

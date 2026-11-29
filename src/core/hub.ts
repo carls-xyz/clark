@@ -7,7 +7,7 @@ import { createTeam, displayName, StaleAttempt, TEAM_LABEL, teamCheckText } from
 import { resumeVerified } from "./recovery.ts";
 import { CAMILLE_SOURCES } from "./reminders.ts";
 import { unseenNotes } from "./unseen.ts";
-import { announcesNextStep, continuePrompt, FINISH_CHECK_LIMIT, judgePrompt, NEXT_STEP_LIMIT, parseVerdict } from "./finish-check.ts";
+import { announcesNextStep, cancels, continuePrompt, FINISH_CHECK_LIMIT, judgePrompt, NEXT_STEP_LIMIT, parseVerdict } from "./finish-check.ts";
 import type { Question } from "./questions.ts";
 import type { Post } from "../social/posts.ts";
 import type { OutboxMail } from "./outbox.ts";
@@ -398,6 +398,14 @@ export function createHub(
     // L'utilisateur a écrit entre-temps : c'est lui qui donne la suite.
     if (journal.unfinished().some((t) => t.chat_id === task.chat_id && t.id !== task.id)) return;
     const chain = followUps.get(task.id) ?? { root: task.id, next: 0, checks: 0 };
+    // Ce que l'utilisateur a répondu pendant la tâche (plan, questions) : un « Annuler » arrête tout,
+    // et le juge voit le reste. Sans ça, une demande annoncée annulée repartait d'elle-même.
+    const exchanges = (
+      store.db
+        .prepare("SELECT question, answer FROM questions WHERE task_id IN (?, ?) AND status = 'answered' AND answer IS NOT NULL ORDER BY id")
+        .all(chain.root, task.id) as { question: string; answer: string }[]
+    ).map((e) => ({ question: e.question, answer: e.answer }));
+    if (exchanges.some((e) => cancels(e.answer))) return;
     let missing: string[] | null | undefined;
     if (announcesNextStep(result.text) && chain.next < NEXT_STEP_LIMIT) {
       missing = null;
@@ -407,7 +415,7 @@ export function createHub(
       if (!steps.length) return; // simple échange, rien à vérifier
       try {
         const root = journal.get(chain.root) ?? task;
-        const v = parseVerdict(await opts.judge(judgePrompt(root.prompt, steps.slice(-10).map((st) => ({ text: describeStep(st), failed: st.status === "error" || st.status === "denied" })), result.text)));
+        const v = parseVerdict(await opts.judge(judgePrompt(root.prompt, steps.slice(-10).map((st) => ({ text: describeStep(st), failed: st.status === "error" || st.status === "denied" })), result.text, exchanges)));
         if (v.verdict !== "continue") return;
         missing = v.missing;
         chain.checks++;

@@ -38,7 +38,7 @@ export function ideasTourPrompt(sites: Record<IdeaKind, string[]>, known: string
 - design : une référence d'interface (un site, une page, un détail) qu'il pourrait réutiliser dans ses projets.
 
 1. Rappelle-toi qui il est et sur quoi il travaille : recall (projets, stack, envies, goûts en design), et vault_search si son coffre Obsidian est branché. Ne note que ce qui colle à lui.
-2. Parcours ces sites avec ton navigateur : browser_open, puis browser_read, et browser_scroll deux ou trois fois pour voir plus loin. Ouvre un lien quand il a l'air prometteur.
+2. Parcours ces sites avec ton navigateur : browser_open, puis browser_read, et browser_scroll deux ou trois fois pour voir plus loin. Tu es en lecture seule : tu n'ouvres que les sites de ces listes ; pour en savoir plus sur un lien prometteur qui mène ailleurs, cherche-le avec la recherche web.
    Pour les projets :
 ${list(sites.projet)}
    Pour le design :

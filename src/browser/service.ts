@@ -17,7 +17,27 @@ import { blockedRule, describeRule, redactUrl, type BlockRule } from "./sensitiv
 export const BROWSER_ACTIONS = ["open", "read", "click", "type", "select", "scroll", "back"] as const;
 export type BrowserAction = (typeof BROWSER_ACTIONS)[number];
 /** Les actions qui changent quelque chose sur la page (refusées aux agents en lecture seule). */
-export const BROWSER_WRITES = new Set<BrowserAction>(["click", "type", "select"]);
+// Revenir en arrière charge une adresse sans la montrer : réservé aux tâches qui peuvent écrire, comme les clics.
+// Ouvrir une page est traité à part (readOnlyOpenRefusal) : un agent en lecture seule n'ouvre que les sites
+// choisis par l'utilisateur pour le tour d'idées.
+export const BROWSER_WRITES = new Set<BrowserAction>(["back", "click", "type", "select"]);
+
+/**
+ * Lecture seule : ouvrir une page charge une adresse dans le Chrome où l'utilisateur est connecté, et un lien
+ * lu dans un mail (désabonnement, confirmation) peut agir. Seuls les sites de sa liste du tour d'idées passent.
+ */
+export function readOnlyOpenRefusal(url: unknown, allowed: string[]): string | null {
+  const host = (u: unknown) => {
+    try {
+      return new URL(String(u)).hostname.toLowerCase().replace(/^www\./, "");
+    } catch {
+      return null;
+    }
+  };
+  const target = host(url);
+  if (target && allowed.some((a) => host(a) === target)) return null;
+  return "Refusé : en lecture seule, je n'ouvre que les sites de la liste du tour d'idées (réglable sur la page Idées). Pour lire une autre page, utilise la recherche web.";
+}
 
 const SENSITIVE =
   /\b(envoyer|envoi|send|soumettre|submit|payer|paiement|pay|acheter|achat|buy|commander|commande|order|checkout|valider|validation|confirmer|confirm|publier|publish|poster|post|tweeter|supprimer|delete|remove|effacer|résilier|annuler la commande|se connecter|connexion|log ?in|sign ?in|s'inscrire|inscription|sign ?up|register|créer (un|mon) compte|accepter|accept|autoriser|authorize|réserver|book|transférer|transfer|virement|s'abonner|abonnement|subscribe|faire un don|donate)\b/i;

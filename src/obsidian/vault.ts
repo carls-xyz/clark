@@ -18,6 +18,8 @@ import { MEMORY_KINDS, type Memory, type MemoryKind, type Store } from "../memor
 
 export const CLARK_DIR = "Clark";
 export const MEMORY_DIR = "Clark/Mémoire";
+/** À partir de combien de notes disparues d'un coup (et plus de la moitié) on croit à un dossier déplacé. */
+const MASS_MISSING = 3;
 
 export const KIND_LABELS: Record<MemoryKind, { one: string; hub: string }> = {
   fact: { one: "fait", hub: "Faits" },
@@ -187,10 +189,17 @@ export class VaultSync {
     const { byId, orphans } = this.scan();
     const active = new Map(this.active().map((m) => [m.id, m]));
 
+    // Beaucoup de notes disparues d'un coup : le dossier a été renommé ou déplacé, pas un tri. Rien n'est
+    // oublié ; les notes sont réécrites plus bas, et la base reste la référence.
+    const missing = [...maps].filter(([id, map]) => !byId.has(id) && !existsSync(join(this.root, map.file))).length;
+    const moved = missing >= MASS_MISSING && missing * 2 > maps.size;
+    if (moved) this.opts.log?.(`${missing} notes de souvenirs introuvables d'un coup (dossier renommé ou déplacé ?) : rien n'est oublié, elles sont réécrites`);
+
     // 1. Notes supprimées ou modifiées par l'utilisateur.
     for (const [id, map] of maps) {
       const file = byId.get(id) ?? (existsSync(join(this.root, map.file)) ? map.file : null);
       const m = active.get(id);
+      if (!file && moved) continue;
       if (!file) {
         // Note supprimée : Clark oublie (archivé, on peut revenir en arrière).
         if (m && this.store.forget(id)) {
@@ -343,7 +352,9 @@ export function writeVaultNote(root: string, rel: string, content: string, mode:
   if (!full) return "Refusé : chemin hors du coffre.";
   const inside = relative(root, full);
   if (!(inside === CLARK_DIR || inside.startsWith(CLARK_DIR + sep))) return `Refusé : j'écris seulement dans « ${CLARK_DIR}/ ». Pour une autre note, propose le texte à Camille.`;
-  if (inside.startsWith(MEMORY_DIR + sep)) return "Refusé : « Clark/Mémoire » suit tes souvenirs confirmés ; pour retenir quelque chose, propose un souvenir (propose_memory).";
+  // Comparé sans casse ni accents : le disque du Mac ne les distingue pas, « Clark/mémoire » EST « Clark/Mémoire ».
+  const fold = (p: string) => p.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  if (fold(inside) === fold(MEMORY_DIR) || fold(inside).startsWith(fold(MEMORY_DIR + sep))) return "Refusé : « Clark/Mémoire » suit tes souvenirs confirmés ; pour retenir quelque chose, propose un souvenir (propose_memory).";
   const exists = existsSync(full);
   if (mode === "create" && exists) return `Refusé : ${inside} existe déjà (mode append ou replace).`;
   mkdirSync(dirname(full), { recursive: true });

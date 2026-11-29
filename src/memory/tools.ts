@@ -20,8 +20,8 @@ import { formatEvents, listEvents, type CalendarEvent } from "../google/calendar
 import { goalOfLabel } from "../core/goals.ts";
 import { IDEAS_TOUR_LABEL } from "../core/ideas.ts";
 import { listSkills, readSkill } from "../skills/library.ts";
-import { BROWSER_WRITES, VISION_KEYS, VISION_WRITES, localBrowser, type BrowserAction, type VisionAction } from "../browser/service.ts";
-import { localMessages } from "../imessage/service.ts";
+import { BROWSER_WRITES, readOnlyOpenRefusal, VISION_KEYS, VISION_WRITES, localBrowser, type BrowserAction, type VisionAction } from "../browser/service.ts";
+import { localMessages, NO_ACCESS } from "../imessage/service.ts";
 import { CAMILLE_SOURCES, remindersOf, toSql } from "../core/reminders.ts";
 import { agentLabel, delegationsOf } from "../core/delegation.ts";
 import { parisParts } from "../scheduler/automations.ts";
@@ -150,10 +150,18 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
     if (action === "send") guard();
     const taskId = ctx.taskId();
     if (taskId === undefined) return "Refusé : je ne retrouve pas la tâche Clark qui utilise iMessage.";
-    return messagesCall(taskId, action, args);
+    const out = await messagesCall(taskId, action, args);
+    // Accès refusé par macOS : levé comme une erreur, pour que l'étape soit vue en échec (et l'alerte
+    // « outils coupés » la compte) au lieu de passer pour une lecture réussie.
+    if (out.startsWith(NO_ACCESS)) throw new Error(out);
+    return out;
   };
   const browse = async (action: BrowserAction, args: Record<string, unknown>) => {
     if (BROWSER_WRITES.has(action)) guard();
+    if (action === "open" && ctx.writeRefusal()) {
+      const refusal = readOnlyOpenRefusal(args.url, [...store.ideas.sources("projet"), ...store.ideas.sources("design")]);
+      if (refusal) throw new Error(refusal);
+    }
     const taskId = ctx.taskId();
     if (taskId === undefined) return "Refusé : je ne retrouve pas la tâche Clark qui utilise le navigateur.";
     return browserCall(taskId, action, args);
