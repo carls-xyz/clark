@@ -43,6 +43,38 @@ test("relecture de mémoire : propositions lues, rangées dans le circuit habitu
   assert.deepEqual(parseReview("pas de json"), []);
 });
 
+test("relecture de mémoire : une correction impossible n'emporte pas le reste du lot", async () => {
+  const { store, conversation, hub } = setup();
+  // Un souvenir seulement proposé (pas confirmé) : le corriger est impossible, et l'erreur jetait tout le lot.
+  const pending = store.propose({ kind: "fact", content: "Charles habite à Lyon.", source: "x" });
+  conversation.add({ chatId: OWNER_CHAT, role: "user", text: "J'ai déménagé à Grenoble, et j'ai un entretien le 3 décembre." });
+  const think = async () => `{"memories":[{"kind":"fact","content":"Charles habite à Grenoble.","replaces":${pending.id}},{"kind":"event","content":"Entretien le 3 décembre 2026"}]}`;
+  assert.equal(await runReview(hub, think, new Date("2026-11-29T10:00:00Z")), 1);
+  assert.ok(store.proposals().some((p) => p.content === "Entretien le 3 décembre 2026"));
+});
+
+test("prompt : préférences et leçons d'abord, puis le plus récent ; l'usage ne garde plus un vieux souvenir en tête", () => {
+  const { store } = setup();
+  const old = store.remember({ kind: "fact", content: "Au 22/11, la PR #1 attend une relecture." });
+  store.db.prepare("UPDATE memories SET use_count = 50, created_at = '2026-11-22 10:00:00', confirmed_at = '2026-11-22 10:00:00' WHERE id = ?").run(old);
+  const fresh = store.remember({ kind: "fact", content: "Charles cherche une alternance pour septembre." });
+  const pref = store.remember({ kind: "preference", content: "Pas de prénom dans les réponses." });
+  const lesson = store.remember({ kind: "lesson", content: "Quand il coupe une proposition, arrêter aussi les tâches liées." });
+  const order = store.top(15).map((m) => m.id);
+  assert.deepEqual(order.slice(0, 2), [pref, lesson]);
+  assert.ok(order.indexOf(fresh) < order.indexOf(old), "le plus récent avant le plus utilisé");
+  assert.equal(store.top(3).some((m) => m.id === old), false);
+});
+
+test("correction confirmée : elle garde l'importance du souvenir remplacé", () => {
+  const { store } = setup();
+  const a = store.remember({ kind: "preference", content: "Réponses courtes." });
+  store.db.prepare("UPDATE memories SET importance = 5 WHERE id = ?").run(a);
+  const c = store.propose({ kind: "preference", content: "Réponses courtes, sans préambule.", source: "x", replacesId: a });
+  assert.ok(store.confirm(c.id));
+  assert.equal(store.get(c.id)?.importance, 5);
+});
+
 test("recherche dans les conversations : par mots-clés et liste du jour", () => {
   const { store, conversation } = setup();
   conversation.add({ chatId: OWNER_CHAT, role: "user", text: "Prépare la relance pour Studio Pixel" });
