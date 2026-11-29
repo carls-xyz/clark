@@ -243,6 +243,7 @@ const demoGoogle: GoogleApi = {
   search: async () => DEMO_MAILS,
   read: async (id) => DEMO_MAILS.find((m) => m.id === id) ?? DEMO_MAILS[0],
   events: async () => [],
+  createEvent: async () => ({ id: "demo", link: "" }),
 };
 
 async function fakeMail(

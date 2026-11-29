@@ -1,6 +1,6 @@
 import { googleFetch } from "./auth.ts";
 
-/** Google Agenda, en lecture seule : les événements de tes agendas affichés, sur une période. */
+/** Google Agenda : les événements de tes agendas affichés, sur une période ; et créer un événement, après ton accord. */
 const API = "https://www.googleapis.com/calendar/v3";
 
 export type CalendarEvent = { calendar: string; title: string; start: string; end: string; allDay: boolean; location: string; description: string; attendees: string[] };
@@ -29,6 +29,28 @@ export async function listEvents(from: Date, to: Date, fetchImpl?: typeof fetch)
     }),
   );
   return lists.flat().sort((a, b) => a.start.localeCompare(b.start));
+}
+
+export type NewEvent = { title: string; date: string; start?: string; end?: string; location?: string; description?: string };
+
+/** Crée un événement dans l'agenda principal, à l'heure de Paris. Journée entière sans heure de début. */
+export async function createEvent(e: NewEvent, fetchImpl?: typeof fetch): Promise<{ id: string; link: string }> {
+  const nextDay = (d: string) => new Date(Date.parse(`${d}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const when = e.start
+    ? { start: { dateTime: `${e.date}T${e.start}:00`, timeZone: "Europe/Paris" }, end: { dateTime: `${e.date}T${e.end ?? addHour(e.start)}:00`, timeZone: "Europe/Paris" } }
+    : { start: { date: e.date }, end: { date: nextDay(e.date) } };
+  const r = await googleFetch<{ id: string; htmlLink?: string }>(
+    `${API}/calendars/primary/events`,
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ summary: e.title, location: e.location || undefined, description: e.description || undefined, ...when }) },
+    fetchImpl,
+  );
+  return { id: r.id, link: r.htmlLink ?? "" };
+}
+
+/** « 14:30 » → « 15:30 » (borné à 23:59). */
+export function addHour(hhmm: string): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h >= 23 ? "23:59" : `${String(h + 1).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
 export function formatEvents(events: CalendarEvent[]): string {

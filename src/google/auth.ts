@@ -15,6 +15,8 @@ export const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/gmail.send",
   "https://www.googleapis.com/auth/calendar.readonly",
+  // Créer un événement, seulement après l'accord de l'utilisateur sur l'événement exact (outil create_event).
+  "https://www.googleapis.com/auth/calendar.events",
 ] as const;
 
 export const GOOGLE_LOGIN_COMMAND = "npm run google:login";
