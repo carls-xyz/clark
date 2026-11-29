@@ -896,3 +896,32 @@ test("dépendances : une sous-tâche dont la dépendance a été fusionnée en �
   assert.equal(readFileSync(join(t.worktree, "c.txt"), "utf8"), "C\n");
   assert.ok(n >= 3);
 });
+
+test("agent silencieux : un tour de fond est noté sans notification, une demande de l'utilisateur le prévient", async () => {
+  process.env.CLARK_STALL_MINUTES = "1";
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const execute = (async (deps: any, taskId: number) => {
+    deps.journal.setStatus(taskId, "running");
+    await new Promise<void>((r) => onStop(taskId, r));
+    deps.journal.finish(taskId, "failed", "Arrêté", 0);
+    return { text: "Arrêté", costUsd: 0, status: "failed" };
+  }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute });
+  const kindFor = async (chat: number, source: string) => {
+    void hub.enqueue(chat, "Un tour qui ne bouge plus", "chat", source);
+    await until(() => journal.unfinished().some((t) => t.status === "running" && t.chat_id === chat));
+    const t = journal.unfinished().find((x) => x.chat_id === chat)!;
+    store.db.prepare("UPDATE tasks SET updated_at = datetime('now', '-2 minutes') WHERE id = ?").run(t.id);
+    hub.checkStalls();
+    const m = conversation.recent(OWNER_CHAT).filter((x) => /ne donne plus signe de vie/.test(x.text)).at(-1);
+    hub.stopTask(t.id);
+    await until(() => journal.get(t.id)!.status === "failed");
+    return m?.kind;
+  };
+  assert.equal(await kindFor(0, "clark"), "quiet", "tour de veille : pas de notification");
+  assert.equal(await kindFor(5_000_001, "automation:Veille du soir"), "quiet");
+  assert.equal(await kindFor(OWNER_CHAT, "web"), "stalled", "ta demande : tu es prévenu");
+  delete process.env.CLARK_STALL_MINUTES;
+});
