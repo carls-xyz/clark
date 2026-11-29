@@ -620,14 +620,16 @@ Pour chaque idée, tu choisis :
 
 ## Mémoire confirmée
 
-Clark ne retient rien seul : il **propose** un souvenir, avec sa source et parfois une date d'expiration. Tu choisis dans **À toi** :
+Par défaut, Clark ne retient rien seul (sauf si tu as activé l'autonomie « Souvenirs ») : il **propose** un souvenir, avec sa source et parfois une date d'expiration. Tu choisis dans **À toi** :
 - **Confirmer** : le souvenir est retenu tel quel ;
 - **Corriger** : tu réécris le souvenir (et sa date d'expiration), puis tu confirmes. La proposition d'origine reste notée ;
 - **Ignorer** : il n'est jamais utilisé.
 
 Il n'utilise que les souvenirs confirmés et pas encore expirés. C'est vrai pour sa recherche (`recall`) comme pour ceux injectés au démarrage de chaque conversation. Chaque souvenir garde sa source ; Clark doit pouvoir dire d'où il tient une information.
 
-Quand il propose de corriger un souvenir existant, l'ancienne version reste en vigueur jusqu'à ta confirmation. Si tu ignores la correction, rien ne change.
+Quand il propose de corriger un souvenir existant, l'ancienne version reste en vigueur jusqu'à ta confirmation. Si tu ignores la correction, rien ne change. Une correction confirmée garde l'importance du souvenir qu'elle remplace.
+
+**Au début de chaque conversation**, Clark a en tête 15 souvenirs : d'abord tes préférences et ses leçons de méthode, puis les plus importants, puis les plus récemment confirmés. Les autres restent trouvables avec `recall`.
 
 Les souvenirs d'avant cette version restent utilisés et visibles, avec « provenance inconnue ».
 
