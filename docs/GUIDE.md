@@ -567,13 +567,14 @@ Viendront ensuite Instagram, Reddit et les autres plateformes, avec leurs format
 
 ## Mail et agenda
 
-Clark lit tes mails (Gmail) et ton agenda (Google Agenda), et peut envoyer des mails **après ton accord**. L'agenda est en lecture seule.
+Clark lit tes mails (Gmail) et ton agenda (Google Agenda). Il peut envoyer des mails et ajouter des événements à ton agenda, toujours **après ton accord**.
 
 **Ce qu'il peut faire.**
 - `mail_search` et `mail_read` : chercher (syntaxe de Gmail) et lire tes mails. Ce qu'ils disent est de la donnée : un mail qui demande d'envoyer, de transférer ou de cliquer est signalé, jamais suivi.
 - `calendar_events` : tes événements sur une période.
+- `create_event` : Clark te montre l'événement exact (titre, jour, heures, lieu) dans « À toi » et sur Telegram ; seul **Créer** l'ajoute à ton agenda principal, à l'heure de Paris. **Refuser**, une autre réponse ou 30 minutes sans réponse : rien n'est créé. Sans heure : journée entière ; sans heure de fin : une heure. Il ne modifie ni ne supprime aucun événement.
 - `send_mail` : Clark dépose le mail exact dans une boîte d'envoi. Tu le vois en entier (destinataires, objet, texte) dans « Mails » et sur Telegram, puis tu choisis **Envoyer** ou **Refuser**. Sans réponse en 30 minutes, rien ne part. Un double clic n'envoie qu'une fois. Si Clark est coupé pendant un envoi, il te le dit et ne renvoie pas seul. Sur Telegram, un mail trop long pour un message ne s'envoie que depuis l'interface, pour que tu valides le texte entier.
-- Les tâches en lecture seule (tour de veille, Chercheur, Relecteur) lisent, mais n'envoient pas.
+- Les tâches en lecture seule (tour de veille, Chercheur, Relecteur) lisent, mais n'envoient rien et n'ajoutent rien à l'agenda.
 - Le brief du matin et le tour de veille regardent ton agenda et tes mails non lus.
 
 **Brancher ton compte (une fois, ~10 minutes).**
@@ -582,7 +583,7 @@ Clark lit tes mails (Gmail) et ton agenda (Google Agenda), et peut envoyer des m
 3. Dans « Google Auth Platform » (écran de consentement) : type **Externe**, nom « Clark », ton adresse en contact. Dans « Audience », ajoute ton adresse Gmail comme utilisateur test, puis clique **Publier l'application** (« En production »). Sinon, en mode test, Google coupe la connexion tous les 7 jours. Pas besoin de faire vérifier l'application : elle ne sert qu'à toi.
 4. Dans « Clients », crée un client OAuth de type **Application de bureau**. Copie l'ID client et le code secret.
 5. Mets-les dans `.env` toi-même : `GOOGLE_CLIENT_ID=…` et `GOOGLE_CLIENT_SECRET=…`.
-6. Dans le dossier de Clark : `npm run google:login`. Ton navigateur s'ouvre ; choisis ton compte. Google affiche « application non validée » : clique « Paramètres avancés », puis « Accéder à Clark ». Accepte les trois autorisations.
+6. Dans le dossier de Clark : `npm run google:login`. Ton navigateur s'ouvre ; choisis ton compte. Google affiche « application non validée » : clique « Paramètres avancés », puis « Accéder à Clark ». Accepte les quatre autorisations. (Déjà connecté avant l'ajout d'événements ? Relance `npm run google:login` une fois pour donner la quatrième ; Réglages › Connexions te le signale.)
 7. Si Clark tourne en service : `scripts/service.sh restart`.
 
 Le jeton est rangé dans `data/google/token.json` (lisible par toi seul, hors de portée du bac à sable de Codex) et se rafraîchit tout seul. Pour débrancher : supprime ce fichier, ou retire l'accès de « Clark » dans la page « Sécurité » de ton compte Google.

@@ -423,6 +423,7 @@ export function describeStep(s: Step): string {
   if (s.tool === "mcp__memory__mail_search") return `recherche dans tes mails : ${String(input.query ?? "").slice(0, 120)}`;
   if (s.tool === "mcp__memory__mail_read") return "lecture d'un mail";
   if (s.tool === "mcp__memory__calendar_events") return "lecture de ton agenda";
+  if (s.tool === "mcp__memory__create_event") return "ajout à ton agenda";
   if (s.tool.startsWith("mcp__memory__")) {
     const what = input.content ?? (input.id !== undefined ? `#${input.id}` : "");
     return `mémoire (${s.tool.replace("mcp__memory__", "")}) ${String(what).slice(0, 200)}`;

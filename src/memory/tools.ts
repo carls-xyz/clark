@@ -16,7 +16,7 @@ import { renderVertical } from "../social/render.ts";
 import { MEMORY_KINDS, type Memory, type Store } from "./store.ts";
 import { googleStatus, notConnectedText } from "../google/auth.ts";
 import { MAIL_DATA_NOTE, parseAddresses, readMail, searchMail, type MailFull, type MailSummary } from "../google/gmail.ts";
-import { formatEvents, listEvents, type CalendarEvent } from "../google/calendar.ts";
+import { addHour, createEvent, formatEvents, listEvents, type CalendarEvent, type NewEvent } from "../google/calendar.ts";
 import { goalOfLabel } from "../core/goals.ts";
 import { IDEAS_TOUR_LABEL } from "../core/ideas.ts";
 import { listSkills, readSkill } from "../skills/library.ts";
@@ -101,12 +101,14 @@ export type GoogleApi = {
   search(query: string, max: number): Promise<MailSummary[]>;
   read(id: string): Promise<MailFull>;
   events(from: Date, to: Date): Promise<CalendarEvent[]>;
+  createEvent(e: NewEvent): Promise<{ id: string; link: string }>;
 };
 export const realGoogle: GoogleApi = {
   connected: () => googleStatus().connected,
   search: (q, max) => searchMail(q, max),
   read: (id) => readMail(id),
   events: (from, to) => listEvents(from, to),
+  createEvent: (e) => createEvent(e),
 };
 const MAIL_BODY_MAX = 15_000;
 
@@ -631,7 +633,7 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
       },
     },
     calendar_events: {
-      description: "Liste les événements de l'agenda Google de Charles sur une période (lecture seule). Par défaut : à partir d'aujourd'hui, sur 7 jours.",
+      description: "Liste les événements de l'agenda Google de Charles sur une période. Pour en ajouter un : create_event. Par défaut : à partir d'aujourd'hui, sur 7 jours.",
       shape: {
         from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Premier jour (AAAA-MM-JJ), aujourd'hui par défaut"),
         days: z.number().int().min(1).max(60).optional().describe("Nombre de jours, 7 par défaut"),
@@ -641,6 +643,37 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         const start = from ? new Date(`${from}T00:00:00+01:00`) : new Date(new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Paris" }) + "T00:00:00+01:00");
         const end = new Date(start.getTime() + (days ?? 7) * 86_400_000);
         return formatEvents(await google.events(start, end));
+      },
+    },
+    create_event: {
+      description:
+        "Ajoute un événement à l'agenda Google de Charles (agenda principal, heure de Paris). Il voit l'événement exact (titre, jour, heures, lieu) et choisit Créer ou Refuser ; tu attends sa décision (30 minutes au plus). Sans heure de début : journée entière. Sans heure de fin : une heure.",
+      shape: {
+        title: z.string().min(1).max(200),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Jour (AAAA-MM-JJ)"),
+        start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe("Heure de début (HH:MM), heure de Paris"),
+        end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe("Heure de fin (HH:MM)"),
+        location: z.string().max(300).optional(),
+        description: z.string().max(2000).optional(),
+      },
+      async run(a: NewEvent) {
+        guard();
+        const taskId = ctx.taskId();
+        if (taskId === undefined) return "Refusé : je ne retrouve pas la tâche Clark qui crée cet événement.";
+        needGoogle();
+        if (Number.isNaN(Date.parse(`${a.date}T12:00:00Z`))) return "Refusé : date invalide.";
+        if (a.end && !a.start) return "Refusé : une heure de fin sans heure de début.";
+        if (a.start && a.end && a.end <= a.start) return "Refusé : l'heure de fin doit suivre l'heure de début.";
+        const day = new Date(`${a.date}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+        const hours = a.start ? `de ${a.start} à ${a.end ?? addHour(a.start)}` : "journée entière";
+        const question = `Ajouter à ton agenda ?\n\n${a.title}\n${day}, ${hours}${a.location ? `\nLieu : ${a.location}` : ""}${a.description ? `\n${a.description}` : ""}`;
+        // L'accord de l'utilisateur, sur l'événement exact : seul « Créer » crée quelque chose.
+        const id = store.questions.ask({ taskId, agent: null, question, options: ["Créer", "Refuser"] });
+        const answer = await store.questions.wait(id);
+        if (answer === null) return "Pas de réponse de Charles dans les 30 minutes : l'événement n'est pas créé. Signale-le dans ton résultat.";
+        if (answer.trim() !== "Créer") return `Charles n'a pas validé (« ${answer.trim().slice(0, 100)} ») : l'événement n'est pas créé.`;
+        const made = await google.createEvent(a);
+        return `Événement créé dans l'agenda de Charles : ${a.title}, ${day}, ${hours}.${made.link ? ` ${made.link}` : ""}`;
       },
     },
     vault_search: {
@@ -881,6 +914,7 @@ export function memoryServer(store: Store, opts: { taskId?: number; readOnly?: b
       tool("mail_search", t.mail_search.description, t.mail_search.shape, async (a) => text(await t.mail_search.run(a))),
       tool("mail_read", t.mail_read.description, t.mail_read.shape, async (a) => text(await t.mail_read.run(a))),
       tool("calendar_events", t.calendar_events.description, t.calendar_events.shape, async (a) => text(await t.calendar_events.run(a))),
+      tool("create_event", t.create_event.description, t.create_event.shape, async (a) => text(await t.create_event.run(a))),
       tool("vault_search", t.vault_search.description, t.vault_search.shape, async (a) => text(await t.vault_search.run(a))),
       tool("vault_read", t.vault_read.description, t.vault_read.shape, async (a) => text(await t.vault_read.run(a))),
       tool("vault_write", t.vault_write.description, t.vault_write.shape, async (a) => text(t.vault_write.run(a))),
