@@ -346,6 +346,9 @@ export class Store {
                content = ?, original_content = ? WHERE id = ?`,
           )
           .run(expiresAt, corrected ? content : m.content, corrected ? m.content : null, id);
+        // Une correction garde l'importance du souvenir qu'elle remplace (elle repartait à 3).
+        if (m.replaces_id !== null)
+          this.db.prepare("UPDATE memories SET importance = MAX(importance, (SELECT importance FROM memories WHERE id = ?)) WHERE id = ?").run(m.replaces_id, id);
       }
       this.db.exec("COMMIT");
     } catch (err) {
@@ -379,12 +382,18 @@ export class Store {
     return rows;
   }
 
-  /** Les souvenirs actifs les plus importants : injectés dans le prompt de chaque session. */
+  /**
+   * Les souvenirs injectés dans le prompt de chaque session. D'abord ce qui règle la façon de faire de
+   * Clark (préférences, leçons), puis l'importance, puis le plus récemment confirmé. L'usage ne compte
+   * qu'en dernier : les tours de fond rappellent toujours les mêmes souvenirs et les gardaient en tête,
+   * même périmés, au détriment des consignes de l'utilisateur.
+   */
   top(limit = 15): Memory[] {
     return this.db
       .prepare(
         `SELECT m.* FROM memories m WHERE ${ACTIVE}
-         ORDER BY m.importance DESC, m.use_count DESC, m.created_at DESC LIMIT ?`,
+         ORDER BY CASE m.kind WHEN 'preference' THEN 0 WHEN 'lesson' THEN 1 ELSE 2 END, m.importance DESC,
+           COALESCE(m.confirmed_at, m.created_at) DESC, m.use_count DESC LIMIT ?`,
       )
       .all(limit) as Memory[];
   }

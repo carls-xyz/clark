@@ -101,8 +101,14 @@ export async function runReview(hub: Hub, think: (prompt: string) => Promise<str
   let n = 0;
   for (const it of items) {
     const replaces = it.replaces !== null && known.some((k) => k.id === it.replaces) ? it.replaces : undefined;
-    const r = store.propose({ kind: it.kind, content: it.content, source: `relecture de la conversation du ${day}`, ...(replaces ? { replacesId: replaces } : {}) });
-    if (r.outcome === "proposed") n++;
+    // Une proposition refusée (correction d'un souvenir qui n'est plus confirmé…) ne fait pas perdre les autres :
+    // le curseur est déjà avancé, une erreur ici jetait tout le lot.
+    try {
+      const r = store.propose({ kind: it.kind, content: it.content, source: `relecture de la conversation du ${day}`, ...(replaces ? { replacesId: replaces } : {}) });
+      if (r.outcome === "proposed") n++;
+    } catch (err) {
+      console.warn("[clark] relecture de mémoire : une proposition écartée :", err instanceof Error ? err.message : err);
+    }
   }
   // Ce qui reste à faire : une proposition d'action (Accepter la lance ; avec l'autonomie
   // « Tour de veille », Clark la lance seul en journée). Les doublons et refus récents sont écartés.
