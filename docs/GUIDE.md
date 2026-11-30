@@ -477,7 +477,9 @@ Coche **Confier à l'équipe** sous le champ de message (ou `/equipe ta demande`
 
 Les agents ne se parlent pas entre eux : Clark transmet le travail de l'un au suivant. Si le Relecteur demande des corrections, le Rédacteur refait une version.
 
-**Limite de relecture.** Après 2 relectures refusées, Clark s'arrête. Il te montre alors le brouillon, le verdict et les points encore ouverts.
+**Limite de relecture.** C'est vrai aussi quand Clark a composé l'équipe lui-même : un Relecteur qui rend « à corriger » renvoie le texte au Rédacteur, qui refait sa version, puis il relit. Après 2 relectures refusées, Clark s'arrête. Il te montre alors le brouillon, le verdict et les points encore ouverts.
+
+**Arrêter une équipe.** « Arrêter » sur l'équipe arrête ses agents en cours, et aucun autre ne part ; ce qui était déjà fini est gardé. Tant qu'un de ses agents travaille, l'équipe n'est pas signalée comme silencieuse. Un spécialiste qui n'a rien pu lire est signalé dans le compte rendu ; si aucun n'a rien pu lire, l'équipe échoue au lieu de rendre une synthèse sans fondement.
 
 **Droits imposés par le code, pas par la consigne.** Le Chercheur et le Relecteur sont en lecture seule :
 - avec le moteur Claude, la politique refuse toute écriture, toute commande et toute proposition de mémoire, sans rien te demander ;
@@ -507,6 +509,26 @@ CLARK_ROLE_ENGINES=redacteur=codex,relecteur=claude
 - **Disponibilité.** Claude n'est disponible qu'avec `ANTHROPIC_API_KEY`, et Codex qu'une fois connecté. Si le moteur demandé manque, le moteur principal prend le relais. L'interface le dit (« Moteurs par rôle : Relecteur → Codex (Claude indisponible) »), le journal de démarrage aussi.
 - **Trace.** Chaque agent garde le nom du moteur qui l'a exécuté. Quand l'équipe mélange plusieurs moteurs, l'arbre affiche celui de chaque agent.
 - **Reprise.** Un agent coupé repart sur le moteur qui l'a commencé, même si le réglage a changé entre-temps, parce qu'une session Codex ne se reprend pas avec Claude, et inversement. Si ce moteur n'est plus disponible, l'équipe s'arrête et le dit au lieu de changer de moteur en douce.
+
+## Chef d'orchestre : déléguer, annoncer son plan, vérifier la fin
+
+**Déléguer.** Dans ta conversation, Clark répond lui-même aux demandes simples. Pour un travail plus long, il peut confier une mission à un agent avec l'outil `delegate`, puis attendre sa réponse :
+- **Mousse** (Recherche) rassemble des faits sourcés, en lecture seule ;
+- **Braise** (Rédaction) écrit un texte, un mail, un livrable, et c'est le seul qui peut écrire ;
+- **Guimauve** (Relecture) vérifie et repère les contradictions, en lecture seule ;
+- **Lilas** (Contenu) juge la clarté, le ton et la structure, en lecture seule ;
+- **Boulon** (Code) : tout ce qui touche au code d'un projet part en tâche de code (`start_code_task`), dans une copie du dépôt.
+
+La réponse de l'agent s'affiche dans ta conversation, signée de son nom. Deux missions tournent en même temps au plus ; Clark attend une réponse 25 minutes au plus. Seul Clark, dans ta conversation, peut déléguer : ni un agent, ni une discussion directe avec un agent. Un agent qui n'a rien pu lire (tous ses outils en échec : accès manquant, refus) rend un échec, pas une réponse. Si Clark redémarre pendant une mission, la mission et son agent sont clos.
+
+**Annoncer son plan.** Avant une tâche longue que tu lui demandes, Clark te montre ce qu'il a compris et son plan (`confirm_plan`), avec **Démarrer** et **Annuler**. Sans réponse en 3 minutes (`CLARK_PLAN_WAIT_MIN`), il démarre.
+
+**Vérification de fin.** Après une demande de ta conversation, ou une équipe, qui a agi (au moins une étape) :
+- si sa réponse annonce la suite sans la faire (« Veux-tu que je continue ? »), Clark continue, deux fois au plus ;
+- sinon, un petit modèle sans outils (Claude Haiku, seulement si Claude est connecté) lit ta demande, les dernières étapes et la réponse. S'il manque clairement une partie que Clark peut faire seul, Clark fait un tour de plus, trois fois au plus. Dans le doute, c'est fini.
+- Tes réponses pendant la tâche comptent : un **Annuler** à son plan arrête tout, sans suite automatique.
+
+Une suite automatique ne fait jamais d'envoi vers l'extérieur sans ton accord habituel.
 
 ## Questions et notifications
 
@@ -588,6 +610,15 @@ Clark lit tes mails (Gmail) et ton agenda (Google Agenda). Il peut envoyer des m
 
 Le jeton est rangé dans `data/google/token.json` (lisible par toi seul, hors de portée du bac à sable de Codex) et se rafraîchit tout seul. Pour débrancher : supprime ce fichier, ou retire l'accès de « Clark » dans la page « Sécurité » de ton compte Google.
 
+## Autonomie
+
+Par défaut, Clark propose et attend ta décision. Dans **Réglages › Général › Autonomie**, tu peux lui laisser trancher seul trois choses :
+- **Tour de veille** (`CLARK_AUTO_VEILLE=agit`) : il lance seul les actions simples qu'il propose ;
+- **Lancer** (`CLARK_AUTO_LANCER=seul`) : il lance seul les équipes et les objectifs qu'il propose ;
+- **Souvenirs** (`CLARK_AUTO_SOUVENIRS=lui`) : il confirme seul les souvenirs qu'il propose. Une correction d'un souvenir existant te reste toujours demandée.
+
+Limites fixées par le code : rien de décidé seul la nuit (de 22 h à 8 h) ; 10 décisions par jour au plus (`CLARK_AUTO_MAX`), au-delà il te redemande ; un envoi vers l'extérieur (mail, message) attend toujours ton accord. Chaque décision est annoncée (« J'ai décidé seul… »), rangée dans Activité › « Décisions de Clark » avec un bouton **Annuler**, et résumée une fois le soir à 21 h (`CLARK_AUTO_RESUME`, vide pour couper).
+
 ## Tour de veille et propositions
 
 Toutes les 2 heures (`CLARK_HEARTBEAT_MINUTES`), de 8 h à 22 h, Clark fait un tour de veille sans que tu demandes rien. Il cherche dans sa mémoire et dans ses notes ce qui mérite ton attention : une échéance qui approche, une relance en retard, un oubli probable. Il te fait au plus deux propositions avec `propose_initiative`.
@@ -612,7 +643,7 @@ Il ne tourne pas sans moteur connecté, la nuit, pendant une autre tâche, avec 
 ## Idées
 
 La page **Idées** (icône ampoule) rassemble deux sortes d'idées : des **projets** (quelque chose à construire, ou à ajouter à un projet) et du **design** (une référence d'interface à réutiliser : ce qui marche dedans, et où). Un filtre Projets / Design les sépare. Elles arrivent de trois façons :
-- **Le tour d'idées** : chaque jour à 15 h (`CLARK_IDEAS_HOUR`, réglable dans Réglages › Général, vide pour couper), Clark parcourt des sites avec son navigateur, fait défiler, ouvre ce qui a l'air prometteur, et note au plus 4 projets et 3 références design avec `note_idea`. Deux longues listes de sites (projets : Show HN, GitHub Trending, Reddit, Product Hunt, Lobsters, X… ; design : Godly, Siteinspire, Minimal Gallery, Land-book, Awwwards…) : il en visite 4 + 2 par tour, à tour de rôle, pour ne pas épuiser le quota ; tout est couvert en quelques jours, et la page dit lesquels passent au prochain tour. Pour le design, il connaît ton goût : sobre, sans verre dépoli, grain, lueurs ni effets au pointeur. Il tourne en lecture seule, dans une conversation à part, et ne se connecte jamais à un site : pour qu'il voie ton fil X, connecte-toi toi-même dans son navigateur. La liste des sites se règle sur la page. Il ne tourne pas sans moteur, pendant une autre tâche, avec un quota à 90 % ou plus, ou avec 15 idées encore à trier. Rien n'arrive dans ton fil : le tour se relit dans le **Calendrier**, au jour où il a tourné, avec les idées notées.
+- **Le tour d'idées** : chaque jour à 15 h (`CLARK_IDEAS_HOUR`, réglable dans Réglages › Général, vide pour couper), Clark parcourt des sites avec son navigateur, fait défiler, ouvre ce qui a l'air prometteur, et note au plus 4 projets et 3 références design avec `note_idea`. Deux longues listes de sites (projets : Show HN, GitHub Trending, Reddit, Product Hunt, Lobsters, X… ; design : Godly, Siteinspire, Minimal Gallery, Land-book, Awwwards…) : il en visite 4 + 2 par tour, à tour de rôle, pour ne pas épuiser le quota ; tout est couvert en quelques jours, et la page dit lesquels passent au prochain tour. Pour le design, il connaît ton goût : sobre, sans verre dépoli, grain, lueurs ni effets au pointeur. Il tourne en lecture seule, dans une conversation à part, et ne se connecte jamais à un site : pour qu'il voie ton fil X, connecte-toi toi-même dans son navigateur. La liste des sites se règle sur la page. Il ne tourne pas sans moteur, pendant une autre tâche, avec un quota à 90 % ou plus, ou avec 20 idées encore à trier. Rien n'arrive dans ton fil : le tour se relit dans le **Calendrier**, au jour où il a tourné, avec les idées notées.
 - **Toi** : tape une idée en vrac sur la page (une phrase, un lien ; choisis Projet ou Design), ou `/idee …` sur Telegram (`/idee design : …` pour une référence design). Clark la creuse tout de suite (case à décocher sur la page).
 - **Clark** : une idée qu'il a eue en conversation ou pendant une autre tâche.
 
@@ -638,6 +669,8 @@ Quand il propose de corriger un souvenir existant, l'ancienne version reste en v
 **Au début de chaque conversation**, Clark a en tête 15 souvenirs : d'abord tes préférences et ses leçons de méthode, puis les plus importants, puis les plus récemment confirmés. Les autres restent trouvables avec `recall`.
 
 Les souvenirs d'avant cette version restent utilisés et visibles, avec « provenance inconnue ».
+
+**Mémoire cœur.** À côté des souvenirs, Clark lit au début de chaque conversation les fichiers Markdown du dossier `memory/` (ton profil, ce qu'il doit toujours savoir). C'est toi qui les écris : pars de `docs/profil.exemple.md`. Le dossier est vide par défaut ; Clark l'indique alors par « (vide) » et n'a que ses souvenirs.
 
 La procédure pour le tester à la main est dans [recette/RECETTE.md](recette/RECETTE.md).
 
