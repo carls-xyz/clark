@@ -183,7 +183,7 @@ export function startAutonomy(hub: Hub, now: () => Date = () => new Date()): () 
       const id = decisions.add({ kind, title: i.title, reason: i.why });
       launchInitiative(hub, i, (ref) => decisions.setRef(id, ref.type, ref.id));
       const what = i.mode === "team" ? "J'ai lancé une équipe" : i.mode === "goal" ? "J'ai lancé un objectif" : "J'ai décidé seul";
-      void hub.post(OWNER_CHAT, `${what} : « ${short(i.title, 120)} ». Pourquoi : ${short(i.why, 240)} Tu peux l'annuler dans Activité.`, "system", "proposals");
+      void hub.post(OWNER_CHAT, `${what} : « ${short(i.title, 120)} ». Pourquoi : ${short(i.why, 240)} Tu peux l'annuler dans À traiter.`, "system", "proposals");
       return true;
     },
     memory: (m) => {
@@ -192,7 +192,7 @@ export function startAutonomy(hub: Hub, now: () => Date = () => new Date()): () 
       if (!canActAlone(decisions, now()).ok) return false;
       if (!store.confirm(m.id)) return false;
       decisions.add({ kind: "souvenir", title: short(m.content, 200), reason: `Source : ${m.source ?? "inconnue"}`, refType: "memory", refId: m.id });
-      void hub.post(OWNER_CHAT, `J'ai retenu : « ${short(m.content, 200)} ». Source : ${short(m.source ?? "", 160)}. Tu peux l'annuler dans Activité.`, "system");
+      void hub.post(OWNER_CHAT, `J'ai retenu : « ${short(m.content, 200)} ». Source : ${short(m.source ?? "", 160)}. Tu peux l'annuler dans À traiter.`, "system");
       return true;
     },
   });
@@ -221,7 +221,7 @@ export function startAutonomy(hub: Hub, now: () => Date = () => new Date()): () 
     const list = decisions.since(day);
     if (!list.length) return;
     const lines = list.map((d) => `- ${d.status === "undone" ? "(annulé) " : ""}${d.title}`).join("\n");
-    void hub.post(OWNER_CHAT, `Ce que j'ai décidé seul aujourd'hui (${list.length}) :\n${lines}\n\nTout est dans Activité, avec de quoi annuler.`, "system", "proposals");
+    void hub.post(OWNER_CHAT, `Ce que j'ai décidé seul aujourd'hui (${list.length}) :\n${lines}\n\nTout est dans À traiter, avec de quoi annuler.`, "system", "proposals");
   }, 60_000);
   evening.unref();
 

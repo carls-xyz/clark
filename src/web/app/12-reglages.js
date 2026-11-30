@@ -166,7 +166,7 @@ function buildAutonomy() {
     "autonomy",
     "Autonomie",
     a ? `${a.today}/${a.max} aujourd'hui` : "",
-    `<p class="quiet">Ce que Clark peut décider seul. Quand il le fait, il te dit pourquoi dans la conversation, le note dans Activité avec un bouton Annuler, et te fait un résumé le soir.</p>
+    `<p class="quiet">Ce que Clark peut décider seul. Quand il le fait, il te dit pourquoi dans la conversation, le note dans À traiter avec un bouton Annuler, et te fait un résumé le soir.</p>
     <div class="card auto-form set-group">${list.filter((x) => x.type === "select").map(choice).join("")}</div>
     <div class="card auto-form set-group"><p class="card-title">Limites</p>${list.filter((x) => x.type !== "select").map(plain).join("")}
       <p class="quiet">Toujours demandé, quel que soit le réglage : la nuit (22 h – 8 h), tout envoi vers l'extérieur (mail, message, formulaire, publication), une correction de souvenir. Jamais : argent, mots de passe, suppression définitive.</p>
@@ -187,6 +187,17 @@ function buildGeneral() {
     ]
       .map(([k, l]) => `<label class="radio"><input type="radio" name="theme" value="${k}" data-theme-choice${theme === k ? " checked" : ""} /> <span>${l}</span></label>`)
       .join("")}</fieldset>
+      <fieldset class="voice-modes fond-choices"><legend>Fond</legend>${BG_CHOICES.map(([k, l]) => `<label class="radio"><input type="radio" name="fond" value="${k}" data-fond-choice${bgRead(BG_KEY, "uni") === k ? " checked" : ""} /> <span>${l}</span></label>`).join("")}</fieldset>
+      <div class="fond-image"${bgRead(BG_KEY, "uni") === "image" ? "" : " hidden"}>
+        <label class="btn secondary fond-pick">Choisir une image<input type="file" accept="image/*" data-fond-file class="visually-hidden" /></label>
+        <span class="quiet" data-fond-image-note>${bgRead(BG_IMAGE_KEY, "") ? "Image gardée sur cet appareil." : "Aucune image pour l'instant."}</span>
+      </div>
+      <fieldset class="voice-modes"${bgRead(BG_KEY, "uni") === "uni" ? " hidden" : ""} data-fond-level-row><legend>Intensité du fond</legend>${[
+        ["discret", "Discrète"],
+        ["marque", "Marquée"],
+      ]
+        .map(([k, l]) => `<label class="radio"><input type="radio" name="fond-intensite" value="${k}" data-fond-level${bgRead(BG_LEVEL_KEY, "discret") === k ? " checked" : ""} /> <span>${l}</span></label>`)
+        .join("")}</fieldset>
       <label class="radio"><input type="checkbox" data-mascot-show${mascotHidden() ? "" : " checked"} /> <span>Afficher Clark, la mascotte (en haut à droite)</span></label>
       <p class="quiet field-hint">Gardé sur cet appareil seulement.</p></div>`,
   );
@@ -249,6 +260,31 @@ side.addEventListener("change", (e) => {
     } catch {}
     if (t.value === "system") delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = t.value;
+    void renderBackground();
+    return;
+  }
+  if (t.matches("[data-fond-choice]")) {
+    bgWrite(BG_KEY, t.value === "uni" ? null : t.value);
+    const card = t.closest("[data-setting-row]");
+    card.querySelector(".fond-image").hidden = t.value !== "image";
+    card.querySelector("[data-fond-level-row]").hidden = t.value === "uni";
+    void renderBackground();
+    return;
+  }
+  if (t.matches("[data-fond-level]")) {
+    bgWrite(BG_LEVEL_KEY, t.value === "discret" ? null : t.value);
+    void renderBackground();
+    return;
+  }
+  if (t.matches("[data-fond-file]")) {
+    const file = t.files?.[0];
+    const note = t.closest(".fond-image")?.querySelector("[data-fond-image-note]");
+    if (!file) return;
+    if (note) note.textContent = "Lecture de l'image…";
+    setBackgroundImage(file)
+      .then(() => note && (note.textContent = "Image gardée sur cet appareil."))
+      .catch((err) => note && (note.textContent = err.message));
+    t.value = "";
     return;
   }
   const row = t.closest("[data-setting-row]");
@@ -292,7 +328,7 @@ function buildNotify() {
     "notify",
     "Notifications",
     "",
-    `<p class="quiet">Tout reste dans la conversation et dans Activité ; ici, tu choisis ce qui part en plus, et où.</p>
+    `<p class="quiet">Tout reste dans la conversation et dans À traiter ; ici, tu choisis ce qui part en plus, et où.</p>
     <div class="card">${grid}</div>
     <div class="card auto-form" data-setting-row="quiet">
       <p class="card-title">Heures calmes</p>

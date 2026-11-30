@@ -266,7 +266,7 @@ export function createHub(
         // Ces alertes réveillaient l'utilisateur la nuit pour des tours qu'il n'avait pas demandés.
         const source = (t as { source?: string | null }).source ?? "";
         const background = source === "clark" || source.startsWith("automation:");
-        void say(OWNER_CHAT, `L'agent de ${what} ne donne plus signe de vie depuis ${Math.round((now - last) / 60_000)} min. Tu peux l'arrêter dans Activité, ou attendre.`, "system", t.id, background ? "quiet" : "stalled");
+        void say(OWNER_CHAT, `L'agent de ${what} ne donne plus signe de vie depuis ${Math.round((now - last) / 60_000)} min. Tu peux l'arrêter dans À traiter, ou attendre.`, "system", t.id, background ? "quiet" : "stalled");
       } else if (!quiet && stalled.has(t.id)) {
         stalled.delete(t.id);
         changedAny = true;

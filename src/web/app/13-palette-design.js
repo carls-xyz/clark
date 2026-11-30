@@ -32,7 +32,7 @@ function renderPalette() {
     paletteItem("go:#calendrier", "Calendrier", "", "calendrier veilles veille du soir comptes rendus automatisations jour"),
     paletteItem("go:#tableau", "Tableau de bord", "", "tableau bord activité graphiques statistiques objectifs progression série"),
     paletteItem("go:#sante", "Santé", "", "santé état erreurs quotas sauvegarde version disque journal"),
-    paletteItem("go:#activite", "Activité", waiting ? `${waiting} t'attendent` : "", "à toi inbox accords questions historique relire"),
+    paletteItem("go:#a-traiter", "À traiter", waiting ? `${waiting} t'attendent` : "", "à toi inbox activité accords questions historique relire"),
     paletteItem("go:#conversation", "Conversation", "", "chat message"),
   ];
   const work = [];
