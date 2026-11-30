@@ -1104,12 +1104,13 @@ export function createHub(
       id: number,
       action: "confirm" | "correct" | "ignore",
       correction?: { content?: string; expiresAt?: string | null },
+      reason?: string | null,
     ): "confirmed" | "corrected" | "ignored" | "already" {
       const before = store.get(id);
       if (!before || before.status !== "proposed") return "already";
       if (action === "ignore") {
-        if (!store.ignore(id)) return "already";
-        void say(OWNER_CHAT, `Souvenir ignoré : « ${short(before.content, 120)} ».`, "system");
+        if (!store.ignore(id, reason)) return "already";
+        void say(OWNER_CHAT, `Souvenir ignoré : « ${short(before.content, 120)} »${reason ? ` (${short(reason, 120)})` : ""}. Je ne le reproposerai pas.`, "system");
         return "ignored";
       }
       if (!store.confirm(id, action === "correct" ? correction : undefined)) return "already";

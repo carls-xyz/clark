@@ -33,17 +33,25 @@ function ideaSource(i) {
   return label ? esc(label) : "";
 }
 
+/** Pourquoi une idée est écartée : le tour d'idées ne la repropose pas, même reformulée. */
+const IDEA_REFUSE = [
+  ["pas_pour_moi", "Pas pour moi"],
+  ["existe", "Ça existe déjà"],
+  ["trop_gros", "Trop gros"],
+  ["autre", "Autre raison"],
+];
+
 function ideaActions(i) {
   const b = (action, label, kind = "ghost") => `<button type="button" class="btn ${kind}" data-idea-action="${action}">${label}</button>`;
   switch (i.status) {
     case "new":
-      return b("dig", "Creuser", "primary") + b("keep", "Garder") + b("drop", "Écarter");
+      return b("dig", "Creuser", "primary") + b("keep", "Garder") + b("drop-open", "Écarter");
     case "digging":
       return `<p class="quiet idea-busy" role="status">Clark la creuse…</p>`;
     case "dug":
-      return b("start", "Lancer", "primary") + b("keep", "Garder") + b("drop", "Écarter");
+      return b("start", "Lancer", "primary") + b("keep", "Garder") + b("drop-open", "Écarter");
     case "kept":
-      return b("start", "Lancer", "primary") + (i.report ? "" : b("dig", "Creuser")) + b("drop", "Écarter");
+      return b("start", "Lancer", "primary") + (i.report ? "" : b("dig", "Creuser")) + b("drop-open", "Écarter");
     case "dropped":
       return b("reopen", "Remettre") + b("delete", "Supprimer");
     default:
@@ -68,6 +76,7 @@ function ideaCard(i) {
     <p class="auto-meta">${src ? `${src} · ` : ""}${esc(dayLabel(parseDate(i.at)))}${i.dropReason ? ` · écartée : ${esc(i.dropReason)}` : ""}</p>
     ${i.report ? `<details class="idea-report"${open ? " open" : ""}><summary>Avis de Clark</summary><div class="prose">${md(i.report)}</div></details>` : ""}
     <div class="card-actions">${ideaActions(i)}</div>
+    ${["new", "dug", "kept"].includes(i.status) ? refusePanel(IDEA_REFUSE, 'data-idea-action="drop"', `d${i.id}`) : ""}
   </article>`;
 }
 
@@ -119,6 +128,8 @@ function renderIdeas() {
   if (!box || !state) return;
   // Pendant qu'on modifie la liste des sites, on ne redessine pas sous les doigts.
   if (box.contains(document.activeElement) && document.activeElement.dataset.sourcesKind) return;
+  // Un panneau « Écarter » ouvert (raison en cours de saisie) : on attend qu'il soit envoyé ou fermé.
+  if (box.querySelector(".refuse-panel:not([hidden])")) return;
   const every = state.ideas ?? [];
   const all = ideasKind === "all" ? every : every.filter((i) => (i.kind ?? "projet") === ideasKind);
   const kinds = IDEA_KIND_FILTERS.map(([key, label]) => `<button type="button" class="idea-filter" data-idea-kind="${key}" aria-pressed="${key === ideasKind}">${label}</button>`).join("");
@@ -231,11 +242,12 @@ $("#ideas").addEventListener("click", async (e) => {
   if (!btn) return;
   const card = btn.closest("[data-idea]");
   const action = btn.dataset.ideaAction;
+  if (action === "drop-open") return toggleRefuse(card, btn);
   const title = card.querySelector(".card-title")?.textContent ?? "";
   if (action === "delete" && !(await ask("Supprimer cette idée ?", `« ${title} » disparaît pour de bon, et Clark pourra la reproposer.`, "Supprimer"))) return;
   card.querySelectorAll("button").forEach((b) => (b.disabled = true));
   try {
-    await post(`/api/ideas/${card.dataset.idea}`, { action });
+    await post(`/api/ideas/${card.dataset.idea}`, action === "drop" ? { action, reason: refuseReason(btn) } : { action });
     if (action === "start") location.hash = "#conversation";
   } catch (error) {
     card.querySelectorAll("button").forEach((b) => (b.disabled = false));

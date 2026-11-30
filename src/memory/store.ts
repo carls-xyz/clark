@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { normalize, similarTitles } from "../core/initiatives.ts";
 import { Questions } from "../core/questions.ts";
 import { Automations } from "../scheduler/automations.ts";
 import { Posts } from "../social/posts.ts";
@@ -55,7 +56,8 @@ export type Proposal = Memory & { replaces_content: string | null };
 export type ProposeResult =
   | { outcome: "proposed"; id: number }
   | { outcome: "already_confirmed"; id: number }
-  | { outcome: "already_proposed"; id: number };
+  | { outcome: "already_proposed"; id: number }
+  | { outcome: "rejected_before"; id: number; reason: string | null };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -188,6 +190,9 @@ export class Store {
     this.addColumn("memories", "replaces_id", "INTEGER");
     this.addColumn("memories", "original_content", "TEXT");
     this.addColumn("memories", "confirmed_at", "TEXT");
+    // Ignoré par l'utilisateur : pourquoi (« Faux », « Pas utile à retenir »… et ses mots), et quand.
+    this.addColumn("memories", "reject_reason", "TEXT");
+    this.addColumn("memories", "rejected_at", "TEXT");
     this.db.exec("CREATE INDEX IF NOT EXISTS memories_proposed ON memories(status) WHERE status = 'proposed'");
     for (const p of this.proposals()) this.announced.add(p.id);
   }
@@ -284,6 +289,17 @@ export class Store {
       .get(content) as { id: number; status: MemoryStatus } | undefined;
     if (same?.status === "confirmed") return { outcome: "already_confirmed", id: same.id };
     if (same?.status === "proposed") return { outcome: "already_proposed", id: same.id };
+    // Déjà ignoré par l'utilisateur (le même texte, ou presque) dans les 90 derniers jours : on ne le repropose pas.
+    // Une correction d'un souvenir confirmé passe quand même : c'est l'utilisateur qui la demande en général.
+    if (input.replacesId === undefined) {
+      const key = normalize(content);
+      const refused = (
+        this.db
+          .prepare("SELECT id, content, reject_reason FROM memories WHERE status = 'rejected' AND COALESCE(rejected_at, created_at) >= datetime('now', '-90 days') ORDER BY id DESC LIMIT 200")
+          .all() as { id: number; content: string; reject_reason: string | null }[]
+      ).find((r) => normalize(r.content) === key || similarTitles(normalize(r.content), key));
+      if (refused) return { outcome: "rejected_before", id: refused.id, reason: refused.reject_reason };
+    }
 
     const r = this.db
       .prepare(
@@ -360,8 +376,9 @@ export class Store {
   }
 
   /** Ignore une proposition. Le souvenir corrigé, s'il y en a un, reste tel quel. */
-  ignore(id: number): boolean {
-    const ok = this.db.prepare("UPDATE memories SET status = 'rejected' WHERE id = ? AND status = 'proposed' AND archived = 0").run(id).changes > 0;
+  ignore(id: number, reason?: string | null): boolean {
+    const why = reason?.replace(/\s+/g, " ").trim().slice(0, 300) || null;
+    const ok = this.db.prepare("UPDATE memories SET status = 'rejected', reject_reason = ?, rejected_at = datetime('now') WHERE id = ? AND status = 'proposed' AND archived = 0").run(why, id).changes > 0;
     if (ok) this.emit("changed");
     return ok;
   }

@@ -98,7 +98,7 @@ test("heartbeat : la consigne liste l'attente et les refus", () => {
   assert.ok(p.startsWith("[Tour de veille de Clark]"));
   assert.match(p, /mercredi 18 novembre 2026/);
   assert.match(p, /- Relancer la banque/);
-  assert.match(p, /- Préparer l'entretien : refusé \(pas utile\)/);
+  assert.match(p, /- Préparer l'entretien : refusé \(« pas utile »\)/);
 });
 
 test("heartbeat : tour en lecture seule, hors de ta conversation, sans reprendre ta session", async () => {

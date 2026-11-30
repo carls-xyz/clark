@@ -1,5 +1,33 @@
 // ── Colonne : à vérifier, en cours, budget, mémoire ─────────────────────
 
+/**
+ * Refuser avec une raison : des raisons rapides, et un champ libre (facultatif) que Clark retient
+ * pour ne pas reproposer la même chose. `attr` désigne l'action envoyée par chaque bouton.
+ */
+function refusePanel(kinds, attr, id) {
+  return `<div class="refuse-panel" role="group" aria-label="Pourquoi tu refuses" hidden>
+    <label class="visually-hidden" for="refuse-${id}">Pourquoi, en quelques mots (facultatif)</label>
+    <input id="refuse-${id}" class="refuse-why" type="text" maxlength="200" placeholder="Pourquoi ? (facultatif, Clark s'en souviendra)" autocomplete="off" />
+    <div class="card-actions">${kinds.map(([k, l]) => `<button type="button" class="btn ghost" ${attr} data-refuse-kind="${k}" data-refuse-label="${esc(l)}">${esc(l)}</button>`).join("")}</div>
+  </div>`;
+}
+
+/** La raison envoyée : le bouton choisi, puis ce que l'utilisateur a écrit. */
+function refuseReason(button) {
+  const why = button.closest(".refuse-panel")?.querySelector(".refuse-why")?.value.trim() ?? "";
+  const label = button.dataset.refuseLabel ?? "";
+  return why ? (button.dataset.refuseKind === "autre" ? why : `${label} : ${why}`) : label;
+}
+
+/** Ouvre ou ferme le panneau de refus d'une carte, focus sur le champ. */
+function toggleRefuse(card, opener) {
+  const panel = card.querySelector(".refuse-panel");
+  if (!panel) return;
+  panel.hidden = !panel.hidden;
+  opener?.setAttribute("aria-expanded", String(!panel.hidden));
+  if (!panel.hidden) panel.querySelector(".refuse-why")?.focus();
+}
+
 /** Une icône par famille d'action (mémoire, coffre, agent, web…), au trait, de la couleur du texte. */
 const STEP_ICON = {
   memoire: '<circle cx="8" cy="8" r="5.2"/><path d="M8 5.2v3l2 1.3"/>',
