@@ -6138,11 +6138,9 @@ ui-menu-separator {
   align-items: baseline;
   gap: 6px;
   margin: 0 0 8px;
-  font-size: var(--fs-meta);
+  font-size: var(--fs-small);
   font-weight: 500;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .activity-meta {
@@ -6984,7 +6982,7 @@ ui-menu-separator {
   gap: 8px;
   margin: 0 0 4px;
   font-size: var(--fs-title);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .health-dot {
@@ -8264,4 +8262,225 @@ ui-menu-separator {
 
 .agent-mission::first-letter {
   text-transform: uppercase;
+}
+
+/* « À traiter » : un lien discret vers le Journal (en cours, notes, historique). */
+.inbox-journal-link {
+  margin: 24px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+
+.inbox-journal-link a {
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+/* ── Pages : un seul style de titre de section, et le même espace entre les sections ── */
+:is(.activity-sub, .dash-group-title, .code-group-title, .agents-group-title, .activity-group) {
+  font-size: var(--fs-small);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-2);
+}
+
+:is(.dash-group, .code-group, .agents-group) + :is(.dash-group, .code-group, .agents-group, .dash-chart-card) {
+  margin-top: 32px;
+}
+
+/* Les actions de l'en-tête (période, nouvelle tâche, actualiser, filtre) toujours à droite. */
+.view-head > :is(.dash-range, .code-new, .health-refresh):first-of-type {
+  margin-left: auto;
+}
+
+.code-new {
+  height: 32px;
+  padding: 0 12px;
+}
+
+/* ── Premier lancement (conversation vide, réglages incomplets) : maquette Figma « Clark — Premier lancement » ── */
+
+/* L'accueil est plus haut que l'écran sur téléphone : il part du haut et défile, au lieu d'être centré (et coupé). */
+.view-chat[data-empty]:has(.welcome) {
+  justify-content: flex-start;
+  overflow-y: auto;
+}
+
+.view-chat[data-empty]:has(.welcome) .view-head {
+  margin-bottom: 0;
+}
+
+.welcome {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 24px 0 0;
+}
+
+.welcome-mark {
+  display: block;
+  margin-bottom: 12px;
+}
+
+.welcome-title {
+  margin: 0;
+  font-size: 32px;
+  line-height: 1.2;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.welcome-lead {
+  margin: 12px 0 28px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.welcome-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.welcome-progress-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 8px;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.welcome-count {
+  font: 400 var(--fs-meta) / 1.6 var(--mono);
+  color: var(--text-3);
+}
+
+.welcome-bar {
+  height: 4px;
+  margin: 0 16px 6px;
+  border-radius: 2px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.welcome-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.welcome-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.welcome-step {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+}
+
+.welcome-step + .welcome-step {
+  border-top: 1px solid var(--line);
+}
+
+.welcome-dot {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.welcome-step[data-done="true"] .welcome-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.welcome-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.welcome-step-title {
+  font-weight: 500;
+}
+
+.welcome-step-detail {
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+
+.welcome-action {
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.welcome-next {
+  margin: 28px 0 0;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.welcome-note {
+  flex: 1 0 100%;
+  margin: 16px 0 0;
+  text-align: center;
+  font-size: var(--fs-meta);
+  color: var(--text-3);
+}
+
+.welcome-skip {
+  font-size: var(--fs-meta);
+}
+
+/* Sur téléphone : le bouton passe sous le texte de l'étape, pour ne pas l'écraser. */
+@media (max-width: 640px) {
+  .welcome-title {
+    font-size: 26px;
+  }
+
+  .welcome-step {
+    flex-wrap: wrap;
+  }
+
+  .welcome-text {
+    flex-basis: calc(100% - 40px);
+  }
+
+  .welcome-action {
+    margin-left: 40px;
+  }
+}
+
+/* Les exemples de première demande s'affichent en entier (le style des puces les coupe à 220 px). */
+.empty-chips .chip[data-example] {
+  max-width: none;
+}
+
+.empty-chips .chip[data-example] > * {
+  overflow: visible;
 }
