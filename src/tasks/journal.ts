@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { effectOf, type Effect, type Tier } from "../policy/permissions.ts";
+import { customAgent } from "../core/custom-agents.ts";
 import { browserAction, browserStepInput, browserStepOutput, type BrowserStepRow } from "../browser/journal.ts";
 
 export type TaskStatus = "queued" | "running" | "done" | "failed" | "needs_check" | "abandoned";
@@ -441,25 +442,145 @@ export function planRecovery(task: Task, steps: Step[]): RecoveryPlan {
   return { action: "resume", done };
 }
 
-export function describeStep(s: Step): string {
+/** La famille d'une étape, pour son icône dans l'interface. */
+export type StepKind = "memoire" | "coffre" | "agent" | "web" | "fichier" | "commande" | "mail" | "agenda" | "message" | "code" | "autre";
+
+const AGENT_NAMES: Record<string, string> = { chercheur: "Mousse (recherche)", redacteur: "Braise (rédaction)", relecteur: "Guimauve (relecture)", contenu: "Lilas (contenu)" };
+
+/**
+ * Ce que fait une étape, en clair : « lit la note « Projet Clark » », « confie à Mousse (recherche) : … ».
+ * Sert à l'interface (avec la famille, pour l'icône) et aux comptes rendus de reprise.
+ */
+export function stepView(tool: string, rawInput: string): { kind: StepKind; text: string } {
   let input: Record<string, unknown> = {};
   try {
-    input = JSON.parse(s.input);
+    input = JSON.parse(rawInput);
   } catch {}
-  if (s.tool === "Bash") return `commande : ${String(input.command ?? "").slice(0, 300)}`;
-  if (s.tool === "mcp__memory__report_progress") return `point d'étape : ${String(input.note ?? "").slice(0, 200)}`;
-  if (s.tool === "mcp__memory__ask_charles") return `question à Charles : ${String(input.question ?? "").slice(0, 200)}`;
-  if (s.tool === "mcp__memory__send_mail") return `mail à ${String(input.to ?? "").slice(0, 120)}, en attente de ton accord`;
-  if (s.tool === "mcp__memory__mail_search") return `recherche dans tes mails : ${String(input.query ?? "").slice(0, 120)}`;
-  if (s.tool === "mcp__memory__mail_read") return "lecture d'un mail";
-  if (s.tool === "mcp__memory__calendar_events") return "lecture de ton agenda";
-  if (s.tool === "mcp__memory__create_event") return "ajout à ton agenda";
-  if (s.tool.startsWith("mcp__memory__")) {
-    const what = input.content ?? (input.id !== undefined ? `#${input.id}` : "");
-    return `mémoire (${s.tool.replace("mcp__memory__", "")}) ${String(what).slice(0, 200)}`;
+  const str = (...keys: string[]) => {
+    for (const k of keys) if (typeof input[k] === "string" && (input[k] as string).trim()) return (input[k] as string).replace(/\s+/g, " ").trim();
+    return "";
+  };
+  const cut = (t: string, n = 140) => (t.length > n ? `${t.slice(0, n)}…` : t);
+  const q = (t: string, n = 120) => (t ? ` « ${cut(t, n)} »` : "");
+  const name = tool.replace(/^mcp__[a-z0-9_-]+__/, "");
+  const host = (u: string) => {
+    try {
+      return new URL(u).host;
+    } catch {
+      return cut(u, 80);
+    }
+  };
+  const short = (p: string) => cut(p.split("/").slice(-3).join("/"), 120);
+  switch (tool.startsWith("mcp__memory__") ? name : tool) {
+    case "Bash":
+      return { kind: "commande", text: `commande : ${cut(str("command"), 300)}` };
+    case "run_command":
+      return { kind: "commande", text: `commande : ${cut(str("command"), 300)}` };
+    case "report_progress":
+      return { kind: "autre", text: `point d'étape : ${cut(str("note"), 200)}` };
+    case "ask_charles":
+      return { kind: "message", text: `question à Charles : ${cut(str("question"), 200)}` };
+    case "send_mail":
+      return { kind: "mail", text: `mail à ${cut(str("to"), 120)}, en attente de ton accord` };
+    case "mail_search":
+      return { kind: "mail", text: `recherche dans tes mails : ${cut(str("query"), 120)}` };
+    case "mail_read":
+      return { kind: "mail", text: "lecture d'un mail" };
+    case "calendar_events":
+      return { kind: "agenda", text: "lecture de ton agenda" };
+    case "create_event":
+      return { kind: "agenda", text: `ajout à ton agenda${q(str("title"))}` };
+    case "recall":
+      return { kind: "memoire", text: `cherche dans sa mémoire${q(str("query"))}` };
+    case "propose_memory":
+      return { kind: "memoire", text: `propose de retenir${q(str("content"))}` };
+    case "propose_correction":
+      return { kind: "memoire", text: `propose de corriger un souvenir${q(str("content"))}` };
+    case "forget":
+      return { kind: "memoire", text: `oublie le souvenir #${String(input.id ?? "?")}` };
+    case "history_search":
+      return { kind: "memoire", text: `cherche dans vos conversations${q(str("query"))}` };
+    case "history_read":
+      return { kind: "memoire", text: "relit une ancienne conversation" };
+    case "vault_search":
+      return { kind: "coffre", text: `cherche dans le coffre Obsidian${q(str("query"))}` };
+    case "vault_read":
+      return { kind: "coffre", text: `lit la note${q(str("note", "path"))}` };
+    case "vault_write":
+      return { kind: "coffre", text: `${input.mode === "append" ? "ajoute à" : "écrit"} la note${q(str("note", "path"))}` };
+    case "delegate": {
+      const role = str("agent", "role");
+      const custom = customAgent(role);
+      const who = custom ? `${custom.name} (${custom.specialty})` : (AGENT_NAMES[role] ?? (role || "un agent"));
+      return { kind: "agent", text: `confie à ${who}${q(str("mission", "task"), 160)}` };
+    }
+    case "Task":
+    case "Agent":
+      return { kind: "agent", text: `lance un sous-agent${q(str("description", "subagent_type", "prompt"), 120)}` };
+    case "start_code_task":
+      return { kind: "code", text: `lance une tâche de code${q(str("title", "instruction", "task"), 140)}` };
+    case "confirm_plan":
+      return { kind: "message", text: "te propose son plan" };
+    case "prepare_social_post":
+      return { kind: "autre", text: `prépare un post${q(str("platform", "title"))}` };
+    case "idea_report":
+      return { kind: "autre", text: "rend son tour d'idées" };
+    case "use_skill":
+      return { kind: "autre", text: `suit le skill${q(str("name"))}` };
+    case "note_idea":
+    case "propose_initiative":
+      return { kind: "autre", text: `note une idée${q(str("title", "idea"))}` };
+    case "remind_me":
+      return { kind: "agenda", text: `programme un rappel${q(str("text", "message"))}` };
+    case "create_automation":
+      return { kind: "agenda", text: `crée une automatisation${q(str("name"))}` };
+    case "nothing_new":
+      return { kind: "autre", text: "rien de neuf" };
+    case "report_failure":
+      return { kind: "autre", text: `n'a pas abouti${q(str("reason"))}` };
+    case "report_goal":
+      return { kind: "autre", text: `compte rendu de l'objectif${q(str("note", "summary"))}` };
+    case "messages_recent":
+    case "messages_read":
+      return { kind: "message", text: "lit tes iMessages" };
+    case "send_imessage":
+      return { kind: "message", text: "iMessage, en attente de ton accord" };
+    case "browser_open":
+      return { kind: "web", text: `ouvre ${host(str("url"))}` };
+    case "browser_read":
+      return { kind: "web", text: "lit la page ouverte" };
+    case "browser_scroll":
+    case "browser_back":
+    case "browser_click":
+    case "browser_type":
+    case "browser_select":
+      return { kind: "web", text: "navigue dans la page" };
+    case "WebSearch":
+      return { kind: "web", text: `cherche sur le web${q(str("query"))}` };
+    case "WebFetch":
+      return { kind: "web", text: `lit ${host(str("url"))}` };
+    case "Read":
+      return { kind: "fichier", text: `lit ${short(str("file_path", "path"))}` };
+    case "Edit":
+    case "MultiEdit":
+      return { kind: "fichier", text: `modifie ${short(str("file_path", "path"))}` };
+    case "Write":
+      return { kind: "fichier", text: `écrit ${short(str("file_path", "path"))}` };
+    case "Grep":
+      return { kind: "fichier", text: `cherche${q(str("pattern"))} dans les fichiers` };
+    case "Glob":
+      return { kind: "fichier", text: `liste les fichiers${q(str("pattern"))}` };
   }
-  const path = input.file_path ?? input.path ?? input.url ?? input.query;
-  return path ? `${s.tool} ${String(path).slice(0, 200)}` : s.tool;
+  if (tool.startsWith("mcp__memory__")) {
+    const what = str("content") || (input.id !== undefined ? `#${input.id}` : "");
+    return { kind: "memoire", text: `mémoire (${name}) ${cut(what, 200)}`.trim() };
+  }
+  const path = str("file_path", "path", "url", "query");
+  return { kind: "autre", text: path ? `${name} ${cut(path, 200)}` : name };
+}
+
+export function describeStep(s: Step): string {
+  return stepView(s.tool, s.input).text;
 }
 
 /**

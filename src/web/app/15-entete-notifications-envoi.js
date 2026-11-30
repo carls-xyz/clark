@@ -136,6 +136,7 @@ function render() {
   renderTermCount();
   renderIdeasCount();
   renderHealthCount();
+  renderCodeCount();
   renderMacOnly();
   renderCalendarCount();
   renderView();

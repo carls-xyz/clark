@@ -17,7 +17,8 @@ import { createDashboard, RANGES, type Dashboard, type Range } from "../core/das
 import { googleStatus } from "../google/auth.ts";
 import { listEvents } from "../google/calendar.ts";
 import { NEW_CONVERSATION_NOTE } from "../core/conversation.ts";
-import { CONTACTS, isConversationAgent } from "../core/contacts.ts";
+import { allContacts, isConversationAgent } from "../core/contacts.ts";
+import { CustomAgents, customAgents } from "../core/custom-agents.ts";
 import { canActAlone, decisionsOf, isAutonomous, maxPerDay, parisDayStart, undoDecision } from "../core/autonomy.ts";
 import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, readdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -40,7 +41,7 @@ import { accessRules, refusal, tailscaleInfo } from "./access.ts";
 import type { Message } from "../core/conversation.ts";
 import { launchAutomation } from "../scheduler/automation-run.ts";
 import { TEAM_LABEL } from "../core/team.ts";
-import { describeStep, uncertainSteps } from "../tasks/journal.ts";
+import { describeStep, stepView, uncertainSteps } from "../tasks/journal.ts";
 import { teamView } from "./team-view.ts";
 import { HEARTBEAT_LABEL } from "../scheduler/heartbeat.ts";
 import { addIdeaFromOwner, decideIdea, ideasHour, ideasTourStatus, runIdeasTourNow, type IdeaAction } from "../scheduler/ideas.ts";
@@ -285,7 +286,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       // En attente d'un agent libre (pas plus de maxParallel() à la fois).
       waiting: t.status === "working" && isWaitingSlot(t.id),
       // Ce que l'agent fait en ce moment (dernières étapes), pendant qu'il travaille.
-      steps: t.status === "working" && run ? journal.recentSteps(run.id, 5).map((s) => ({ id: s.id, effect: s.effect, status: s.status, text: describeStep(s) })) : [],
+      steps: t.status === "working" && run ? journal.recentSteps(run.id, 8).map((s) => ({ id: s.id, effect: s.effect, status: s.status, ...stepView(s.tool, s.input) })) : [],
       checkpoint: t.status === "working" ? (run?.checkpoint ?? null) : null,
       dependsOn: dependsOn(t),
       setup: t.setup_log ? JSON.parse(t.setup_log) : null,
@@ -356,7 +357,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       now: canActAlone(decisionsOf(store.db)),
     },
     // L'équipe comme contacts : chacun avec sa conversation la plus récente.
-    contacts: CONTACTS.map((c) => ({ role: c.role, name: c.name, badge: c.badge, mission: c.mission, access: c.access, latest: conversation.latestWith(OWNER_CHAT, c.role) })),
+    customAgents: customAgents().map((x) => ({ id: x.id, role: x.role, name: x.name, specialty: x.specialty, mission: x.mission, instructions: x.instructions })),
+    contacts: allContacts().map((c) => ({ role: c.role, name: c.name, badge: c.badge, mission: c.mission, access: c.access, latest: conversation.latestWith(OWNER_CHAT, c.role) })),
     // Ta conversation : toi, Clark, et les notes de vos échanges. Le reste est dans « notes » (Activité).
     messages: threadMessages(hub, conversation.messagesOf(conversation.current(OWNER_CHAT), 200)).map((m) => ({
       id: m.id,
@@ -372,11 +374,13 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
     running: mine(journal.unfinished()).map((t) => ({
       id: t.id,
       parentId: t.parent_id,
+      // La conversation où la demande a été faite : « écrit… » ne s'affiche que sur celle-là.
+      conversationId: conversation.conversationOfTask(t.parent_id ?? t.id),
       label: t.label,
       prompt: short(t.prompt, 160),
       status: t.status,
       checkpoint: t.checkpoint,
-      steps: journal.recentSteps(t.id, 6).map((s) => ({ id: s.id, effect: s.effect, status: s.status, text: describeStep(s) })),
+      steps: journal.recentSteps(t.id, 8).map((s) => ({ id: s.id, effect: s.effect, status: s.status, ...stepView(s.tool, s.input) })),
       team: t.label === TEAM_LABEL ? teamView(journal, t, hub.engineFor) : null,
     })),
     questions: hub.questions().map((q) => ({ id: q.id, taskId: q.task_id, agent: q.agent, question: q.question, options: optionsOf(q), at: q.created_at })),
@@ -832,6 +836,8 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
   let tailscale = tailscaleInfo();
   const streams = new Set<ServerResponse>();
   // La santé : celle de Clark (avec alertes, ping, surveillance), ou un relevé simple (tests, démo).
+  // Agents créés par l'utilisateur : le registre est chargé ici (et relu à chaque changement).
+  const custom = new CustomAgents(hub.deps.store.db);
   // Tableau de bord : l'activité de l'utilisateur (avec Clark, agenda, coffre, GitHub) et ses objectifs.
   const dashboard =
     opts.dashboard ??
@@ -1026,7 +1032,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
           result: t.result ? short(t.result, 6000) : null,
           status: t.status,
           team: t.label === TEAM_LABEL ? teamView(journal, t, hub.engineFor) : null,
-          steps: journal.steps(t.id).slice(-40).map((st) => ({ id: st.id, effect: st.effect, status: st.status, text: describeStep(st) })),
+          steps: journal.steps(t.id).slice(-40).map((st) => ({ id: st.id, effect: st.effect, status: st.status, ...stepView(st.tool, st.input) })),
         });
       }
       // Exporter la configuration (sans secrets), en fichier à télécharger.
@@ -1871,6 +1877,29 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       return json(res, 200, { ok: true, outcome });
     }
 
+    // Agents perso : créer, modifier, supprimer (toujours en lecture seule, fixé par le code).
+    if (path === "/api/agents/perso") {
+      const fields = { name: body.name, specialty: body.specialty, mission: body.mission, instructions: body.instructions };
+      if (body.action === "creer") {
+        const r = custom.add(fields);
+        if ("error" in r) return json(res, 400, r);
+        hub.touch();
+        return json(res, 200, { ok: true, role: r.role });
+      }
+      if (body.action === "modifier") {
+        const r = custom.update(Number(body.id), fields);
+        if ("error" in r) return json(res, 400, r);
+        hub.touch();
+        return json(res, 200, { ok: true, role: r.role });
+      }
+      if (body.action === "supprimer") {
+        if (!custom.remove(Number(body.id))) return json(res, 404, { error: "Agent introuvable" });
+        hub.touch();
+        return json(res, 200, { ok: true });
+      }
+      return json(res, 400, { error: "Action inconnue" });
+    }
+
     // Mes objectifs (tableau de bord) : créer, cocher une étape, marquer atteint, supprimer.
     if (path === "/api/objectifs") {
       const g = dashboard.goals;
@@ -1971,7 +2000,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       return json(res, 200, { ok: true });
     }
 
-    const agentOpen = path.match(/^\/api\/agents\/([a-z]+)\/open$/);
+    const agentOpen = path.match(/^\/api\/agents\/([a-z0-9-]+)\/open$/);
     if (agentOpen) {
       const role = agentOpen[1] === "clark" ? null : agentOpen[1];
       if (role !== null && !isConversationAgent(role)) throw new HttpError(404, "Agent inconnu");

@@ -78,7 +78,9 @@ function renderThread() {
   if (!pastId) markSeen();
   // Conversation passée : ses messages seulement (les cartes et le travail en cours restent dans l'ouverte).
   if (pastId) return renderPastThread();
-  const { messages, approvals, running } = state;
+  const { messages, approvals } = state;
+  // Le travail en cours de CETTE conversation seulement (une demande faite ailleurs ne s'affiche pas ici).
+  const running = (state.running ?? []).filter((t) => t.conversationId === state.conversationId || t.conversationId == null);
 
   const empty = !messages.length && !approvals.length && !running.length && !state.posts.length && !state.questions.length && !(state.mails ?? []).length;
   // Conversation vide : le champ au milieu, comme une page blanche ; il descend au premier message.
