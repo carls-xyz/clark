@@ -7370,3 +7370,454 @@ ui-menu-separator {
     padding: 6px 4px;
   }
 }
+
+/* ── Tableau de bord : activité jour par jour, et objectifs ─────────── */
+
+.dash-body {
+  max-width: 920px;
+}
+
+/* Période (7, 30, 90 jours) : un groupe de boutons, celui choisi en surface pleine. */
+.dash-range {
+  display: inline-flex;
+  margin-left: auto;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface-2);
+}
+
+.dash-range button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.dash-range button:hover {
+  color: var(--text);
+}
+
+.dash-range button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.dash-group + .dash-group,
+.dash-group + .dash-chart-card,
+.dash-chart-card + .dash-group {
+  margin-top: 32px;
+}
+
+.dash-group-title {
+  margin: 0 0 12px;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+/* Les chiffres : chacun choisit la mesure du graphique. */
+.dash-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.dash-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.dash-stat:hover {
+  background: var(--surface-2);
+}
+
+.dash-stat:active {
+  transform: scale(0.98);
+}
+
+.dash-stat[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.dash-stat-label {
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+
+.dash-stat-value {
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-stat-detail {
+  font-size: var(--fs-meta);
+  color: var(--text-3);
+}
+
+.dash-stat[data-off="true"] .dash-stat-value {
+  color: var(--text-3);
+}
+
+/* Le graphique principal. */
+.dash-chart-card {
+  margin-top: 32px;
+  padding: 20px 20px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.dash-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 12px;
+}
+
+.dash-chart-head h2 {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 500;
+}
+
+.dash-chart-total {
+  margin: 0;
+  font: 400 var(--fs-meta) / 1.4 var(--mono);
+  color: var(--text-3);
+}
+
+.dash-chart {
+  position: relative;
+}
+
+.dash-chart svg {
+  display: block;
+  width: 100%;
+  height: 220px;
+  overflow: visible;
+}
+
+.dash-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.dash-axis {
+  fill: var(--text-3);
+  font: 400 11px var(--mono);
+}
+
+.dash-bar rect:not(.dash-hit) {
+  fill: var(--text-3);
+  transition: fill var(--t-fast) var(--ease);
+}
+
+.dash-bar.is-today rect:not(.dash-hit),
+.dash-bar.is-hover rect:not(.dash-hit) {
+  fill: var(--accent);
+}
+
+.dash-hit {
+  fill: transparent;
+}
+
+.dash-tip {
+  position: absolute;
+  top: -6px;
+  transform: translate(-50%, -100%);
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: 400 var(--fs-meta) / 1.4 var(--mono);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.dash-note {
+  margin: 8px 0 0;
+  font-size: var(--fs-meta);
+  color: var(--warn-text);
+}
+
+.dash-table {
+  margin-top: 8px;
+  font-size: var(--fs-small);
+}
+
+.dash-table summary {
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.dash-table table {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+}
+
+.dash-table :is(th, td) {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  font-weight: 400;
+}
+
+.dash-table :is(th, td):last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-table th {
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+}
+
+/* Objectifs. */
+.dash-goals {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.dash-goal {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.dash-goal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dash-goal-title {
+  margin: 0;
+  font-weight: 500;
+}
+
+.dash-goal[data-reached="true"] .dash-goal-title {
+  color: var(--text-2);
+}
+
+.dash-goal-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.dash-goal-head .btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--fs-meta);
+}
+
+.dash-progress {
+  height: 6px;
+  margin-top: 12px;
+  border-radius: 3px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.dash-progress span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.dash-goal-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+
+.dash-streak {
+  font: 400 var(--fs-meta) / 1.6 var(--mono);
+  color: var(--text-3);
+}
+
+.dash-steps {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dash-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+}
+
+.dash-step label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.dash-step input:checked + span {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.dash-step-del {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+  cursor: pointer;
+}
+
+.dash-step-del:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.dash-step-add {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.dash-step-add input,
+.dash-form :is(input[type="text"], input[type="number"], select, textarea) {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+}
+
+.dash-form textarea {
+  height: auto;
+  padding: 8px 10px;
+  resize: vertical;
+}
+
+.dash-step-add input:focus,
+.dash-form :is(input, select, textarea):focus {
+  outline: none;
+  border-color: var(--focus);
+}
+
+.dash-form [aria-invalid="true"] {
+  border-color: var(--warn-text);
+}
+
+.dash-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dash-form label:not(.radio) {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.dash-kind {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.dash-form-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 8px;
+}
+
+.dash-form .field-hint {
+  margin: -4px 0 0;
+}
+
+.dash-form-error {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--warn-text);
+}
+
+.dash-form-actions {
+  display: flex;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .dash-range button {
+    padding: 0 8px;
+  }
+
+  .dash-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dash-stat-value {
+    font-size: 22px;
+  }
+
+  .dash-form-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .dash-form-row label:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .dash-goal-head {
+    flex-direction: column;
+  }
+}
