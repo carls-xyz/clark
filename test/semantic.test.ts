@@ -58,3 +58,29 @@ test("recherche par le sens : voisins d'un souvenir sans recalcul, coupée avec 
     delete process.env.CLARK_EMBEDDINGS;
   }
 });
+
+test("recherche par le sens : un souvenir expiré n'est plus rendu par recall, même si son vecteur est encore là", async () => {
+  const { semanticOf } = await import("../src/memory/semantic.ts");
+  const { memoryTools } = await import("../src/memory/tools.ts");
+  const store = new Store(":memory:");
+  const site = store.remember({ kind: "fact", content: "Le portfolio est déployé sur Vercel." });
+  await semanticOf(store, fake).refresh(null);
+  const tools = memoryTools(store, { taskId: () => 1, writeRefusal: () => null });
+  assert.match(await tools.recall.run({ query: "mon site perso" }), /Vercel/);
+  store.db.prepare("UPDATE memories SET expires_at = '2020-01-01' WHERE id = ?").run(site);
+  assert.doesNotMatch(await tools.recall.run({ query: "mon site perso" }), /Vercel/);
+});
+
+test("embeddings : un processus muet ne bloque pas, la demande échoue après le délai de garde", async () => {
+  const { Embedder } = await import("../src/memory/semantic.ts");
+  process.env.CLARK_EMBED_TIMEOUT_MS = "5000";
+  const dir = mkdtempSync(join(tmpdir(), "clark-embed-"));
+  const worker = join(dir, "muet.mjs");
+  writeFileSync(worker, "process.stdin.resume();\n");
+  const e = new Embedder(worker);
+  const t0 = Date.now();
+  await assert.rejects(() => e.embed(["bonjour"]), /délai dépassé/);
+  assert.ok(Date.now() - t0 < 9000);
+  e.stop();
+  delete process.env.CLARK_EMBED_TIMEOUT_MS;
+});

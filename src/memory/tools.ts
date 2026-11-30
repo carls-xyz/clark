@@ -254,7 +254,9 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
           const id = Number(h.ref.slice(7));
           if (rows.some((r) => r.id === id)) continue;
           const m = store.get(id);
-          if (m && !m.archived && m.status === "confirmed") rows.push(m);
+          // Comme la recherche par mots : un souvenir expiré (le jour d'expiration compte encore) n'est plus rendu.
+          const today = new Date().toLocaleDateString("en-CA");
+          if (m && !m.archived && m.status === "confirmed" && (!m.expires_at || m.expires_at.slice(0, 10) >= today)) rows.push(m);
         }
         return rows.length ? formatMemories(rows) : "Aucun souvenir confirmé trouvé.";
       },

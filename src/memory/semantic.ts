@@ -30,19 +30,30 @@ const BATCH = 16;
 
 export type EmbedFn = (texts: string[]) => Promise<number[][]>;
 
-class Embedder {
+/** Délai de garde d'une demande (chargement du modèle compris) : au-delà, le processus est arrêté et la recherche retombe sur les mots. */
+export const EMBED_TIMEOUT_MS = () => Math.max(5_000, Number(process.env.CLARK_EMBED_TIMEOUT_MS) || 120_000);
+
+export class Embedder {
+  private readonly worker: string;
+  constructor(worker = resolve(import.meta.dirname, "embed-worker.ts")) {
+    this.worker = worker;
+  }
   private child: ChildProcess | null = null;
+  private stderr = "";
   private next = 1;
   private waiting = new Map<number, { ok: (v: number[][]) => void; ko: (e: Error) => void }>();
   private idle: NodeJS.Timeout | null = null;
 
   private start() {
-    const worker = resolve(import.meta.dirname, "embed-worker.ts");
-    const child = spawn(process.execPath, [worker], {
+    const child = spawn(process.execPath, [this.worker], {
       cwd: paths.root,
       env: { ...process.env, CLARK_MODELS_DIR: join(paths.root, "data", "models") },
-      stdio: ["pipe", "pipe", "ignore"],
+      stdio: ["pipe", "pipe", "pipe"],
     });
+    // Les dernières lignes d'erreur du processus, pour dire pourquoi il s'est arrêté (elles étaient perdues).
+    this.stderr = "";
+    child.stderr!.on("data", (d) => (this.stderr = (this.stderr + d.toString()).slice(-600)));
+    (child.stderr as unknown as { unref?: () => void }).unref?.();
     createInterface({ input: child.stdout! }).on("line", (line) => {
       try {
         const r = JSON.parse(line) as { id: number; vectors?: number[][]; error?: string };
@@ -50,12 +61,15 @@ class Embedder {
         if (!w) return;
         this.waiting.delete(r.id);
         if (!this.waiting.size) this.hold(false);
+        this.armIdle(); // le repos se compte depuis la dernière réponse, pas depuis la demande
         if (r.vectors) w.ok(r.vectors);
         else w.ko(new Error(r.error ?? "embedding impossible"));
       } catch {}
     });
-    child.on("exit", () => {
+    child.on("exit", (code, signal) => {
       if (this.child === child) this.child = null;
+      const why = this.stderr.trim().split("\n").slice(-2).join(" ");
+      if (why || (code !== 0 && code !== null)) console.warn(`[clark] embeddings : processus arrêté (${signal ?? `code ${code}`})${why ? ` — ${why}` : ""}`);
       for (const w of this.waiting.values()) w.ko(new Error("le processus des embeddings s'est arrêté"));
       this.waiting.clear();
     });
@@ -80,16 +94,32 @@ class Embedder {
   embed: EmbedFn = (texts) => {
     if (!texts.length) return Promise.resolve([]);
     if (!this.child) this.start();
-    if (this.idle) clearTimeout(this.idle);
-    this.idle = setTimeout(() => this.stop(), IDLE_MS);
-    this.idle.unref();
+    this.armIdle();
     const id = this.next++;
     this.hold(true);
     return new Promise((ok, ko) => {
-      this.waiting.set(id, { ok, ko });
+      // Un processus bloqué (mémoire saturée, modèle qui ne charge pas) ne doit pas bloquer recall : passé le
+      // délai, la demande échoue (recall retombe sur les mots) et le processus est arrêté, relancé à la suivante.
+      const guard = setTimeout(() => {
+        if (!this.waiting.delete(id)) return;
+        console.warn(`[clark] embeddings : pas de réponse en ${Math.round(EMBED_TIMEOUT_MS() / 1000)} s, processus arrêté`);
+        this.stop();
+        ko(new Error("embeddings : délai dépassé"));
+      }, EMBED_TIMEOUT_MS());
+      guard.unref();
+      this.waiting.set(id, {
+        ok: (v) => (clearTimeout(guard), ok(v)),
+        ko: (e) => (clearTimeout(guard), ko(e)),
+      });
       this.child!.stdin!.write(`${JSON.stringify({ id, texts })}\n`);
     });
   };
+
+  private armIdle() {
+    if (this.idle) clearTimeout(this.idle);
+    this.idle = setTimeout(() => this.stop(), IDLE_MS);
+    this.idle.unref();
+  }
 
   stop() {
     this.child?.kill();
