@@ -3,6 +3,7 @@ import { afterEach, test } from "node:test";
 import type { Config } from "../src/config.ts";
 import type { executeTask } from "../src/core/agent.ts";
 import { canActAlone, decisionsOf, parisDayStart, startAutonomy, undoDecision } from "../src/core/autonomy.ts";
+import { similarTitles } from "../src/core/initiatives.ts";
 import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { Store } from "../src/memory/store.ts";
@@ -125,4 +126,20 @@ test("autonomie : souvenir retenu seul, oublié si on annule ; une correction re
 test("autonomie : début de journée calculé à l'heure de Paris", () => {
   assert.equal(parisDayStart(DAY), "2026-11-18 23:00:00");
   assert.equal(parisDayStart(new Date("2026-07-01T10:00:00Z")), "2026-06-30 22:00:00");
+  // Les secondes ne font plus glisser le jour (« 23:01 ») : la clé du résumé de 21 h reste la même toute la soirée.
+  for (const at of ["2026-11-26T20:00:40Z", "2026-11-26T20:09:23Z", "2026-11-26T20:24:47Z", "2026-11-26T20:59:59Z"]) assert.equal(parisDayStart(new Date(at)), "2026-11-25 23:00:00", at);
+});
+
+test("propositions : une redite reformulée est écartée, contre ce qui attend ou vient d'être fait", () => {
+  const store = new Store(":memory:");
+  const base = { why: "pourquoi", action: "faire" };
+  const first = store.initiatives.propose({ ...base, title: "Lire les offres d'alternance de la semaine" });
+  assert.equal(first.outcome, "proposed");
+  assert.equal(store.initiatives.propose({ ...base, title: "Résumer les nouvelles offres d'alternance" }).outcome, "duplicate");
+  store.initiatives.decide((first as { id: number }).id, "accepted");
+  assert.equal(store.initiatives.propose({ ...base, title: "Trier les offres d'alternance reçues depuis hier" }).outcome, "duplicate", "faite cette semaine");
+  assert.equal(store.initiatives.propose({ ...base, title: "Relancer le propriétaire pour la caution" }).outcome, "proposed");
+  // Des numéros différents : deux choses différentes.
+  assert.equal(similarTitles("trancher la pr 1 du portfolio", "lire la pr 2 du portfolio"), false);
+  assert.equal(similarTitles("alerte sg solde debiteur non autorise", "sg courrier urgent solde debiteur non autorise"), true);
 });

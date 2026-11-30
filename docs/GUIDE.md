@@ -76,7 +76,7 @@ Le mode **Tâche dev** du composeur (projets dans Réglages › Projets dev) fai
 
 L'aperçu vient d'un port à part (`CLARK_PREVIEW_PORT`, 4320 par défaut ; 4321 pour la démo) : le code du site ne peut rien demander à Clark, et ni `.git`, ni `.env`, ni rien hors de la copie n'est servi. **Choisir un élément**, puis un clic dans l'aperçu : son HTML, ses styles calculés et sa capture (prise par Chrome sans fenêtre) sont joints à la retouche suivante, présentés à l'agent comme de la donnée, la capture en vraie image (Claude et Codex). Accepter ou jeter la tâche ferme l'aperçu et efface ses captures (`data/design/`).
 
-**Agent silencieux.** Une tâche qui tourne sans la moindre activité (étape, point d'étape) depuis 10 minutes (`CLARK_STALL_MINUTES`) est signalée une fois, dans la conversation et dans « À toi » ; une tâche qui attend ton accord ou ta réponse ne compte pas. **Arrêter l'agent** interrompt son tour (Claude : la requête est annulée ; Codex : le tour est interrompu). Une écriture en cours reste « à vérifier », rien n'est refait sans toi. Le bouton existe aussi sur toute tâche dev en cours.
+**Agent silencieux.** Une tâche qui tourne sans la moindre activité (étape, point d'étape) depuis 10 minutes (`CLARK_STALL_MINUTES`) est signalée une fois, dans la conversation et dans « À toi » ; une tâche qui attend ton accord ou ta réponse ne compte pas. **Arrêter l'agent** interrompt son tour (Claude : la requête est annulée ; Codex : le tour est interrompu). Une écriture en cours reste « à vérifier », rien n'est refait sans toi. Le bouton existe aussi sur toute tâche dev en cours. Un tour que tu n'as pas demandé (veille, idées, brief, automatisation) est noté dans Activité sans notification : il ne te réveille pas.
 
 **Pull request.** Sur une tâche acceptée ou un groupe réuni : **Ouvrir une pull request**. Le titre et le texte sont préremplis (consigne, résumé de l'agent, sous-tâches) ; tu les relis et les modifies, puis **Ouvrir la PR** : Clark envoie la branche sur `origin` (sans crochets) et lance `gh pr create` vers la branche de base. Il faut un dépôt distant `origin` et `gh` connecté (`gh auth login`). Une seule PR par tâche ou groupe ; le lien s'affiche dans la carte et dans la conversation.
 
@@ -595,6 +595,10 @@ Toutes les 2 heures (`CLARK_HEARTBEAT_MINUTES`), de 8 h à 22 h, Clark fait un t
 Le tour se fait **en lecture seule**, dans une conversation à part : rien n'apparaît dans ton fil à part ses propositions, et il ne reprend jamais ta session. Chaque proposition arrive dans « Propositions de Clark » (et sur Telegram), avec sa raison et sa source. Tu choisis :
 - **Accepter** : la consigne part comme un message à Clark, dans ta conversation. Les écritures demandent ton accord comme d'habitude.
 - **Refuser**, en disant pourquoi (un clic, ici ou sur Telegram) : **Pas utile** ou **Autre raison**, il ne la refait pas pendant 30 jours ; **Pas maintenant**, il peut la reproposer dans 3 jours ; **Déjà fait**, il note que tu t'en occupes. Le tour suivant voit ton refus et sa raison.
+
+**Pas de redites.** Une proposition qui dit la même chose qu'une autre en attente, acceptée cette semaine ou refusée, même reformulée (plus de la moitié des mots utiles en commun, sans numéros différents : « PR 1 » n'est pas « PR 2 »), n'est pas refaite.
+
+**Résumé du soir.** Avec l'autonomie, ce que Clark a décidé seul dans la journée t'est résumé une fois, à 21 h (`CLARK_AUTO_RESUME`).
 
 **La boucle complète** : observer (le tour) → proposer → décider → exécuter → **mesurer** → **apprendre**.
 - Chaque proposition a une **catégorie** (relance, échéance, tri, dev, compte, lire/résumer, autre) et un **critère de réussite** vérifiable (« la PR #3 relue avec un avis clair »), affiché sur la carte (« Réussi si : … »). Sans critère, l'outil refuse la proposition.
