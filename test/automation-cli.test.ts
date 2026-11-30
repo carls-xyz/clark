@@ -194,3 +194,20 @@ test("commande clark : message avec réponse, état, dev ; elle ne peut ni valid
     await web.close();
   }
 });
+
+test("automatisation : une tâche finie en échec est notée « échec », pas « lancée » pour toujours", async () => {
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const execute = (async (deps: any, taskId: number) => {
+    deps.journal.finish(taskId, "failed", "Codex n'a pas pu ouvrir de conversation.", 0);
+    return { text: "Codex n'a pas pu ouvrir de conversation.", costUsd: 0, status: "failed" };
+  }) as unknown as typeof executeTask;
+  const hub = createHub({ config: config(0), store, journal, conversation }, { execute });
+  for (const thread of ["main", "own"] as const) {
+    const id = store.automations.create({ name: `Veille ${thread}`, prompt: "Fais la veille", frequency: "daily", time: "21:00", thread });
+    await launchAutomation(hub, store.automations.get(id)!, { manual: true });
+    await until(() => store.automations.runs(id)[0]?.status === "failed");
+    assert.match(store.automations.runs(id)[0].note ?? "", /pas pu ouvrir/);
+  }
+});

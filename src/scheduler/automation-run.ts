@@ -84,6 +84,11 @@ export async function launchAutomation(hub: Hub, a: Automation, opts: { slot?: s
     ...(engine && a.model ? { model: a.model } : {}),
     ...(engine && a.effort ? { effort: a.effort } : {}),
   });
+  // Le passage garde son vrai statut : une tâche finie en échec n'est pas « lancée » pour toujours.
+  void done.then(() => {
+    const t = taskId ? journal.get(taskId) : undefined;
+    if (t && t.status !== "done" && journal.outcome(t.id).outcome === null) runs.updateRun(runId, { status: "failed", note: short((t.result ?? "").trim() || "Pas abouti.", 300) });
+  });
   // Dans son propre fil : le résultat t'est annoncé dans ta conversation, en une fois (sauf calendrier).
   if (own)
     void done.then(() => {

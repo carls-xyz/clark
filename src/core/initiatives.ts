@@ -69,6 +69,25 @@ export const MAX_PENDING = 3;
 /** Une proposition refusée n'est pas refaite pendant cette durée. */
 export const DECLINE_MEMORY_DAYS = 30;
 
+/** Une proposition acceptée ne revient pas, même reformulée, pendant une semaine. */
+export const DONE_MEMORY_DAYS = 7;
+
+const STOP_WORDS = new Set(["de", "du", "la", "le", "un", "et", "en", "au", "il", "si", "les", "des", "une", "pour", "sur", "dans", "avec", "aux", "par", "son", "ses", "est", "pas", "que", "qui", "the", "and", "for", "ton", "tes", "mon", "mes", "apres", "avant", "nouvelle", "nouvelles", "nouveaux", "semaine", "depuis", "hier"]);
+/** Deux titres disent la même chose : plus de la moitié de leurs mots utiles en commun (et 2 au moins), sans numéros différents. */
+export function similarTitles(a: string, b: string): boolean {
+  const words = (s: string) => new Set(s.split(" ").filter((w) => (w.length > 1 || /\d/.test(w)) && !STOP_WORDS.has(w)).map((w) => w.replace(/s$/, "")));
+  const A = words(a);
+  const B = words(b);
+  if (!A.size || !B.size) return false;
+  let common = 0;
+  for (const w of A) if (B.has(w)) common++;
+  // Des numéros différents (« PR 1 », « PR 2 ») : deux choses différentes.
+  const nums = (S: Set<string>) => [...S].filter((w) => /^\d+$/.test(w));
+  const [na, nb] = [nums(A), nums(B)];
+  if (na.length && nb.length && !na.some((n) => nb.includes(n))) return false;
+  return common >= 2 && common / Math.min(A.size, B.size) > 0.5;
+}
+
 const normalize = (s: string) =>
   s
     .toLowerCase()
@@ -154,6 +173,17 @@ export class Initiatives {
       )
       .get(key, `-${SNOOZE_DAYS} days`, `-${DECLINE_MEMORY_DAYS} days`) as { id: number; status: string } | undefined;
     if (same) return { outcome: same.status === "pending" ? "duplicate" : "declined_before", id: same.id };
+    // Reformulée : mêmes mots pour l'essentiel, contre ce qui attend, ce qui a été fait cette semaine, ou refusé.
+    const twin = (
+      this.db
+        .prepare(
+          `SELECT id, status, title_key FROM initiatives WHERE status = 'pending' OR (status = 'accepted' AND decided_at >= datetime('now', ?))
+             OR (status = 'declined' AND decided_at >= datetime('now', CASE WHEN decline_kind = 'pas_maintenant' THEN ? ELSE ? END))
+           ORDER BY id DESC LIMIT 100`,
+        )
+        .all(`-${DONE_MEMORY_DAYS} days`, `-${SNOOZE_DAYS} days`, `-${DECLINE_MEMORY_DAYS} days`) as { id: number; status: string; title_key: string }[]
+    ).find((r) => similarTitles(r.title_key, key));
+    if (twin) return { outcome: twin.status === "declined" ? "declined_before" : "duplicate", id: twin.id };
     if (this.pending().length >= MAX_PENDING) return { outcome: "full" };
     const r = this.db
       .prepare("INSERT INTO initiatives (title, title_key, why, action, source, task_id, mode, category, success) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")

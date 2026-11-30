@@ -250,7 +250,11 @@ export function createHub(
         stalled.set(t.id, last);
         changedAny = true;
         const what = isDevChat(t.chat_id) ? `la tâche dev #${devOfLabel(t.label) ?? "?"}` : `« ${short(askedText(t.prompt).replace(/\s+/g, " "), 80)} »`;
-        void say(OWNER_CHAT, `L'agent de ${what} ne donne plus signe de vie depuis ${Math.round((now - last) / 60_000)} min. Tu peux l'arrêter dans Activité, ou attendre.`, "system", t.id, "stalled");
+        // Un tour de fond (veille, idées, brief, automatisation) : noté dans Activité, sans notification.
+        // Ces alertes réveillaient l'utilisateur la nuit pour des tours qu'il n'avait pas demandés.
+        const source = (t as { source?: string | null }).source ?? "";
+        const background = source === "clark" || source.startsWith("automation:");
+        void say(OWNER_CHAT, `L'agent de ${what} ne donne plus signe de vie depuis ${Math.round((now - last) / 60_000)} min. Tu peux l'arrêter dans Activité, ou attendre.`, "system", t.id, background ? "quiet" : "stalled");
       } else if (!quiet && stalled.has(t.id)) {
         stalled.delete(t.id);
         changedAny = true;
