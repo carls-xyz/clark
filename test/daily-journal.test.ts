@@ -410,3 +410,22 @@ test("journal : Mac endormi pendant le journal de 23 h → rattrapé le lendemai
   stop();
   assert.equal(journalOf(store.db).get(day)?.brief, "Rattrapé au réveil.", "la veille est rattrapée par le tick, sans redémarrage");
 });
+
+test("prénom : ni le journal, ni la semaine, ni le mois, ni la relecture de mémoire ne l'écrivent", async () => {
+  const { journalPrompt, weekPrompt, monthPrompt } = await import("../src/core/daily-journal.ts");
+  const { reviewPrompt } = await import("../src/core/memory-review.ts");
+  const { topicsPrompt } = await import("../src/obsidian/topics.ts");
+  const activity = { messages: [{ role: "user", text: "Ajoute mes deux tâches", at: "2026-11-29 20:00:00", conversation: null }], decisions: [], tasks: [], learned: [], dev: [] };
+  const prompts = [
+    journalPrompt("2026-11-29", activity, new Map(), []),
+    weekPrompt(isoWeek("2026-11-29"), [], []),
+    monthPrompt(isoMonth("2026-11-29"), [], []),
+    reviewPrompt([{ id: 1, role: "user", text: "Ajoute mes deux tâches", created_at: "2026-11-29 20:00:00" }], []),
+    topicsPrompt([], []),
+  ];
+  for (const p of prompts) {
+    assert.doesNotMatch(p, /Camille/);
+  }
+  assert.match(prompts[0], /Ne nomme jamais l'utilisateur par son prénom/);
+  assert.match(prompts[3], /L'utilisateur : Ajoute mes deux tâches/);
+});

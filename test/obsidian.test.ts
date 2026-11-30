@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -107,4 +107,35 @@ test("obsidian : dossier Mémoire renommé ou déplacé → aucun souvenir oubli
   // Une seule note supprimée reste un oubli voulu.
   unlinkSync(join(root, MEMORY_DIR, notesIn(root).find((f) => f.includes(`(${ids[0]})`))!));
   assert.equal(sync.sync().forgotten, 1);
+});
+
+test("obsidian : une synchro sans changement ne réécrit aucune page d'accueil", () => {
+  const root = vault();
+  const store = new Store(":memory:");
+  store.remember({ kind: "fact", content: "Le Mac a 8 Go." });
+  const sync = new VaultSync(store, root);
+  sync.sync();
+  const files = [join(root, "Clark", "Clark.md"), join(root, MEMORY_DIR, "Faits.md"), join(root, MEMORY_DIR, "Préférences.md")];
+  const old = new Date("2026-01-01T00:00:00Z");
+  for (const f of files) utimesSync(f, old, old);
+  sync.sync();
+  for (const f of files) assert.equal(statSync(f).mtimeMs, old.getTime(), f);
+  // Un nouveau souvenir : seule la page de son type change.
+  store.remember({ kind: "fact", content: "Le portfolio est en Next.js." });
+  sync.sync();
+  assert.notEqual(statSync(files[1]).mtimeMs, old.getTime());
+  assert.equal(statSync(files[2]).mtimeMs, old.getTime());
+});
+
+test("obsidian : un souvenir oublié ne se retrouve plus par la recherche dans le coffre", () => {
+  const root = vault();
+  const store = new Store(":memory:");
+  const id = store.remember({ kind: "fact", content: "Camille habite à Lyon, quartier Croix-Rousse." });
+  const sync = new VaultSync(store, root);
+  sync.sync();
+  assert.ok(searchVault(root, "croix rousse").length > 0);
+  store.forget(id);
+  sync.sync();
+  assert.ok(existsSync(join(root, MEMORY_DIR, "Oubliés")), "la note est gardée");
+  assert.deepEqual(searchVault(root, "croix rousse"), [], "mais plus trouvée");
 });

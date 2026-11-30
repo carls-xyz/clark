@@ -82,7 +82,7 @@ export const topicsOf = (db: DatabaseSync) => {
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 export function topicsPrompt(memories: Pick<Memory, "id" | "kind" | "content">[], existing: Topic[]): string {
-  return `Tu ranges la mémoire de Clark, l'assistant personnel de Camille, par sujets, pour son coffre Obsidian. Tu n'as aucun outil ; tu réponds par un bloc JSON.
+  return `Tu ranges la mémoire de Clark, l'assistant personnel de l'utilisateur, par sujets, pour son coffre Obsidian. Tu n'as aucun outil ; tu réponds par un bloc JSON.
 
 Règles :
 - Un sujet = ce dont parlent plusieurs souvenirs (un projet, un domaine de sa vie, une façon de travailler avec Clark). Nom court en français (1 à 4 mots, majuscule au début), sans date.
