@@ -253,7 +253,11 @@ async function openAgentNav(role) {
 function route() {
   const [head, arg] = location.hash.slice(1).split("/");
   detail = null;
-  if (head === "a-traiter" || head === "a-toi" || head === "activite" || head === "historique") view = "inbox";
+  if (head === "a-traiter" || head === "a-toi" || head === "activite" || head === "historique" || head === "journal") {
+    view = "inbox";
+    // Le Journal : en cours, notes, décisions, historique ; « À traiter » : seulement ce qui t'attend.
+    inboxMode = head === "journal" || head === "historique" || (head === "activite" && arg === "notes") ? "journal" : "waiting";
+  }
   else if (head === "terminal") view = "terminal";
   else if (head === "idees") view = "ideas";
   else if (head === "calendrier") view = "calendar";
@@ -325,7 +329,7 @@ function showView() {
   if (state) renderThreads();
   renderView();
   if (view === "inbox" && state) void loadHistory();
-  if (view !== "inbox") leaveNotes();
+  if (view !== "inbox" || inboxMode !== "journal") leaveNotes();
   // Quitter la vue distante la ferme : l'agent retrouve la main sur le navigateur.
   if (view !== "browser" && remoteOpen) void stopRemote();
   // « N notes dans Activité » (au bas de la conversation) : on descend droit aux notes.

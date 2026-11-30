@@ -34,7 +34,8 @@ function renderPalette() {
     paletteItem("go:#code", "Code", "", "code tâches de code dev agents en cours terminées pr relire"),
     paletteItem("go:#tableau", "Tableau de bord", "", "tableau bord activité graphiques statistiques objectifs progression série"),
     paletteItem("go:#sante", "Santé", "", "santé état erreurs quotas sauvegarde version disque journal"),
-    paletteItem("go:#a-traiter", "À traiter", waiting ? `${waiting} t'attendent` : "", "à toi inbox activité accords questions historique relire"),
+    paletteItem("go:#a-traiter", "À traiter", waiting ? `${waiting} t'attendent` : "", "à toi inbox accords questions relire décider"),
+    paletteItem("go:#journal", "Journal", "", "journal activité en cours notes historique décisions ce qui s'est passé"),
     paletteItem("go:#conversation", "Conversation", "", "chat message"),
   ];
   const work = [];

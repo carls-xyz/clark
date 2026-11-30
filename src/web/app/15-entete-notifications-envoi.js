@@ -272,7 +272,7 @@ $("#new-conversation").addEventListener("click", async () => {
 });
 
 // Le choix du projet n'apparaît que pour une tâche dev.
-const MODE_NAMES = { team: "Équipe", goal: "Objectif", dev: "Tâche de code", "dev-split": "Code en parallèle", "dev-compare": "Comparer deux agents", "dev-binome": "Binôme Claude + Codex" };
+const MODE_NAMES = { team: "Équipe", goal: "Objectif", dev: "Tâche de code", "dev-split": "Tâche de code", "dev-compare": "Tâche de code", "dev-binome": "Tâche de code" };
 // Tâche de code en cours de saisie : Clark prépare la copie du projet pendant que tu tapes.
 const prewarmAt = new Map();
 function prewarm() {
@@ -290,6 +290,8 @@ input.addEventListener("input", () => {
 function setMode(mode) {
   $("#mode").value = mode;
   $("#dev-project").hidden = !mode.startsWith("dev");
+  $("#dev-variant").hidden = !mode.startsWith("dev");
+  if (mode.startsWith("dev")) $("#dev-variant").value = mode;
   $("#compare-pair").hidden = mode !== "dev-compare";
   // Pilote automatique : pour une tâche de code, du code en parallèle ou un binôme (pas une comparaison, où tu choisis).
   $("#autopilot-chip").hidden = !mode.startsWith("dev") || mode === "dev-compare";
@@ -297,6 +299,7 @@ function setMode(mode) {
   $("#mode-chip-label").textContent = MODE_NAMES[mode] ?? "";
   input.placeholder = mode === "dev-binome" ? "Une longue tâche : Claude planifie, Codex relit le plan ; chacun écrit et relit l'autre" : mode.startsWith("dev") ? "Consigne pour l'agent de code, ou #12 pour une issue GitHub" : mode === "goal" ? "L'objectif à atteindre" : `Écrire à ${state ? contactOf(threadAgent).name : "Clark"}`;
 }
+$("#dev-variant").addEventListener("change", (e) => setMode(e.target.value));
 $("#mode-menu").addEventListener("action", (e) => {
   const value = String(e.detail.value);
   if (value === "attach-file" || value === "attach-folder") return void attachFromMac(value === "attach-folder" ? "folder" : "file");
