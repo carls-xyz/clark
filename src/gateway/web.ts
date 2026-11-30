@@ -1989,7 +1989,8 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
           throw new HttpError(400, "Date d'expiration invalide");
         correction = { content, expiresAt };
       }
-      const outcome = hub.resolveMemory(Number(memory[1]), action, correction);
+      const reason = action === "ignore" && typeof body.reason === "string" ? body.reason.slice(0, 300) : null;
+      const outcome = hub.resolveMemory(Number(memory[1]), action, correction, reason);
       return json(res, outcome === "already" ? 409 : 200, outcome === "already" ? { error: "Cette proposition a déjà été traitée." } : { ok: true, outcome });
     }
 

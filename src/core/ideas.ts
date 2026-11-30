@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { similarTitles } from "./initiatives.ts";
 
 /**
  * Idées de projets et de design (page Idées). Deux sortes :
@@ -188,13 +189,19 @@ export class Ideas {
 
   /** Titres déjà vus (toutes les idées, écartées comprises) : le tour d'idées ne les refait pas. */
   knownTitles(limit = 80): string[] {
-    return (this.db.prepare("SELECT title FROM ideas ORDER BY id DESC LIMIT ?").all(limit) as { title: string }[]).map((r) => r.title);
+    // Une idée écartée garde la raison de l'utilisateur : le tour sait aussi ce qu'il ne veut pas.
+    return (this.db.prepare("SELECT title, status, drop_reason FROM ideas ORDER BY id DESC LIMIT ?").all(limit) as { title: string; status: IdeaStatus; drop_reason: string | null }[]).map((r) =>
+      r.status === "dropped" ? `${r.title} (écartée${r.drop_reason ? ` : ${r.drop_reason}` : ""})` : r.title,
+    );
   }
 
   add(i: { title: string; pitch: string; kind?: IdeaKind; why?: string | null; origin: IdeaOrigin; sourceUrl?: string | null; sourceLabel?: string | null; taskId?: number | null }): AddOutcome {
     const key = ideaKey(i.title);
     const same = this.db.prepare("SELECT id, status FROM ideas WHERE title_key = ? ORDER BY id DESC LIMIT 1").get(key) as { id: number; status: IdeaStatus } | undefined;
     if (same) return { outcome: same.status === "dropped" ? "dropped_before" : "duplicate", id: same.id };
+    // Reformulée (plus de la moitié des mots utiles en commun) d'une idée écartée : pas reproposée non plus.
+    const dropped = (this.db.prepare("SELECT id, title_key FROM ideas WHERE status = 'dropped' ORDER BY id DESC LIMIT 200").all() as { id: number; title_key: string }[]).find((r) => similarTitles(r.title_key, key));
+    if (dropped && i.origin !== "toi") return { outcome: "dropped_before", id: dropped.id };
     if (i.origin !== "toi" && this.byStatus("new").length >= MAX_NEW) return { outcome: "full" };
     const r = this.db
       .prepare("INSERT INTO ideas (title, title_key, kind, pitch, why, origin, source_url, source_label, task_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")

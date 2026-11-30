@@ -19,7 +19,7 @@ const MAX_ACTIONS = 2;
 
 type Msg = { id: number; role: string; text: string; created_at: string };
 
-export function reviewPrompt(messages: Msg[], known: { id: number; kind: string; content: string }[]): string {
+export function reviewPrompt(messages: Msg[], known: { id: number; kind: string; content: string }[], refused: { id: number; content: string; reason: string | null }[] = []): string {
   const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
   return `Tu relis une conversation entre l'utilisateur et son assistant Clark pour repérer ce qui mérite d'être retenu durablement. Tu n'as aucun outil ; tu réponds par un bloc JSON.
 
@@ -32,7 +32,11 @@ Actions : si la conversation laisse quelque chose à faire qui n'a pas été fai
 
 Déjà connu :
 ${known.length ? known.map((k) => `#${k.id} [${k.kind}] ${clip(k.content, 160)}`).join("\n") : "(rien)"}
-
+${
+  refused.length
+    ? `\nDéjà ignoré par l'utilisateur (ne le repropose pas, même reformulé ; sa raison dit ce qu'il ne veut pas qu'on retienne) :\n${refused.map((r) => `#${r.id} ${clip(r.content, 140)}${r.reason ? ` — raison : ${clip(r.reason, 120)}` : ""}`).join("\n")}\n`
+    : ""
+}
 Conversation récente :
 ${messages.map((m) => `${m.created_at} — ${m.role === "user" ? "L'utilisateur" : "Clark"} : ${clip(m.text.replace(/\s+/g, " "), 600)}`).join("\n")}
 
@@ -124,11 +128,15 @@ export async function runReview(hub: Hub, think: (prompt: string) => Promise<str
   const messages = [...said, ...answers.items].sort((a, b) => a.created_at.localeCompare(b.created_at));
   if (!messages.length) return 0;
   const known = db.prepare("SELECT id, kind, content FROM memories WHERE archived = 0 AND status IN ('confirmed','proposed') ORDER BY id DESC LIMIT 60").all() as { id: number; kind: string; content: string }[];
+  // Ce que l'utilisateur a déjà ignoré, et pourquoi : la relecture ne le repropose pas (même reformulé).
+  const refused = db
+    .prepare("SELECT id, content, reject_reason AS reason FROM memories WHERE status = 'rejected' AND COALESCE(rejected_at, created_at) >= datetime('now', '-90 days') ORDER BY id DESC LIMIT 30")
+    .all() as { id: number; content: string; reason: string | null }[];
   // Noté avant l'appel : un échec ne fait pas relire en boucle les mêmes messages.
   if (said.length) meta.setMeta("memory_review_last", String(said.at(-1)!.id));
   if (answers.lastQuestion) meta.setMeta("memory_review_last_question", String(answers.lastQuestion));
   if (answers.lastApproval) meta.setMeta("memory_review_last_approval", String(answers.lastApproval));
-  const answer = await think(reviewPrompt(messages, known));
+  const answer = await think(reviewPrompt(messages, known, refused));
   const items = parseReview(answer);
   const day = now.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "long" });
   let n = 0;

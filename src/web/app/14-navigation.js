@@ -422,8 +422,9 @@ function renderProposal(p) {
     <div class="card-actions">
       <button type="button" class="btn primary" data-memory-action="confirm">Confirmer</button>
       <button type="button" class="btn secondary" data-memory-action="edit">Corriger</button>
-      <button type="button" class="btn ghost" data-memory-action="ignore">Ignorer</button>
+      <button type="button" class="btn ghost" data-memory-action="ignore-open" aria-expanded="false">Ignorer</button>
     </div>
+    ${refusePanel(MEMORY_REFUSE, 'data-memory-action="ignore"', `m${p.id}`)}
   </div>`;
 }
 
@@ -472,6 +473,14 @@ async function answerMemory(card, body) {
   }
 }
 
+/** Pourquoi un souvenir est ignoré : Clark ne le repropose pas, même reformulé. */
+const MEMORY_REFUSE = [
+  ["faux", "C'est faux"],
+  ["inutile", "Pas utile à retenir"],
+  ["deja", "Je le sais déjà"],
+  ["autre", "Autre raison"],
+];
+
 side.addEventListener("click", (e) => {
   const button = e.target.closest("[data-memory-action]");
   if (!button) return;
@@ -487,7 +496,11 @@ side.addEventListener("click", (e) => {
   } else if (action === "cancel") {
     editing = null;
     render();
-  } else if (action === "confirm" || action === "ignore") {
+  } else if (action === "ignore-open") {
+    toggleRefuse(card, button);
+  } else if (action === "ignore") {
+    void answerMemory(card, { action, reason: refuseReason(button) });
+  } else if (action === "confirm") {
     void answerMemory(card, { action });
   }
 });

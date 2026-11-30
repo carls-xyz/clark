@@ -323,8 +323,10 @@ function initiativeCards(list) {
           <button type="button" class="btn primary" data-initiative-action="accept">Accepter</button>
           <button type="button" class="btn ghost" data-initiative-decline-open aria-expanded="false">Refuser</button>
         </div>
-        <div class="card-actions initiative-decline" role="group" aria-label="Pourquoi tu refuses" hidden>
-          ${DECLINE_KIND.map(([k, l]) => `<button type="button" class="btn ghost" data-initiative-action="decline" data-kind="${k}">${l}</button>`).join("")}
+        <div class="initiative-decline refuse-panel" role="group" aria-label="Pourquoi tu refuses" hidden>
+          <label class="visually-hidden" for="refuse-i${i.id}">Pourquoi, en quelques mots (facultatif)</label>
+          <input id="refuse-i${i.id}" class="refuse-why" type="text" maxlength="200" placeholder="Pourquoi ? (facultatif, Clark s'en souviendra)" autocomplete="off" />
+          <div class="card-actions">${DECLINE_KIND.map(([k, l]) => `<button type="button" class="btn ghost" data-initiative-action="decline" data-kind="${k}">${l}</button>`).join("")}</div>
         </div>
       </div>`,
     )
@@ -443,7 +445,7 @@ side.addEventListener("click", async (e) => {
     const row = open.closest("[data-initiative]").querySelector(".initiative-decline");
     row.hidden = !row.hidden;
     open.setAttribute("aria-expanded", String(!row.hidden));
-    if (!row.hidden) row.querySelector("button")?.focus();
+    if (!row.hidden) row.querySelector(".refuse-why")?.focus();
     return;
   }
   const fb = e.target.closest("[data-initiative-feedback]");
@@ -463,7 +465,8 @@ side.addEventListener("click", async (e) => {
   const card = button.closest("[data-initiative]");
   card.querySelectorAll("button").forEach((b) => (b.disabled = true));
   try {
-    await post(`/api/initiatives/${card.dataset.initiative}`, { action: button.dataset.initiativeAction, ...(button.dataset.kind ? { kind: button.dataset.kind } : {}) });
+    const why = button.dataset.initiativeAction === "decline" ? (card.querySelector(".refuse-why")?.value.trim() ?? "") : "";
+    await post(`/api/initiatives/${card.dataset.initiative}`, { action: button.dataset.initiativeAction, ...(button.dataset.kind ? { kind: button.dataset.kind } : {}), ...(why ? { reason: why } : {}) });
   } catch (err) {
     card.querySelectorAll("button").forEach((b) => (b.disabled = false));
     card.insertAdjacentHTML("beforeend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
