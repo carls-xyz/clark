@@ -30,6 +30,7 @@ function renderPalette() {
   const threads = [
     paletteItem("go:#idees", "Idées", "", "idées projets scroll tour inspiration creuser"),
     paletteItem("go:#calendrier", "Calendrier", "", "calendrier veilles veille du soir comptes rendus automatisations jour"),
+    paletteItem("go:#code", "Code", "", "code tâches de code dev agents en cours terminées pr relire"),
     paletteItem("go:#tableau", "Tableau de bord", "", "tableau bord activité graphiques statistiques objectifs progression série"),
     paletteItem("go:#sante", "Santé", "", "santé état erreurs quotas sauvegarde version disque journal"),
     paletteItem("go:#a-traiter", "À traiter", waiting ? `${waiting} t'attendent` : "", "à toi inbox activité accords questions historique relire"),

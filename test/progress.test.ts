@@ -11,7 +11,7 @@ import { snapshot } from "../src/gateway/web.ts";
 import { Store } from "../src/memory/store.ts";
 import { memoryTools } from "../src/memory/tools.ts";
 import { effectOf } from "../src/policy/permissions.ts";
-import { describeStep, TaskJournal } from "../src/tasks/journal.ts";
+import { describeStep, stepView, TaskJournal } from "../src/tasks/journal.ts";
 
 const config: Config = {
   telegram: null,
@@ -91,4 +91,17 @@ test("point d'étape écrit par un autre processus (Codex) : vu par l'interface,
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("étapes en clair : la note lue, l'agent à qui Clark confie, le sous-agent, la recherche", () => {
+  const v = (tool: string, input: unknown) => stepView(tool, JSON.stringify(input));
+  assert.deepEqual(v("mcp__memory__vault_read", { note: "Clark/Sujets/Projet Clark" }), { kind: "coffre", text: "lit la note « Clark/Sujets/Projet Clark »" });
+  assert.deepEqual(v("mcp__memory__vault_write", { note: "Idées", mode: "append", content: "x" }), { kind: "coffre", text: "ajoute à la note « Idées »" });
+  assert.deepEqual(v("mcp__memory__delegate", { agent: "chercheur", mission: "Trouver trois sources" }), { kind: "agent", text: "confie à Mousse (recherche) « Trouver trois sources »" });
+  assert.deepEqual(v("Task", { description: "Explorer le dépôt" }), { kind: "agent", text: "lance un sous-agent « Explorer le dépôt »" });
+  assert.deepEqual(v("mcp__memory__recall", { query: "relances" }), { kind: "memoire", text: "cherche dans sa mémoire « relances »" });
+  assert.deepEqual(v("Read", { file_path: "/Users/x/Developer/clark/src/core/hub.ts" }), { kind: "fichier", text: "lit src/core/hub.ts" });
+  assert.deepEqual(v("WebFetch", { url: "https://news.ycombinator.com/item?id=1" }), { kind: "web", text: "lit news.ycombinator.com" });
+  // Les libellés déjà connus ne changent pas (relus par les reprises après une coupure).
+  assert.equal(v("Bash", { command: "npm test" }).text, "commande : npm test");
 });

@@ -80,6 +80,16 @@ function actor({ role, name, status, tool, tag = "" }) {
   </li>`;
 }
 
+/** Ce que Clark vient de faire, action par action (les 5 dernières), avec l'agent qui l'a faite. */
+function stageLog(steps) {
+  const list = (steps ?? []).slice(-5);
+  if (!list.length) return "";
+  const label = { running: "en cours", done: "fait", error: "erreur", denied: "refusé", expired: "expiré", awaiting_approval: "attend ton accord", unknown: "sans résultat" };
+  return `<ol class="stage-log" aria-label="Ses dernières actions">${list
+    .map((st) => `<li data-status="${st.status}">${stepIcon(st.kind)}<span class="stage-log-text">${st.who ? `<strong>${esc(st.who)}</strong> ` : ""}${esc(st.text)}</span><span class="stage-log-state">${label[st.status] ?? st.status}</span></li>`)
+    .join("")}</ol>`;
+}
+
 function renderWorking(running) {
   if (!running.length || state.approvals.length || state.questions.length || state.posts.length || (state.mails ?? []).length) return "";
   // La demande de l'utilisateur (pas une mission confiée à un agent), et les agents qui y travaillent.
@@ -99,6 +109,7 @@ function renderWorking(running) {
     return `<section class="stage" aria-label="Clark et son équipe au travail">
       <p class="stage-head"><strong>Clark a confié le travail</strong><span>${helpers.map((h) => esc(contactOf(h.label).name)).join(", ")}</span></p>
       <ol class="stage-row">${cells}</ol>${says}
+      ${stageLog([...task.steps, ...helpers.flatMap((h) => h.steps.map((st) => ({ ...st, who: contactOf(h.label).name })))].sort((a, b) => a.id - b.id))}
     </section>`;
   }
   if (task.team) {
@@ -133,6 +144,7 @@ function renderWorking(running) {
   return `<section class="stage solo" aria-label="Clark au travail">
     <ol class="stage-row">${actor({ role: "clark", name: "Clark", status: task.status === "queued" ? "queued" : "running", tool })}</ol>
     <p class="stage-say"><strong>Clark travaille</strong><span>${what}</span></p>
+    ${stageLog(task.steps)}
   </section>`;
 }
 

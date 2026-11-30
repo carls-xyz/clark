@@ -1100,8 +1100,8 @@ kbd {
 
 .steps li {
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto;
-  align-items: baseline;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
   gap: 8px;
   padding: 3px 0;
   color: var(--text-2);
@@ -7909,4 +7909,176 @@ ui-menu-separator {
 /* Avec un fond : la barre de gauche reste unie, pour que la liste se lise sans effort. */
 :root[data-fond]:not([data-fond="uni"]) :is(.rail, .sidebar, .list-pane) {
   background: var(--bg);
+}
+
+/* Icône d'une action (mémoire, coffre, agent, web…) : au trait, de la couleur du texte. */
+.step-icon {
+  flex: none;
+  color: var(--text-3);
+}
+
+.steps li[data-status="running"] .step-icon,
+.stage-log li[data-status="running"] .step-icon {
+  color: var(--accent-text);
+}
+
+/* Dans la conversation : les dernières actions de Clark et de ses agents, sous « Clark travaille ». */
+.stage-log {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  font: 400 var(--fs-meta) / 1.5 var(--mono);
+}
+
+.stage-log li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}
+
+.stage-log-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-log-text strong {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.stage-log-state {
+  color: var(--text-3);
+}
+
+.stage-log li[data-status="running"] .stage-log-state,
+.stage-log li[data-status="awaiting_approval"] .stage-log-state {
+  color: var(--accent-text);
+}
+
+.stage-log li[data-status="error"] .stage-log-state,
+.stage-log li[data-status="denied"] .stage-log-state {
+  color: var(--warn-text);
+}
+
+/* ── Code : tâches en cours (avec leurs dernières actions), à relire, terminées ── */
+
+.code-new {
+  margin-left: auto;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.code-group + .code-group {
+  margin-top: 32px;
+}
+
+.code-group-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.code-n {
+  font: 400 var(--fs-meta) / 1 var(--mono);
+  color: var(--text-3);
+}
+
+.code-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.code-title {
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.code-title:hover {
+  text-decoration: underline;
+}
+
+.code-meta,
+.code-row-meta {
+  margin: 4px 0 0;
+  font: 400 var(--fs-meta) / 1.5 var(--mono);
+  color: var(--text-3);
+}
+
+.code-row-meta a {
+  color: var(--accent-text);
+}
+
+.code-now {
+  margin: 10px 0 6px;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+
+.code-card .steps {
+  margin-top: 8px;
+}
+
+.code-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  padding: 12px 16px;
+}
+
+.code-row + .code-row {
+  border-top: 1px solid var(--line);
+}
+
+.code-row .tag {
+  align-self: start;
+}
+
+.code-row-meta,
+.code-row-summary {
+  grid-column: 1 / -1;
+}
+
+.code-row-summary {
+  font-size: var(--fs-small);
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-more {
+  margin-top: 8px;
+}
+
+/* Seul, avec ses actions : le bonhomme et « Clark travaille » sur une ligne, la liste dessous, sur toute la largeur. */
+.stage.solo:has(.stage-log) {
+  flex-wrap: wrap;
+}
+
+.stage.solo .stage-log {
+  flex: 1 0 100%;
+  margin-top: 4px;
 }

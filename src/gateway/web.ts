@@ -40,7 +40,7 @@ import { accessRules, refusal, tailscaleInfo } from "./access.ts";
 import type { Message } from "../core/conversation.ts";
 import { launchAutomation } from "../scheduler/automation-run.ts";
 import { TEAM_LABEL } from "../core/team.ts";
-import { describeStep, uncertainSteps } from "../tasks/journal.ts";
+import { describeStep, stepView, uncertainSteps } from "../tasks/journal.ts";
 import { teamView } from "./team-view.ts";
 import { HEARTBEAT_LABEL } from "../scheduler/heartbeat.ts";
 import { addIdeaFromOwner, decideIdea, ideasHour, ideasTourStatus, runIdeasTourNow, type IdeaAction } from "../scheduler/ideas.ts";
@@ -285,7 +285,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       // En attente d'un agent libre (pas plus de maxParallel() à la fois).
       waiting: t.status === "working" && isWaitingSlot(t.id),
       // Ce que l'agent fait en ce moment (dernières étapes), pendant qu'il travaille.
-      steps: t.status === "working" && run ? journal.recentSteps(run.id, 5).map((s) => ({ id: s.id, effect: s.effect, status: s.status, text: describeStep(s) })) : [],
+      steps: t.status === "working" && run ? journal.recentSteps(run.id, 8).map((s) => ({ id: s.id, effect: s.effect, status: s.status, ...stepView(s.tool, s.input) })) : [],
       checkpoint: t.status === "working" ? (run?.checkpoint ?? null) : null,
       dependsOn: dependsOn(t),
       setup: t.setup_log ? JSON.parse(t.setup_log) : null,
@@ -372,11 +372,13 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
     running: mine(journal.unfinished()).map((t) => ({
       id: t.id,
       parentId: t.parent_id,
+      // La conversation où la demande a été faite : « écrit… » ne s'affiche que sur celle-là.
+      conversationId: conversation.conversationOfTask(t.parent_id ?? t.id),
       label: t.label,
       prompt: short(t.prompt, 160),
       status: t.status,
       checkpoint: t.checkpoint,
-      steps: journal.recentSteps(t.id, 6).map((s) => ({ id: s.id, effect: s.effect, status: s.status, text: describeStep(s) })),
+      steps: journal.recentSteps(t.id, 8).map((s) => ({ id: s.id, effect: s.effect, status: s.status, ...stepView(s.tool, s.input) })),
       team: t.label === TEAM_LABEL ? teamView(journal, t, hub.engineFor) : null,
     })),
     questions: hub.questions().map((q) => ({ id: q.id, taskId: q.task_id, agent: q.agent, question: q.question, options: optionsOf(q), at: q.created_at })),
@@ -1026,7 +1028,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
           result: t.result ? short(t.result, 6000) : null,
           status: t.status,
           team: t.label === TEAM_LABEL ? teamView(journal, t, hub.engineFor) : null,
-          steps: journal.steps(t.id).slice(-40).map((st) => ({ id: st.id, effect: st.effect, status: st.status, text: describeStep(st) })),
+          steps: journal.steps(t.id).slice(-40).map((st) => ({ id: st.id, effect: st.effect, status: st.status, ...stepView(st.tool, st.input) })),
         });
       }
       // Exporter la configuration (sans secrets), en fichier à télécharger.

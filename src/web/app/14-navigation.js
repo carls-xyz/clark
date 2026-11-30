@@ -115,8 +115,11 @@ function sortConvs(list) {
 }
 
 /** Un contact ou une conversation : avatar, nom, aperçu du dernier message, heure, non-lus. */
+/** Une conversation travaille-t-elle ? Seulement si une tâche en cours y a été demandée (pas toutes celles du même agent). */
+const convBusy = (convId) => (state.running ?? []).some((t) => t.status === "running" && t.conversationId === convId);
+
 function listRow({ href, agent, title, badge, preview, previewRole, at, unread, current, convId = null, pinned = false, convTitle = title }) {
-  const busy = agentBusy(agent);
+  const busy = convId !== null ? convBusy(convId) : agentBusy(agent);
   const who = previewRole === "user" ? "Toi : " : "";
   if (convId !== null && renamingId === convId) {
     return `<form class="conv-rename" data-conv-rename="${convId}">
@@ -256,6 +259,7 @@ function route() {
   else if (head === "calendrier") view = "calendar";
   else if (head === "sante") view = "health";
   else if (head === "tableau") view = "dashboard";
+  else if (head === "code") view = "code";
   else if (head === "navigateur") view = "browser";
   else if (head === "ordinateur") view = "computer";
   else if (head === "reglages" || head === "plugins") {
@@ -295,6 +299,7 @@ function renderView() {
   else if (view === "calendar") renderCalendar();
   else if (view === "health") renderHealth();
   else if (view === "dashboard") renderDashboard();
+  else if (view === "code") renderCode();
   else if (view === "browser") renderRemote();
   else if (view === "computer") renderComputer();
   renderDesign();
@@ -308,7 +313,7 @@ const renderActivity = () => renderView();
 function showView() {
   route();
   $("#app").dataset.view = view;
-  for (const v of ["chat", "detail", "inbox", "settings", "terminal", "ideas", "calendar", "health", "dashboard", "browser", "computer"]) $(`#view-${v}`).hidden = v !== view;
+  for (const v of ["chat", "detail", "inbox", "settings", "terminal", "ideas", "calendar", "health", "dashboard", "code", "browser", "computer"]) $(`#view-${v}`).hidden = v !== view;
   // Colonne d'icônes : la section ouverte.
   for (const a of document.querySelectorAll(".rail-btn[data-view]")) {
     if (a.dataset.view === view) a.setAttribute("aria-current", "page");

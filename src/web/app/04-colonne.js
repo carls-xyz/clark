@@ -1,11 +1,27 @@
 // ── Colonne : à vérifier, en cours, budget, mémoire ─────────────────────
 
+/** Une icône par famille d'action (mémoire, coffre, agent, web…), au trait, de la couleur du texte. */
+const STEP_ICON = {
+  memoire: '<circle cx="8" cy="8" r="5.2"/><path d="M8 5.2v3l2 1.3"/>',
+  coffre: '<path d="M4 2.5h6l2.5 2.5v8.5H4z"/><path d="M6.2 7.5h4M6.2 10h4"/>',
+  agent: '<circle cx="8" cy="5.5" r="2.4"/><path d="M3.5 13.5c.6-2.4 2.3-3.6 4.5-3.6s3.9 1.2 4.5 3.6"/>',
+  web: '<circle cx="8" cy="8" r="5.5"/><path d="M2.5 8h11M8 2.5c1.6 1.7 2.3 3.5 2.3 5.5S9.6 11.8 8 13.5C6.4 11.8 5.7 10 5.7 8S6.4 4.2 8 2.5"/>',
+  fichier: '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>',
+  commande: '<rect x="2.2" y="3" width="11.6" height="10" rx="1.6"/><path d="m4.8 6.5 1.8 1.5-1.8 1.5M8.4 10h2.8"/>',
+  mail: '<rect x="2.2" y="3.8" width="11.6" height="8.4" rx="1.4"/><path d="m2.8 4.6 5.2 4 5.2-4"/>',
+  agenda: '<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>',
+  message: '<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/>',
+  code: '<path d="m5.5 5-3 3 3 3M10.5 5l3 3-3 3"/>',
+  autre: '<circle cx="8" cy="8" r="1.4"/>',
+};
+const stepIcon = (kind) => `<svg class="step-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${STEP_ICON[kind] ?? STEP_ICON.autre}</svg>`;
+
 function renderSteps(steps) {
   const label = { running: "en cours", done: "fait", error: "erreur", denied: "refusé", expired: "expiré", awaiting_approval: "attend ton accord", unknown: "sans résultat" };
   return `<ul class="steps">${steps
     .map(
-      (s) => `<li data-status="${s.status}">
-        <span class="effect ${s.effect}" title="${s.effect === "write" ? "écriture" : "lecture"}"></span>
+      (s) => `<li data-status="${s.status}" data-kind="${esc(s.kind ?? "autre")}">
+        ${stepIcon(s.kind)}
         <span class="t" title="${esc(s.text)}">${esc(s.text)}</span>
         <span class="s">${label[s.status] ?? s.status}</span>
       </li>`,

@@ -126,10 +126,7 @@ function renderRunning(running) {
           }
         </div>`,
       )
-      .join("") +
-    (running.some((t) => !t.team && t.steps.length)
-      ? `<div class="legend"><span><span class="effect read"></span>lecture</span><span><span class="effect write"></span>écriture</span></div>`
-      : "")
+      .join("")
   );
 }
 
