@@ -368,10 +368,10 @@ function renderPluginReview(r) {
             .join("")
         : `<p class="quiet">Aucun.</p>`
     }
-    ${h("Serveurs MCP", r.mcp.length)}
+    ${h("Outils externes (MCP)", r.mcp.length)}
     ${
       r.mcp.length
-        ? `<p class="quiet">${mcpKindText(r.mcp)} Chaque appel de ses outils te demandera ton accord ; tu pourras le régler dans Serveurs MCP.</p>${r.mcp
+        ? `<p class="quiet">${mcpKindText(r.mcp)} Chaque appel de ses outils te demandera ton accord ; tu pourras le régler dans Connexions, Outils externes (MCP).</p>${r.mcp
             .map(
               (m) => `<div class="review-item">
               <p class="review-mcp-name"><strong>${esc(m.name)}</strong> <span class="quiet">${m.transport === "stdio" ? "programme local" : "service en ligne"}</span>${m.name !== m.original ? ` <span class="quiet">(« ${esc(m.original)} » dans le plugin)</span>` : ""}</p>

@@ -1,23 +1,26 @@
 // ── Réglages : une page à rubriques ──
 
+// Rubriques rangées par usage (ce que l'utilisateur veut régler), pas par technique.
+// [clé, titre, ce qu'elle contient, sections affichées]
 const SETTINGS_TABS = [
-  ["general", "Général", ["appearance", "autonomy", "personality", "voice", "notify"]],
-  ["moteurs", "Moteurs", ["engines"]],
-  ["connexions", "Connexions", ["connections", "mcp", "plugins"]],
-  ["projets", "Projets dev", ["projects"]],
-  ["automatisations", "Automatisations", ["auto"]],
-  ["avance", "Avancé", ["general", "commands", "skills", "memory", "publish", "budget", "backup"]],
+  ["toi", "Toi et Clark", "apparence, personnalité, voix, notifications", ["appearance", "personality", "voice", "notify", "set-conversations"]],
+  ["seul", "Ce qu'il fait seul", "autonomie, veilles, automatisations", ["autonomy", "set-veille", "auto"]],
+  ["moteurs", "Moteurs", "Claude, Codex, modèle, quotas", ["engines", "set-moteurs"]],
+  ["connexions", "Connexions", "Google, Telegram, Obsidian, outils…", ["connections", "mcp", "plugins"]],
+  ["code", "Code", "projets, agents de code, relecture des PR", ["projects", "set-dev"]],
+  ["memoire", "Mémoire et sauvegardes", "souvenirs, sauvegarde, restauration", ["memory", "backup"]],
+  ["avance", "Avancé", "dépense, sécurité, commandes, skills…", ["set-depense", "set-securite", "commands", "skills", "publish", "budget"]],
 ];
 // Les anciennes adresses mènent à la rubrique qui contient maintenant la section.
-const SETTINGS_ALIASES = { notifications: "general", voix: "general", mcp: "connexions", plugins: "connexions", commandes: "avance", skills: "avance", memoire: "avance", sauvegarde: "avance" };
-let settingsTab = "general";
+const SETTINGS_ALIASES = { general: "toi", notifications: "toi", voix: "toi", automatisations: "seul", autonomie: "seul", projets: "code", mcp: "connexions", plugins: "connexions", commandes: "avance", skills: "avance", sauvegarde: "memoire" };
+let settingsTab = "toi";
 let settingsQuery = "";
 
 function renderSettingsPage() {
   for (const id of [...mcpFirstTest]) if ((state.mcp ?? []).find((x) => x.id === id)?.check) mcpFirstTest.delete(id);
   const tab = SETTINGS_TABS.find((t) => t[0] === settingsTab) ?? SETTINGS_TABS[0];
   $("#settings-tabs").innerHTML = SETTINGS_TABS.map(
-    ([key, label]) => `<a href="#reglages/${key}"${key === tab[0] ? ' aria-current="page"' : ""}>${label}</a>`,
+    ([key, label, hint]) => `<a href="#reglages/${key}"${key === tab[0] ? ' aria-current="page"' : ""}><span class="settings-tab-label">${label}</span><span class="settings-tab-hint">${hint}</span></a>`,
   ).join("");
   const root = $("#settings");
   const typing = [...root.querySelectorAll("[data-command-run]")].filter((f) => f.elements.args.value || f.contains(document.activeElement));
@@ -91,7 +94,7 @@ function applySettingsFilter(tab = SETTINGS_TABS.find((t) => t[0] === settingsTa
   let found = 0;
   for (const sec of root.querySelectorAll(":scope > section.block")) {
     if (!q) {
-      sec.hidden = !tab[2].includes((sec.getAttribute("aria-labelledby") ?? "").slice(2));
+      sec.hidden = !tab[3].includes((sec.getAttribute("aria-labelledby") ?? "").slice(2));
       sec.querySelectorAll("[data-setting-row]").forEach((r) => (r.hidden = false));
       continue;
     }
@@ -108,6 +111,8 @@ function applySettingsFilter(tab = SETTINGS_TABS.find((t) => t[0] === settingsTa
     sec.hidden = !hit;
     if (hit) found++;
   }
+  // Sans recherche, les rubriques suivent l'ordre choisi pour l'onglet, pas celui du HTML.
+  if (!q) for (const id of tab[3]) { const sec = root.querySelector(`:scope > section.block[aria-labelledby="h-${id}"]`); if (sec) root.append(sec); }
   root.querySelector(".settings-none")?.remove();
   if (q && !found) root.insertAdjacentHTML("afterbegin", `<p class="empty-note settings-none">Aucun réglage ne correspond à « ${esc(settingsQuery)} ».</p>`);
 }
@@ -130,7 +135,7 @@ const readTheme = () => {
 function settingControl(x) {
   const id = `set-${x.key}`;
   if (x.type === "bool")
-    return `<label class="radio"><input type="checkbox" id="${id}" data-setting="${x.key}"${x.value === "on" ? " checked" : ""} /> <span>Activé</span></label>`;
+    return `<input type="checkbox" class="switch" id="${id}" data-setting="${x.key}"${x.value === "on" ? " checked" : ""} />`;
   if (x.type === "select")
     return `<select id="${id}" data-setting="${x.key}">${x.options.map(([k, l]) => `<option value="${esc(k)}"${k === x.value ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
   if (x.type === "roles") {
@@ -148,18 +153,16 @@ function settingControl(x) {
 function buildAutonomy() {
   const list = (state.settings ?? []).filter((x) => x.section === "Autonomie");
   if (!list.length) return "";
-  const choice = (x) => `<div class="set-row auto-row" data-setting-row="${x.key}">
-      <fieldset class="voice-modes"><legend>${esc(x.label)}</legend>
-        ${x.options.map(([k, l]) => `<label class="radio"><input type="radio" name="set-${x.key}" value="${esc(k)}" data-setting="${x.key}"${k === x.value ? " checked" : ""} /> <span>${esc(l)}</span></label>`).join("")}
+  // Une ligne par réglage : le nom et ce qu'il change à gauche, le choix à droite.
+  const choice = (x) => `<div class="set-row set-line" data-setting-row="${x.key}">
+      <div class="set-text"><span class="set-label" id="lbl-${x.key}">${esc(x.label)}</span><p class="quiet field-hint">${esc(x.hint)}</p><p class="inline-error" role="alert" hidden></p></div>
+      <fieldset class="segmented" aria-labelledby="lbl-${x.key}">
+        ${x.options.map(([k, l]) => `<label><input type="radio" name="set-${x.key}" value="${esc(k)}" data-setting="${x.key}"${k === x.value ? " checked" : ""} /><span>${esc(l)}</span></label>`).join("")}
       </fieldset>
-      <p class="quiet field-hint">${esc(x.hint)}</p>
-      <p class="inline-error" role="alert" hidden></p>
     </div>`;
-  const plain = (x) => `<div class="set-row" data-setting-row="${x.key}">
-      <label for="set-${x.key}">${esc(x.label)}</label>
-      ${settingControl(x)}
-      <p class="quiet field-hint">${esc(x.hint)}</p>
-      <p class="inline-error" role="alert" hidden></p>
+  const plain = (x) => `<div class="set-row set-line" data-setting-row="${x.key}">
+      <div class="set-text"><label for="set-${x.key}">${esc(x.label)}</label><p class="quiet field-hint">${esc(x.hint)}</p><p class="inline-error" role="alert" hidden></p></div>
+      <div class="set-control">${settingControl(x)}</div>
     </div>`;
   const a = state.autonomy;
   return section(
@@ -167,9 +170,9 @@ function buildAutonomy() {
     "Autonomie",
     a ? `${a.today}/${a.max} aujourd'hui` : "",
     `<p class="quiet">Ce que Clark peut décider seul. Quand il le fait, il te dit pourquoi dans la conversation, le note dans À traiter avec un bouton Annuler, et te fait un résumé le soir.</p>
-    <div class="card auto-form set-group">${list.filter((x) => x.type === "select").map(choice).join("")}</div>
-    <div class="card auto-form set-group"><p class="card-title">Limites</p>${list.filter((x) => x.type !== "select").map(plain).join("")}
-      <p class="quiet">Toujours demandé, quel que soit le réglage : la nuit (22 h – 8 h), tout envoi vers l'extérieur (mail, message, formulaire, publication), une correction de souvenir. Jamais : argent, mots de passe, suppression définitive.</p>
+    <div class="card set-group">${list.filter((x) => x.type === "select").map(choice).join("")}</div>
+    <div class="card set-group">${list.filter((x) => x.type !== "select").map(plain).join("")}
+      <p class="quiet set-note">Toujours demandé, quel que soit le réglage : la nuit (22 h – 8 h), tout envoi vers l'extérieur (mail, message, formulaire, publication), une correction de souvenir. Jamais : argent, mots de passe, suppression définitive.</p>
     </div>`,
   );
 }
@@ -180,51 +183,72 @@ function buildGeneral() {
     "appearance",
     "Apparence",
     "",
-    `<div class="card auto-form" data-setting-row="theme"><fieldset class="voice-modes"><legend>Thème</legend>${[
-      ["system", "Comme le système"],
-      ["light", "Clair"],
-      ["dark", "Sombre"],
-    ]
-      .map(([k, l]) => `<label class="radio"><input type="radio" name="theme" value="${k}" data-theme-choice${theme === k ? " checked" : ""} /> <span>${l}</span></label>`)
-      .join("")}</fieldset>
-      <fieldset class="voice-modes fond-choices"><legend>Fond</legend>${BG_CHOICES.map(([k, l]) => `<label class="radio"><input type="radio" name="fond" value="${k}" data-fond-choice${bgRead(BG_KEY, "uni") === k ? " checked" : ""} /> <span>${l}</span></label>`).join("")}</fieldset>
-      <div class="fond-image"${bgRead(BG_KEY, "uni") === "image" ? "" : " hidden"}>
-        <label class="btn secondary fond-pick">Choisir une image<input type="file" accept="image/*" data-fond-file class="visually-hidden" /></label>
-        <span class="quiet" data-fond-image-note>${bgRead(BG_IMAGE_KEY, "") ? "Image gardée sur cet appareil." : "Aucune image pour l'instant."}</span>
+    `<div class="card set-group" data-setting-row="theme">
+      <div class="set-line">
+        <div class="set-text"><span class="set-label" id="lbl-theme">Thème</span><p class="quiet field-hint">Suit le Mac, ou toujours clair, ou toujours sombre.</p></div>
+        <fieldset class="segmented" aria-labelledby="lbl-theme">${[
+          ["system", "Système"],
+          ["light", "Clair"],
+          ["dark", "Sombre"],
+        ]
+          .map(([k, l]) => `<label><input type="radio" name="theme" value="${k}" data-theme-choice${theme === k ? " checked" : ""} /><span>${l}</span></label>`)
+          .join("")}</fieldset>
       </div>
-      <fieldset class="voice-modes"${bgRead(BG_KEY, "uni") === "uni" ? " hidden" : ""} data-fond-level-row><legend>Intensité du fond</legend>${[
-        ["discret", "Discrète"],
-        ["marque", "Marquée"],
-      ]
-        .map(([k, l]) => `<label class="radio"><input type="radio" name="fond-intensite" value="${k}" data-fond-level${bgRead(BG_LEVEL_KEY, "discret") === k ? " checked" : ""} /> <span>${l}</span></label>`)
-        .join("")}</fieldset>
-      <label class="radio"><input type="checkbox" data-mascot-show${mascotHidden() ? "" : " checked"} /> <span>Afficher Clark, la mascotte (en haut à droite)</span></label>
-      <p class="quiet field-hint">Gardé sur cet appareil seulement.</p></div>`,
+      <div class="set-line set-line-wide">
+        <div class="set-line">
+          <div class="set-text"><span class="set-label" id="lbl-fond">Fond</span><p class="quiet field-hint">Un dessin en caractères derrière les pages, sans animation.</p></div>
+          <fieldset class="segmented"${bgRead(BG_KEY, "uni") === "uni" ? " hidden" : ""} data-fond-level-row aria-label="Intensité du fond">${[
+            ["discret", "Discret"],
+            ["marque", "Marqué"],
+          ]
+            .map(([k, l]) => `<label><input type="radio" name="fond-intensite" value="${k}" data-fond-level${bgRead(BG_LEVEL_KEY, "discret") === k ? " checked" : ""} /><span>${l}</span></label>`)
+            .join("")}</fieldset>
+        </div>
+        <fieldset class="fond-grid" aria-labelledby="lbl-fond">${BG_CHOICES.map(
+          ([k, l]) => `<label class="fond-thumb"><input type="radio" name="fond" value="${k}" data-fond-choice${bgRead(BG_KEY, "uni") === k ? " checked" : ""} /><pre aria-hidden="true">${esc(fondThumb(k))}</pre><span>${l}</span></label>`,
+        ).join("")}</fieldset>
+        <div class="fond-image"${bgRead(BG_KEY, "uni") === "image" ? "" : " hidden"}>
+          <label class="btn secondary fond-pick">Choisir une image<input type="file" accept="image/*" data-fond-file class="visually-hidden" /></label>
+          <span class="quiet" data-fond-image-note>${bgRead(BG_IMAGE_KEY, "") ? "Image gardée sur cet appareil." : "Aucune image pour l'instant."}</span>
+        </div>
+      </div>
+      <div class="set-line">
+        <div class="set-text"><label class="set-label" for="mascot-show">Clark, la mascotte</label><p class="quiet field-hint">Le bonhomme en haut à droite, qui montre ce que fait Clark. Ces réglages sont gardés sur cet appareil.</p></div>
+        <input type="checkbox" class="switch" id="mascot-show" data-mascot-show${mascotHidden() ? "" : " checked"} />
+      </div>
+    </div>`,
   );
   const list = (state.settings ?? []).filter((x) => x.section !== "Autonomie");
-  if (!list.length) return html;
-  const groups = [...new Set(list.map((x) => x.section))];
-  html += section(
-    "general",
-    "Fonctionnement",
-    "",
-    `<p class="quiet">Ces réglages passent devant ceux de .env. Les secrets (clés, jetons) restent dans .env et n'apparaissent jamais ici.</p>
-    ${groups
-      .map(
-        (g) => `<div class="card auto-form set-group"><p class="card-title">${esc(g)}</p>${list
-          .filter((x) => x.section === g)
-          .map(
-            (x) => `<div class="set-row" data-setting-row="${x.key}">
-              <label for="set-${x.key}">${esc(x.label)}</label>
-              ${settingControl(x)}
-              <p class="quiet field-hint">${esc(x.hint)} <span class="set-src">· ${x.source === "interface" ? `réglé ici <button type="button" class="link" data-setting-reset="${x.key}">revenir à ${esc(x.env)}</button>` : x.source === ".env" ? `depuis .env (${esc(x.env)})` : "par défaut"}${x.apply === "restart" ? " · au prochain redémarrage" : ""}</span></p>
-              <p class="inline-error" role="alert" hidden></p>
+  // Chaque groupe de réglages devient sa propre section, rangée dans la rubrique où on la cherche.
+  const GROUPS = {
+    Conversations: ["set-conversations", "Conversations"],
+    "Veille et brief": ["set-veille", "Veilles et brief du matin"],
+    Moteurs: ["set-moteurs", "Fonctionnement des moteurs"],
+    Dev: ["set-dev", "Agents de code"],
+    Dépense: ["set-depense", "Dépense (avec une clé API)"],
+    Sécurité: ["set-securite", "Sécurité"],
+  };
+  for (const g of [...new Set(list.map((x) => x.section))]) {
+    const [id, title] = GROUPS[g] ?? [`set-${g.toLowerCase()}`, g];
+    html += section(
+      id,
+      title,
+      "",
+      `<div class="card set-group">${list
+        .filter((x) => x.section === g)
+        .map(
+          (x) => `<div class="set-row set-line${x.type === "roles" ? " set-line-wide" : ""}" data-setting-row="${x.key}">
+              <div class="set-text">
+                <label for="set-${x.key}">${esc(x.label)}</label>
+                <p class="quiet field-hint">${esc(x.hint)}${x.source === "interface" ? ` <button type="button" class="link" data-setting-reset="${x.key}">Revenir à la valeur de départ</button>` : ""}${x.apply === "restart" ? " Pris en compte au prochain redémarrage." : ""}</p>
+                <p class="inline-error" role="alert" hidden></p>
+              </div>
+              <div class="set-control">${settingControl(x)}</div>
             </div>`,
-          )
-          .join("")}</div>`,
-      )
-      .join("")}`,
-  );
+        )
+        .join("")}</div>`,
+    );
+  }
   return html;
 }
 
@@ -406,7 +430,7 @@ function buildBackup() {
           <details class="goal-log"><summary>Réglages (${ip.plan.settings.length})</summary>${items(ip.plan.settings)}</details>
           <details class="goal-log"><summary>Commandes (${ip.plan.commands.length})</summary>${items(ip.plan.commands)}</details>
           <details class="goal-log"><summary>Automatisations (${ip.plan.automations.length})</summary>${items(ip.plan.automations)}</details>
-          <details class="goal-log"><summary>Serveurs MCP (${ip.plan.mcp.length})</summary>${items(ip.plan.mcp)}</details>
+          <details class="goal-log"><summary>Outils externes (MCP) (${ip.plan.mcp.length})</summary>${items(ip.plan.mcp)}</details>
           <details class="goal-log"><summary>Projets dev (${ip.plan.projects.length})</summary>${items(ip.plan.projects)}</details>
           <details class="goal-log"><summary>Plugins (${ip.plan.plugins.length})</summary>${items(ip.plan.plugins)}<p class="quiet">Jamais installés d'office : tu les relis un par un après l'import.</p></details>
           <p class="quiet">Ce qui existe déjà ici reste tel quel. Les réglages et les notifications sont remplacés.</p>

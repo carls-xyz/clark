@@ -277,7 +277,7 @@ function buildPlugins() {
       ${renderRemotePlugin()}
       ${plugin("Telegram", clark.telegram ? "on" : "off", "Clark sur ton téléphone : messages, accords, questions, vidéos et propositions.", clark.telegram ? "" : `<p class="quiet">Mets TELEGRAM_BOT_TOKEN et TELEGRAM_OWNER_ID dans .env, puis redémarre Clark.</p>`)}
       ${plugin(
-        "Bac à sable des commandes",
+        "Zone protégée des commandes",
         state.sandbox ? "on" : "off",
         "Les commandes shell de Clark ne lisent et n'écrivent que dans son dossier de travail, sans réseau, quel que soit le moteur. Ton dossier personnel, .env et les données de Clark restent fermés.",
         state.sandbox ? "" : `<p class="quiet">Coupé pour le moteur Claude (Réglages › Général › Sécurité). Codex garde le sien.</p>`,
@@ -292,7 +292,7 @@ function buildPlugins() {
 
   html += section(
     "mcp",
-    "Serveurs MCP",
+    "Outils externes (MCP)",
     "",
     `<div class="plugins">
       <div class="plugin">

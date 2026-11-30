@@ -8618,3 +8618,401 @@ ui-menu-separator {
 .plus-count#health-count[data-level="bad"] {
   color: var(--warn-text);
 }
+
+/* ── Réglages : rubriques par usage, une ligne par réglage (nom et explication à gauche, contrôle à droite) ── */
+.app[data-view="settings"] {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.app[data-view="settings"] .list-pane {
+  display: none;
+}
+
+.settings-layout {
+  grid-template-columns: 240px minmax(0, 1fr);
+}
+
+.settings-tabs a {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  min-height: 48px;
+  padding: 6px 10px;
+}
+
+.settings-tab-label {
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+.settings-tab-hint {
+  font-size: var(--fs-meta);
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.set-group {
+  padding: 0;
+  overflow: hidden;
+}
+
+.set-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 12px 16px;
+}
+
+.set-group > .set-line + .set-line,
+.set-group > .set-row + .set-row {
+  border-top: 1px solid var(--line);
+}
+
+.set-line-wide {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.set-line-wide > .set-line {
+  padding: 0;
+}
+
+.set-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.set-text label,
+.set-label {
+  display: block;
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.set-text .field-hint {
+  margin: 2px 0 0;
+}
+
+.set-control {
+  flex: none;
+}
+
+.set-row.set-line {
+  display: flex;
+}
+
+/* Sélecteur segmenté : des boutons radio en une barre, le choix en surface pleine. */
+.segmented {
+  display: inline-flex;
+  flex: none;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--surface-2);
+}
+
+.segmented[hidden] {
+  display: none;
+}
+
+.segmented label {
+  position: relative;
+  cursor: pointer;
+}
+
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segmented span {
+  display: block;
+  padding: 5px 12px;
+  border-radius: 7px;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+  white-space: nowrap;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.segmented input:checked + span {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.segmented input:focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* Fonds : des vignettes qui montrent le dessin. */
+.fond-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fond-thumb {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-meta);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.fond-thumb input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fond-thumb pre {
+  height: 60px;
+  margin: 0;
+  padding: 4px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text-3);
+  font: 400 6px / 6px var(--mono);
+  white-space: pre;
+}
+
+.fond-thumb input:checked ~ pre {
+  border: 2px solid var(--accent);
+}
+
+.fond-thumb input:checked ~ span {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.fond-thumb input:focus-visible ~ pre {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Interrupteur : une case à cocher dessinée en bascule. */
+.switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border-radius: 10px;
+  background: var(--surface-3);
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease);
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform var(--t-fast) var(--ease);
+}
+
+.switch:checked {
+  background: var(--accent);
+}
+
+.switch:checked::after {
+  transform: translateX(14px);
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .set-line {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  /* En colonne, le retour à la ligne étirerait les lignes au lieu de les empiler. */
+  .set-line-wide {
+    flex-wrap: nowrap;
+  }
+
+  .settings-tab-hint {
+    display: none;
+  }
+
+  .settings-tabs a {
+    min-height: 36px;
+  }
+}
+
+.set-note {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.set-control input:not([type="checkbox"]),
+.set-control select {
+  width: 120px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+}
+
+.set-control .roles-grid {
+  min-width: 260px;
+}
+
+/* La recherche s'aligne sur la colonne des rubriques. */
+@media (min-width: 901px) {
+  .settings-search {
+    padding-left: 20px;
+  }
+}
+
+/* ── Tâche de code à trancher : la décision en haut, le détail en onglets ── */
+
+.dev-open {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dev-context {
+  margin: 0;
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: var(--fs-meta);
+  overflow-wrap: anywhere;
+}
+
+.dev-decision {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dev-decision-label {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+  font-weight: 500;
+}
+
+.dev-gist {
+  margin: -8px 0 0;
+  color: var(--text);
+}
+
+.dev-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.dev-facts .fact-bad {
+  color: var(--warn-text);
+}
+
+.dev-decide {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.dev-decide p {
+  margin: 0;
+}
+
+.dev-decision > .card-actions {
+  margin: 0;
+}
+
+.dev-decision .dev-retouch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dev-retouch-row {
+  display: flex;
+  gap: 8px;
+}
+
+.dev-retouch-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.dev-tabs {
+  display: flex;
+  gap: 2px;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+}
+
+.dev-tabs button {
+  flex: none;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+  transition: color 0.15s ease-out;
+}
+
+.dev-tabs button:hover {
+  color: var(--text);
+}
+
+.dev-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--text);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.dev-tab-panel > :first-child {
+  margin-top: 0;
+}
