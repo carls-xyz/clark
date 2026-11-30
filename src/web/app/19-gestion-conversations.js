@@ -8,7 +8,7 @@ function paintConvMenu() {
   const menu = $("#conv-menu");
   if (!c) return menu.hidePopover?.();
   menu.innerHTML = menuConfirm
-    ? `<p class="conv-menu-note">Supprimer « ${esc(c.title)} » ? Ses messages seront effacés pour de bon (les tâches restent dans Activité).</p>
+    ? `<p class="conv-menu-note">Supprimer « ${esc(c.title)} » ? Ses messages seront effacés pour de bon (les tâches restent dans À traiter).</p>
        <div class="conv-menu-actions">
          <button type="button" class="btn danger" data-conv-act="delete-yes" role="menuitem">Supprimer</button>
          <button type="button" class="btn ghost" data-conv-act="delete-no" role="menuitem">Annuler</button>

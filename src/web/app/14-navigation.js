@@ -250,7 +250,7 @@ async function openAgentNav(role) {
 function route() {
   const [head, arg] = location.hash.slice(1).split("/");
   detail = null;
-  if (head === "a-toi" || head === "activite" || head === "historique") view = "inbox";
+  if (head === "a-traiter" || head === "a-toi" || head === "activite" || head === "historique") view = "inbox";
   else if (head === "terminal") view = "terminal";
   else if (head === "idees") view = "ideas";
   else if (head === "calendrier") view = "calendar";
