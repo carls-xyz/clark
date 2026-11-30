@@ -168,12 +168,16 @@ export class VaultSync {
 
   private active(): Memory[] {
     return this.db
-      .prepare("SELECT * FROM memories WHERE status = 'confirmed' AND archived = 0 AND (expires_at IS NULL OR expires_at > datetime('now')) ORDER BY id")
+      // Même règle que la base : le jour d'expiration compte encore (avant, le coffre l'oubliait un jour plus tôt).
+      .prepare("SELECT * FROM memories WHERE status = 'confirmed' AND archived = 0 AND (expires_at IS NULL OR expires_at >= date('now', 'localtime')) ORDER BY id")
       .all() as Memory[];
   }
 
   private write(rel: string, text: string) {
     const full = join(this.root, rel);
+    // Rien à changer : on ne réécrit pas (les pages d'accueil étaient réécrites à chaque synchro, toutes
+    // les 2 minutes, ce qui dérangeait Obsidian et la synchronisation du coffre).
+    if (existsSync(full) && readFileSync(full, "utf8") === text) return;
     mkdirSync(dirname(full), { recursive: true });
     writeFileSync(full, text);
   }
@@ -226,7 +230,7 @@ export class VaultSync {
       const note = parseNote(readFileSync(join(this.root, rel), "utf8"));
       const text = memoryText(note.body);
       if (text.length < 3) continue;
-      const id = this.store.remember({ kind: kindOfLabel(note.props.type), content: text, source: `Charles, dans Obsidian (${basename(rel, ".md")})` });
+      const id = this.store.remember({ kind: kindOfLabel(note.props.type), content: text, source: `l'utilisateur, dans Obsidian (${basename(rel, ".md")})` });
       const m = this.store.get(id)!;
       active.set(id, m);
       // La note garde son nom : l'utilisateur l'a choisi. Clark y ajoute ses propriétés.
@@ -303,8 +307,10 @@ export function listNotes(root: string): string[] {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       if (e.name.startsWith(".")) continue;
       const full = join(dir, e.name);
-      if (e.isDirectory()) walk(full);
-      else if (extname(e.name) === ".md") out.push(relative(root, full));
+      // Les souvenirs oubliés ou remplacés ne doivent plus être retrouvés : leur dossier n'est pas parcouru.
+      if (e.isDirectory()) {
+        if (relative(root, full) !== join(MEMORY_DIR, "Oubliés")) walk(full);
+      } else if (extname(e.name) === ".md") out.push(relative(root, full));
     }
   };
   if (existsSync(root)) walk(root);
@@ -351,7 +357,7 @@ export function writeVaultNote(root: string, rel: string, content: string, mode:
   const full = notePath(root, rel);
   if (!full) return "Refusé : chemin hors du coffre.";
   const inside = relative(root, full);
-  if (!(inside === CLARK_DIR || inside.startsWith(CLARK_DIR + sep))) return `Refusé : j'écris seulement dans « ${CLARK_DIR}/ ». Pour une autre note, propose le texte à Charles.`;
+  if (!(inside === CLARK_DIR || inside.startsWith(CLARK_DIR + sep))) return `Refusé : j'écris seulement dans « ${CLARK_DIR}/ ». Pour une autre note, propose le texte à l'utilisateur.`;
   // Comparé sans casse ni accents : le disque du Mac ne les distingue pas, « Clark/mémoire » EST « Clark/Mémoire ».
   const fold = (p: string) => p.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   if (fold(inside) === fold(MEMORY_DIR) || fold(inside).startsWith(fold(MEMORY_DIR + sep))) return "Refusé : « Clark/Mémoire » suit tes souvenirs confirmés ; pour retenir quelque chose, propose un souvenir (propose_memory).";
