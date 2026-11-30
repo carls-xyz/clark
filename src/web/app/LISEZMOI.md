@@ -18,3 +18,4 @@ Le code qui s'exécute au chargement (écouteurs, démarrage) doit venir après 
 - `27-fonds.js` : les fonds ASCII (Réglages › Apparence) : montagnes, code, océan, ciel étoilé ou ton image, dessinés en caractères derrière les pages, sans animation.
 - `28-code.js` : la page Code (les tâches de code en cours avec leurs dernières actions, à relire, terminées), et le nombre en cours sur l'icône.
 - `29-agents.js` : la page Agents (tes agents perso : créer, modifier, supprimer, discuter ; puis l'équipe de Clark).
+- `30-barre.js` : la barre de gauche : le menu « Plus » (Agents, Journal, Idées, Calendrier, Terminal, Santé), sa place, la section active, et le total des nombres sur « Plus ».
