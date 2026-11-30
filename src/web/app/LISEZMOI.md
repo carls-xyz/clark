@@ -15,3 +15,4 @@ Le code qui s'exécute au chargement (écouteurs, démarrage) doit venir après 
 - `24-vue-distante.js` : la vue distante du navigateur (te connecter à un site sur un serveur sans écran, ou depuis le téléphone).
 - `25-ordinateur.js` : le mode vision du navigateur, en lecture seule (la dernière capture vue par l'agent, l'état actif/disponible, le journal des actions).
 - `26-tableau.js` : le Tableau de bord (ton activité avec Clark et en dehors, jour par jour, et tes objectifs), lu à la demande par `/api/tableau`.
+- `27-fonds.js` : les fonds ASCII (Réglages › Apparence) : montagnes, code, océan, ciel étoilé ou ton image, dessinés en caractères derrière les pages, sans animation.

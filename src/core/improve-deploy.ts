@@ -734,7 +734,7 @@ export function detectMerges(hub: Hub, now: Date): void {
     }
     if (pr.state !== "MERGED") continue;
     if (store.improve.setMerged(fiche.id, group.pr_url ?? fiche.pr_url, pr.mergeCommit ?? null, now)) {
-      void hub.post(OWNER_CHAT, `Auto-amélioration : la PR de « ${fiche.title} » est fusionnée. Déploie-la quand tu veux (Activité) — je ne déploie jamais tout seul.`, "system", "health");
+      void hub.post(OWNER_CHAT, `Auto-amélioration : la PR de « ${fiche.title} » est fusionnée. Déploie-la quand tu veux (À traiter) — je ne déploie jamais tout seul.`, "system", "health");
     }
   }
   // Réactualisation : une fiche 'merged' sans commit de fusion (métadonnée pas encore relevée au moment du

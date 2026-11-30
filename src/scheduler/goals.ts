@@ -19,7 +19,7 @@ export function decideAfterTurn(s: {
   turns: number;
   maxTurns: number;
 }): GoalDecision {
-  if (s.taskStatus === "needs_check") return { action: "wait", reason: "le tour a été coupé en pleine écriture : vérifie-le dans Activité, puis reprends l'objectif" };
+  if (s.taskStatus === "needs_check") return { action: "wait", reason: "le tour a été coupé en pleine écriture : vérifie-le dans À traiter, puis reprends l'objectif" };
   if (s.taskStatus === "failed" || s.taskStatus === "abandoned")
     return { action: "wait", reason: `le tour a échoué${s.taskResult ? ` : ${short(s.taskResult.replace(/\s+/g, " "), 200)}` : ""}` };
   if (s.report?.kind === "done") return { action: "done", summary: s.report.text };
@@ -112,14 +112,14 @@ export async function driveGoal(hub: Hub, id: number): Promise<void> {
 async function wait(hub: Hub, g: Goal, reason: string) {
   if (!hub.deps.store.goals.setStatus(g.id, "waiting", reason, ["active"])) return;
   hub.deps.store.goals.addEvent({ goalId: g.id, turn: g.turns, kind: "system", text: `En attente : ${reason}` });
-  await hub.post(OWNER_CHAT, `Objectif #${g.id} en attente (« ${short(g.objective, 100)} ») : ${reason}. Tu peux le reprendre dans Activité.`, "system");
+  await hub.post(OWNER_CHAT, `Objectif #${g.id} en attente (« ${short(g.objective, 100)} ») : ${reason}. Tu peux le reprendre dans À traiter.`, "system");
 }
 
 export function createGoal(hub: Hub, objective: string, maxTurns?: number, source = "web"): number {
   const { store } = hub.deps;
   const id = store.goals.create(objective, maxTurns);
   store.goals.addEvent({ goalId: id, turn: 0, kind: "system", text: source === "clark" ? "Objectif lancé par Clark, seul (autonomie)" : `Objectif donné par toi (${source === "telegram" ? "Telegram" : "interface"})` });
-  void hub.post(OWNER_CHAT, `Nouvel objectif #${id} : « ${short(objective.trim(), 200)} ». Clark enchaîne les tours ; tu suis dans Activité.`, "system");
+  void hub.post(OWNER_CHAT, `Nouvel objectif #${id} : « ${short(objective.trim(), 200)} ». Clark enchaîne les tours ; tu suis dans À traiter.`, "system");
   void driveGoal(hub, id);
   return id;
 }

@@ -7821,3 +7821,92 @@ ui-menu-separator {
     flex-direction: column;
   }
 }
+
+/* ── Barre d'icônes : le nom de la section au survol et au focus clavier ── */
+
+.rail-btn[aria-label]::after {
+  content: attr(aria-label);
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 10px);
+  z-index: 30;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-4px, -50%);
+}
+
+.rail-btn[aria-label]:hover::after,
+.rail-btn[aria-label]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(0, -50%);
+}
+
+[data-motion="full"] .rail-btn[aria-label]::after {
+  transition: opacity 140ms var(--ease) 80ms, transform 140ms var(--ease) 80ms, visibility 0s linear 220ms;
+}
+
+[data-motion="full"] .rail-btn[aria-label]:is(:hover, :focus-visible)::after {
+  transition: opacity 140ms var(--ease) 80ms, transform 140ms var(--ease) 80ms, visibility 0s linear 0s;
+}
+
+/* ── Fond ASCII (Réglages › Apparence) : derrière les pages, jamais devant le texte ── */
+
+.ascii-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  margin: 0;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--text) 9%, transparent);
+  font: 400 12px / 1 var(--mono);
+  letter-spacing: 0;
+  white-space: pre;
+  pointer-events: none;
+  user-select: none;
+}
+
+:root[data-fond-intensite="marque"] .ascii-bg {
+  color: color-mix(in srgb, var(--text) 17%, transparent);
+}
+
+:root:not([data-fond]) .ascii-bg,
+:root[data-fond="uni"] .ascii-bg {
+  display: none;
+}
+
+.fond-image {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 4px 0 8px;
+}
+
+.fond-image[hidden] {
+  display: none;
+}
+
+.fond-pick {
+  position: relative;
+}
+
+.fond-pick:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Avec un fond : la barre de gauche reste unie, pour que la liste se lise sans effort. */
+:root[data-fond]:not([data-fond="uni"]) :is(.rail, .sidebar, .list-pane) {
+  background: var(--bg);
+}
