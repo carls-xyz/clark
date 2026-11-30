@@ -633,6 +633,8 @@ Il n'utilise que les souvenirs confirmés et pas encore expirés. C'est vrai pou
 
 Quand il propose de corriger un souvenir existant, l'ancienne version reste en vigueur jusqu'à ta confirmation. Si tu ignores la correction, rien ne change. Une correction confirmée garde l'importance du souvenir qu'elle remplace.
 
+**Relecture de mémoire.** Toutes les 20 demandes, ou après 15 minutes de calme, Clark relit la conversation récente, et aussi tes réponses à ses questions, à ses plans et à ses demandes d'accord (7 derniers jours). Il en tire des propositions de souvenirs, à confirmer comme les autres.
+
 **Au début de chaque conversation**, Clark a en tête 15 souvenirs : d'abord tes préférences et ses leçons de méthode, puis les plus importants, puis les plus récemment confirmés. Les autres restent trouvables avec `recall`.
 
 Les souvenirs d'avant cette version restent utilisés et visibles, avec « provenance inconnue ».
@@ -734,4 +736,4 @@ La veille du soir écrit aussi sa note, `Clark/Veille/Veille AAAA-MM-JJ.md`, que
 
 **Notes par sujet.** Clark regroupe ses souvenirs par ce dont ils parlent (« Portfolio », « Boîte mail », « Travail avec Clark »…) : une note par sujet dans `Clark/Sujets`, avec une phrase de description, ses souvenirs et les jours du journal qui en parlent ; chaque note de souvenir porte « Sujet : [[…]] ». Le regroupement est refait quand la mémoire change (6 h au plus entre deux), en gardant les noms existants ; un sujet a au moins deux souvenirs. Une note que tu écris dans ce dossier n'est jamais supprimée (seules celles marquées `clark_sujet` le sont, quand leur sujet disparaît).
 
-**Par le sens.** Souvenirs et notes ont un vecteur (modèle local `paraphrase-multilingual-MiniLM-L12-v2`, ~120 Mo dans `data/models`, téléchargé une fois). `recall` et `vault_search` mêlent mots et sens. Le modèle tourne dans un processus à part, lancé à la demande, arrêté après 2 minutes sans usage (~650 Mo le temps du calcul). `CLARK_EMBEDDINGS=off` coupe tout. Limite connue : un petit modèle ne sait pas tout (« ma banque » ne trouve pas une note qui ne cite que le nom de la banque) ; la recherche par mots reste à côté.
+**Par le sens.** Souvenirs et notes ont un vecteur (modèle local `paraphrase-multilingual-MiniLM-L12-v2`, ~120 Mo dans `data/models`, téléchargé une fois). `recall` et `vault_search` mêlent mots et sens. Le modèle tourne dans un processus à part, lancé à la demande, arrêté après 2 minutes sans usage (~650 Mo le temps du calcul). `CLARK_EMBEDDINGS=off` coupe tout. Limite connue : un petit modèle ne sait pas tout (« ma banque » ne trouve pas une note qui ne cite que le nom de la banque) ; la recherche par mots reste à côté. Avec Codex, le serveur d'outils demande la recherche par le sens à Clark au lieu de lancer son propre calcul : un seul processus sur le Mac. Si Clark ne répond pas, la recherche se fait par mots. Un calcul qui ne répond pas en 2 minutes (`CLARK_EMBED_TIMEOUT_MS`) est arrêté.

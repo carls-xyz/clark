@@ -548,6 +548,9 @@ test("adresse interne (Codex) : jeton exigé, l'accord passe par tes boutons ; c
     assert.equal((await call(port, "/internal/browser", json, { taskId, action: "open", args: { url: "https://studio.example" } })).status, 403);
     assert.equal((await call(port, "/internal/browser", { ...json, "X-Clark-Internal": "faux" }, { taskId, action: "open", args: {} })).status, 403);
     const auth = { ...json, "X-Clark-Internal": internalToken() };
+    // Recherche par le sens pour Codex : jeton exigé, requête vide refusée.
+    assert.equal((await call(port, "/internal/semantic", json, { query: "portfolio" })).status, 403);
+    assert.equal((await call(port, "/internal/semantic", auth, { query: "  " })).status, 400);
     assert.equal((await call(port, "/internal/browser", auth, { taskId: 999, action: "open", args: {} })).status, 400);
     assert.equal((await call(port, "/internal/browser", auth, { taskId, action: "eval", args: {} })).status, 400, "pas d'exécution de script");
     const opened = await call(port, "/internal/browser", auth, { taskId, action: "open", args: { url: "https://studio.example" } });

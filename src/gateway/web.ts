@@ -68,6 +68,7 @@ import { BROWSER_ACTIONS, BROWSER_WRITES, readOnlyOpenRefusal, VISION_ACTIONS, V
 import { browserJournal } from "../browser/journal.ts";
 import { rulesView, TRUST_LIST_ENABLED } from "../browser/sensitive.ts";
 import { isInternal } from "../core/internal.ts";
+import { semanticOf } from "../memory/semantic.ts";
 import { improvementProposal } from "../core/improve.ts";
 import { READ_ONLY_REFUSAL } from "../policy/permissions.ts";
 import type { MessagesService } from "../imessage/service.ts";
@@ -1109,6 +1110,18 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         return json(res, 200, { text: result.text, image: result.shot?.image.toString("base64") });
       }
       return json(res, 200, { text: await opts.browser.act(taskId, action as BrowserAction, args) });
+    }
+
+    // La recherche par le sens pour le serveur MCP de Codex : un seul processus de calcul, celui de Clark.
+    if (path === "/internal/semantic") {
+      if (!isInternal(req.headers["x-clark-internal"])) throw new HttpError(403, "Refusé");
+      const body = await readJson(req);
+      const query = typeof body.query === "string" ? body.query.slice(0, 500) : "";
+      if (!query.trim()) throw new HttpError(400, "Requête vide");
+      const kind = body.kind === "memory" || body.kind === "note" ? body.kind : undefined;
+      const limit = Math.min(Math.max(Number(body.limit) || 8, 1), 20);
+      const hits = await semanticOf(store).search(query, { ...(kind ? { kind } : {}), limit }).catch(() => []);
+      return json(res, 200, { hits });
     }
 
     // Pareil pour iMessage : lire tes conversations, envoyer avec ton accord.
