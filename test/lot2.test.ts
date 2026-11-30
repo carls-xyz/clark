@@ -209,3 +209,20 @@ test("rappel puis ta réponse : Clark reçoit ce qui s'est affiché depuis le de
   const shown = conversation.recent(OWNER_CHAT).filter((m) => m.role === "user").map((m) => m.text);
   assert.deepEqual(shown, ["Salut", "Je le fais cet après-midi"], "le fil montre ce que tu as écrit");
 });
+
+test("relecture de mémoire : elle lit aussi tes réponses aux questions et tes accords, sans les relire deux fois", async () => {
+  const { store, journal, hub } = setup();
+  const t = journal.create(OWNER_CHAT, "chat", "Ajoute mes tâches");
+  const q = store.questions.ask({ taskId: t, agent: null, question: "Ajouter à ton agenda ? Sport, journée entière", options: ["Créer", "Refuser"] });
+  store.questions.answer(q, "Refuser, je ne mets jamais le sport dans l'agenda");
+  store.audit("mcp__memory__send_mail", "denied", { to: "lea@ex.com" });
+  store.audit("Read", "auto", { file_path: "/w/a.md" });
+  const prompts: string[] = [];
+  const think = async (p: string) => (prompts.push(p), '{"memories":[{"kind":"preference","content":"Ne pas mettre le sport dans l\'agenda."}]}');
+  assert.equal(await runReview(hub, think, new Date("2026-11-30T10:00:00Z")), 1);
+  assert.match(prompts[0], /\[Réponse à la question « Ajouter à ton agenda \? Sport, journée entière »\] Refuser, je ne mets jamais le sport/);
+  assert.match(prompts[0], /\[Demande d'accord : send_mail .*lea@ex\.com.*\] refusé/);
+  assert.doesNotMatch(prompts[0], /a\.md/, "les lectures automatiques ne sont pas des réponses");
+  assert.equal(store.proposals()[0].status, "proposed", "toujours à confirmer");
+  assert.equal(await runReview(hub, think), 0, "rien de neuf");
+});
