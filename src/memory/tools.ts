@@ -242,6 +242,7 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         const r = store.propose({ ...args, expiresAt: args.expires_at, sourceTaskId: ctx.taskId() });
         if (r.outcome === "already_confirmed") return `Déjà confirmé : souvenir #${r.id}. Rien à proposer.`;
         if (r.outcome === "already_proposed") return `Proposition #${r.id} déjà en attente de Camille.`;
+        if (r.outcome === "rejected_before") return `Camille a déjà ignoré ce souvenir (#${r.id})${r.reason ? `, parce que : ${r.reason}` : ""}. Ne le repropose pas.`;
         return `Proposition #${r.id} envoyée à Camille. Ne t'en sers pas comme d'un souvenir tant qu'il ne l'a pas confirmée.`;
       },
     },

@@ -489,6 +489,7 @@ function finishInbox(html) {
   const typing = [...root.querySelectorAll("[data-goal-answer]")].filter((f) => f.elements.note.value || f.contains(document.activeElement));
   swap(root, html, [
     ...(editing !== null ? [`[data-memory="${editing}"]`] : []),
+    ...[...root.querySelectorAll(".refuse-panel:not([hidden])")].map((p) => p.closest("[data-memory], [data-initiative]")).filter(Boolean).map((c) => (c.dataset.memory ? `[data-memory="${c.dataset.memory}"]` : `[data-initiative="${c.dataset.initiative}"]`)),
     ...typing.map((f) => `[data-goal="${f.closest("[data-goal]").dataset.goal}"] [data-goal-answer]`),
     ...keepQuestions.map((c) => `[data-question="${c.dataset.question}"]`),
     ...[...root.querySelectorAll("[data-gate-form]")].filter((f) => f.elements.resolution.value || f.contains(document.activeElement)).map((f) => `[data-gate="${f.closest("[data-gate]").dataset.gate}"]`),

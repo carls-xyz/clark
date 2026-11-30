@@ -88,7 +88,7 @@ export function similarTitles(a: string, b: string): boolean {
   return common >= 2 && common / Math.min(A.size, B.size) > 0.5;
 }
 
-const normalize = (s: string) =>
+export const normalize = (s: string) =>
   s
     .toLowerCase()
     .normalize("NFD")

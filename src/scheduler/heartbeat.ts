@@ -1,4 +1,6 @@
 import type { Hub } from "../core/hub.ts";
+/** Pourquoi l'utilisateur a refusé, en clair pour le modèle. */
+const DECLINE_LABEL: Record<string, string> = { pas_utile: "pas utile", pas_maintenant: "pas maintenant", deja_fait: "déjà fait", autre: "autre raison" };
 import { MAX_PENDING, type Initiative } from "../core/initiatives.ts";
 import { NEAR_LIMIT_PERCENT, tightest } from "../engines/quota.ts";
 import { parisParts } from "./automations.ts";
@@ -40,7 +42,7 @@ Propositions déjà en attente (ne les refais pas) :
 ${list(pending.map((i) => `- ${i.title}`))}
 
 Dernières décisions de Camille (ne refais pas ce qu'il a refusé, inspire-toi de ce qu'il a accepté) :
-${list(decisions.map((i) => `- ${i.title} : ${i.status === "accepted" ? `accepté${i.outcome ? `, ${i.outcome === "atteint" ? "critère atteint" : i.outcome === "partiel" ? "en partie" : i.outcome === "rate" ? "raté" : "terminé"}` : ""}${i.feedback ? `, jugé ${i.feedback === "utile" ? "utile" : "pas utile"}` : ""}` : `refusé${i.decline_reason ? ` (${i.decline_reason})` : ""}`}`))}${learning ? `
+${list(decisions.map((i) => `- ${i.title} : ${i.status === "accepted" ? `accepté${i.outcome ? `, ${i.outcome === "atteint" ? "critère atteint" : i.outcome === "partiel" ? "en partie" : i.outcome === "rate" ? "raté" : "terminé"}` : ""}${i.feedback ? `, jugé ${i.feedback === "utile" ? "utile" : "pas utile"}` : ""}` : `refusé${i.decline_kind && i.decline_kind !== "autre" && DECLINE_LABEL[i.decline_kind] ? ` : ${DECLINE_LABEL[i.decline_kind]}` : ""}${i.decline_reason ? ` (« ${i.decline_reason} »)` : ""}`}`))}${learning ? `
 
 ${learning}` : ""}${
     keptIdeas.length
