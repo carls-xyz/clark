@@ -266,7 +266,14 @@ export class TaskJournal {
   lastActivity(id: number): number {
     const r = this.db
       .prepare(
-        `SELECT max(t.updated_at, coalesce(t.checkpoint_at, t.updated_at), coalesce((SELECT max(updated_at) FROM steps WHERE task_id = t.id), t.updated_at)) AS at FROM tasks t WHERE t.id = ?`,
+        // Une équipe (ou une demande qui a délégué) n'agit pas elle-même : l'activité de ses agents compte pour elle.
+        `SELECT max(
+           t.updated_at, coalesce(t.checkpoint_at, t.updated_at),
+           coalesce((SELECT max(updated_at) FROM steps WHERE task_id = t.id), t.updated_at),
+           coalesce((SELECT max(c.updated_at) FROM tasks c WHERE c.parent_id = t.id), t.updated_at),
+           coalesce((SELECT max(c.checkpoint_at) FROM tasks c WHERE c.parent_id = t.id), t.updated_at),
+           coalesce((SELECT max(s.updated_at) FROM steps s JOIN tasks c ON c.id = s.task_id WHERE c.parent_id = t.id), t.updated_at)
+         ) AS at FROM tasks t WHERE t.id = ?`,
       )
       .get(id) as { at: string | null } | undefined;
     return r?.at ? Date.parse(`${r.at.replace(" ", "T")}Z`) : Date.now();
@@ -335,7 +342,7 @@ export class TaskJournal {
            tier = excluded.tier,
            updated_at = datetime('now')`,
       )
-      .run(s.taskId, s.toolUseId, s.tool, stepInput(s.tool, s.input), s.tier, effectOf(s.tool), s.status, s.attempt ?? null);
+      .run(s.taskId, s.toolUseId, s.tool, stepInput(s.tool, s.input), s.tier, stepEffect(s.tool, s.input), s.status, s.attempt ?? null);
     this.changed();
   }
 
@@ -351,7 +358,7 @@ export class TaskJournal {
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'running', coalesce(?7, (SELECT attempt FROM tasks WHERE id = ?1)))
          ON CONFLICT(tool_use_id) DO NOTHING`,
       )
-      .run(s.taskId, s.toolUseId, s.tool, stepInput(s.tool, s.input), s.tier, effectOf(s.tool), s.attempt ?? null);
+      .run(s.taskId, s.toolUseId, s.tool, stepInput(s.tool, s.input), s.tier, stepEffect(s.tool, s.input), s.attempt ?? null);
     this.changed();
   }
 
@@ -370,6 +377,17 @@ export class TaskJournal {
     return this.db
       .prepare("SELECT id, task_id, tool, input, status, output, created_at FROM steps WHERE (tool LIKE '%browser\\_%' ESCAPE '\\' OR tool LIKE '%computer\\_%' ESCAPE '\\') ORDER BY id DESC LIMIT ?")
       .all(limit) as BrowserStepRow[];
+  }
+
+  /**
+   * Un agent qui n'a rien pu faire : il a tenté au moins un outil, et tous ont échoué ou été refusés.
+   * Son compte rendu ne vaut alors rien (il ne repose sur aucune lecture) : renvoie les causes, sinon null.
+   */
+  blind(taskId: number): string[] | null {
+    const steps = this.steps(taskId).filter((s) => s.status !== "running" && s.status !== "awaiting_approval");
+    if (!steps.length || steps.some((s) => s.status === "done" || s.status === "verified")) return null;
+    const why = (s: Step) => (s.status === "denied" ? "refusé" : (s.output ?? "erreur").replace(/^erreur : /, "").replace(/\s+/g, " ").slice(0, 120));
+    return [...new Set(steps.map(why))].slice(0, 3);
   }
 
   steps(taskId: number): Step[] {
@@ -391,6 +409,18 @@ export class TaskJournal {
 // ── Décision de reprise (pure, testée) ───────────────────────────────────
 
 /** Écriture lancée sans résultat enregistré : son effet est inconnu, quel que soit son niveau de validation. */
+/**
+ * L'effet d'une étape, quand il dépend de ce qu'elle demande : confier une mission à un agent en lecture
+ * seule (Chercheur, Contenu, Relecteur) ne change rien au monde. Sans ça, une demande coupée pendant
+ * une délégation finissait « à vérifier » alors que rien n'avait pu être écrit.
+ */
+const READ_ONLY_AGENTS = new Set(["chercheur", "contenu", "relecteur"]);
+function stepEffect(tool: string, input: unknown): ReturnType<typeof effectOf> {
+  const agent = (input as { agent?: unknown } | null)?.agent;
+  if (tool === "mcp__memory__delegate" && typeof agent === "string" && READ_ONLY_AGENTS.has(agent)) return "read";
+  return effectOf(tool);
+}
+
 export function uncertainSteps(steps: Step[]): Step[] {
   return steps.filter((s) => s.effect !== "read" && s.status === "running");
 }

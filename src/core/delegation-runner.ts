@@ -47,6 +47,9 @@ export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
       access: CATALOG[role].access,
       approve: (req) => hub.approveTask(childId, req),
     });
+    // Rien pu lire (accès manquant, outil refusé) : sa réponse ne repose sur rien, la mission a échoué.
+    const blind = r.status === "done" ? journal.blind(childId) : null;
+    if (blind) return delegations.finish(d.id, "failed", `${NICKNAMES[role]} n'a rien pu lire (${blind.join(" ; ")}). Sa réponse ne repose sur rien de vérifié :\n\n${r.text}`);
     // La réponse de l'agent s'affiche dans la conversation, signée : on voit qui fait quoi.
     if (r.status === "done") await hub.postAs(parent.chat_id, r.text, role, parent.id);
     delegations.finish(d.id, r.status === "done" ? "done" : "failed", r.status === "done" ? r.text : `${NICKNAMES[role]} s'est arrêté : ${r.text}`);
@@ -57,8 +60,12 @@ export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
 
 export function startDelegations(hub: Hub): () => void {
   const delegations = delegationsOf(hub.deps.store.db);
-  // Missions coupées par un redémarrage : Clark ne les attend plus (son tour a été coupé aussi).
-  for (const d of delegations.running()) delegations.finish(d.id, "failed", "Clark a redémarré pendant la mission");
+  // Missions coupées par un redémarrage, ou pas encore parties : Clark ne les attend plus (son tour a été
+  // coupé aussi). Leur agent ne reste pas « en cours » pour toujours.
+  for (const d of delegations.abandonAll("Clark a redémarré pendant la mission")) {
+    const child = d.child_task_id ? hub.deps.journal.get(d.child_task_id) : undefined;
+    if (child && (child.status === "running" || child.status === "queued")) hub.deps.journal.finish(child.id, "abandoned", "Clark a redémarré pendant la mission.", 0);
+  }
   let active = 0;
   const tick = () => {
     if (!hub.deps.store.db.isOpen) return clearInterval(timer);

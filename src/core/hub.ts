@@ -398,7 +398,9 @@ export function createHub(
         return;
       }
     }
-    if (result.status !== "done" || task.label !== "chat" || task.parent_id !== null || task.chat_id !== OWNER_CHAT) return;
+    // Une demande ordinaire, ou une équipe : la vérification de fin juge aussi le travail des équipes, qui
+    // finissaient « fini » sur la seule synthèse.
+    if (result.status !== "done" || (task.label !== "chat" && task.label !== TEAM_LABEL) || task.parent_id !== null || task.chat_id !== OWNER_CHAT) return;
     // L'utilisateur a écrit entre-temps : c'est lui qui donne la suite.
     if (journal.unfinished().some((t) => t.chat_id === task.chat_id && t.id !== task.id)) return;
     const chain = followUps.get(task.id) ?? { root: task.id, next: 0, checks: 0 };
@@ -415,7 +417,8 @@ export function createHub(
       missing = null;
       chain.next++;
     } else if (opts.judge && chain.checks < FINISH_CHECK_LIMIT) {
-      const steps = journal.steps(task.id);
+      // Une équipe n'agit pas elle-même : ses étapes sont celles de ses agents.
+      const steps = task.label === TEAM_LABEL ? journal.children(task.id).flatMap((c) => journal.steps(c.id)) : journal.steps(task.id);
       if (!steps.length) return; // simple échange, rien à vérifier
       try {
         const root = journal.get(chain.root) ?? task;
