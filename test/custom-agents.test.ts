@@ -108,3 +108,63 @@ test("mode équipe : Clark peut prendre un agent perso dans son plan, toujours e
   assert.equal(after.kind === "graph" && after.steps[0].role, "temporaire");
   assert.doesNotMatch(plannerPrompt("x"), /Agents créés par Charles/);
 });
+
+test("accès « ask » : chaque écriture demande l'accord, même dans le dossier de Clark ; les lectures passent", async () => {
+  const { createPolicy } = await import("../src/policy/permissions.ts");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const taskId = journal.create(1, "perso-redacteur", "x");
+  const asked: string[] = [];
+  let answer = true;
+  const approve = async (r: { tool: string }) => (asked.push(r.tool), answer);
+  const ctx = (id: string) => ({ toolUseID: id, signal: new AbortController().signal }) as never;
+  const policy = createPolicy({ store, journal, taskId, roots: [tmpdir()], approve, access: "ask" });
+  const behavior = async (tool: string, input: Record<string, unknown>, id: string) => ((await policy(tool, input, ctx(id))) as { behavior: string }).behavior;
+  // Lire : sans bouton.
+  assert.equal(await behavior("Read", { file_path: join(tmpdir(), "a.md") }, "r1"), "allow");
+  assert.equal(await behavior("mcp__memory__recall", { query: "x" }, "r2"), "allow");
+  assert.deepEqual(asked, []);
+  // Écrire dans son dossier, ou une note du coffre : un bouton à chaque fois.
+  assert.equal(await behavior("Write", { file_path: join(tmpdir(), "a.md"), content: "x" }, "w1"), "allow");
+  assert.equal(await behavior("mcp__memory__vault_write", { note: "Idées", content: "x" }, "w2"), "allow");
+  answer = false;
+  assert.equal(await behavior("Edit", { file_path: join(tmpdir(), "a.md") }, "w3"), "deny");
+  assert.deepEqual(asked, ["Write", "mcp__memory__vault_write", "Edit"]);
+});
+
+test("agent perso qui écrit : sur Claude, avec un accord par écriture ; sans la case, lecture seule", async () => {
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const agents = new CustomAgents(store.db);
+  const writer = agents.add({ ...veilleur, name: "Rédacteur perso", canWrite: true });
+  const reader = agents.add({ ...veilleur, name: "Lecteur perso" });
+  assert.ok(!("error" in writer) && !("error" in reader));
+  assert.equal(writer.can_write, 1);
+  assert.equal(reader.can_write, 0);
+  assert.match(missionPrompt(writer.role, "Écris le brouillon"), /chaque écriture attend l'accord de Charles/);
+  assert.match(missionPrompt(reader.role, "Lis la note"), /Tu lis seulement/);
+  const runs: { access?: string; engine: string }[] = [];
+  const make = (engine: string) =>
+    (async (_d, taskId, opts) => {
+      runs.push({ access: opts.access, engine });
+      journal.finish(taskId, "done", "ok", 0);
+      return { text: "ok", costUsd: 0, status: "done" as const };
+    }) as typeof executeTask;
+  const hub = createHub({ config: { ...config, engine: "codex" } as Config, store, journal, conversation }, { execute: make("codex"), executors: { claude: make("claude"), codex: make("codex") } });
+  const stop = startDelegations(hub);
+  const clarkTask = journal.create(OWNER_CHAT, "chat", "Prépare le brouillon");
+  journal.setSource(clarkTask, "web");
+  conversation.add({ chatId: OWNER_CHAT, role: "user", text: "Prépare le brouillon", taskId: clarkTask });
+  const t = memoryTools(store, { taskId: () => clarkTask, writeRefusal: () => null });
+  await t.delegate.run({ agent: writer.role, mission: "Écris le brouillon dans ton dossier" });
+  await t.delegate.run({ agent: reader.role, mission: "Lis la note et résume-la" });
+  assert.deepEqual(runs[0], { access: "ask", engine: "claude" }, "qui écrit : Claude, accord à chaque écriture");
+  assert.equal(runs[1].access, "read");
+  // Modifier la case change le droit.
+  agents.update(writer.id, { ...veilleur, name: "Rédacteur perso", canWrite: false });
+  assert.equal(customAgent(writer.role)?.can_write, 0);
+  stop();
+});

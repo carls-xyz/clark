@@ -26,6 +26,7 @@ function agentCard(a, custom = null) {
       <a class="btn secondary agent-talk" href="${href}">${talk}</a>
     </div>
     <p class="agent-mission">${esc(c.mission ?? "")}</p>
+    ${custom ? `<p class="agent-rights">${custom.canWrite ? "Écrit avec ton accord, à chaque fois" : "Lecture seule"}</p>` : ""}
     ${
       custom
         ? `${custom.instructions ? `<details class="agent-instructions"><summary>Ses consignes</summary><p>${esc(custom.instructions).replace(/\n/g, "<br>")}</p></details>` : ""}
@@ -51,7 +52,8 @@ function agentForm() {
     <label>Ses consignes : ses tâches précises, comment les faire, ce qu'il doit te rendre
       <textarea name="instructions" rows="6" maxlength="4000" placeholder="1. Cherche les tendances de la semaine (sources : …).&#10;2. Garde 5 produits au plus, avec le lien et pourquoi ils montent.&#10;3. Rends un tableau court, sans blabla.">${esc(a.instructions)}</textarea>
     </label>
-    <p class="field-hint">Il lit seulement : ta mémoire, ton coffre Obsidian, tes mails, le web… mais il n'écrit ni n'envoie rien. Tu peux lui parler directement, et Clark peut lui confier des missions.</p>
+    <label class="radio agent-write"><input type="checkbox" name="canWrite"${a.canWrite ? " checked" : ""} /> <span>Peut écrire (fichiers, notes, commandes), avec ton accord à chaque fois</span></label>
+    <p class="field-hint">Sans cette case, il lit seulement : ta mémoire, ton coffre Obsidian, tes mails, le web. Avec, chaque écriture t'affiche un bouton d'accord, et il travaille sur le moteur Claude. Il n'envoie jamais rien à l'extérieur. Tu peux lui parler directement, et Clark peut lui confier des missions.</p>
     <p class="agent-form-error" role="alert"${agentError ? "" : " hidden"}>${esc(agentError)}</p>
     <div class="agent-form-actions">
       <button type="submit" class="btn primary">${agentEdit === "new" ? "Créer l'agent" : "Enregistrer"}</button>
@@ -129,7 +131,7 @@ $("#view-agents").addEventListener("submit", async (e) => {
   if (!form) return;
   e.preventDefault();
   const f = form.elements;
-  const body = { name: f.name.value, specialty: f.specialty.value, mission: f.mission.value, instructions: f.instructions.value };
+  const body = { name: f.name.value, specialty: f.specialty.value, mission: f.mission.value, instructions: f.instructions.value, canWrite: f.canWrite.checked };
   // Vérification avant l'envoi : le premier champ manquant reçoit le focus et son message.
   const missing = !body.name.trim() ? ["name", "Donne un nom à l'agent."] : !body.specialty.trim() ? ["specialty", "Indique sa spécialité, en quelques mots."] : body.mission.trim().length < 10 ? ["mission", "Décris sa mission en une phrase."] : null;
   for (const el of form.querySelectorAll("[aria-invalid]")) el.removeAttribute("aria-invalid");

@@ -357,7 +357,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       now: canActAlone(decisionsOf(store.db)),
     },
     // L'équipe comme contacts : chacun avec sa conversation la plus récente.
-    customAgents: customAgents().map((x) => ({ id: x.id, role: x.role, name: x.name, specialty: x.specialty, mission: x.mission, instructions: x.instructions })),
+    customAgents: customAgents().map((x) => ({ id: x.id, role: x.role, name: x.name, specialty: x.specialty, mission: x.mission, instructions: x.instructions, canWrite: Boolean(x.can_write) })),
     contacts: allContacts().map((c) => ({ role: c.role, name: c.name, badge: c.badge, mission: c.mission, access: c.access, latest: conversation.latestWith(OWNER_CHAT, c.role) })),
     // Ta conversation : toi, Clark, et les notes de vos échanges. Le reste est dans « notes » (Activité).
     messages: threadMessages(hub, conversation.messagesOf(conversation.current(OWNER_CHAT), 200)).map((m) => ({
@@ -1879,7 +1879,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
 
     // Agents perso : créer, modifier, supprimer (toujours en lecture seule, fixé par le code).
     if (path === "/api/agents/perso") {
-      const fields = { name: body.name, specialty: body.specialty, mission: body.mission, instructions: body.instructions };
+      const fields = { name: body.name, specialty: body.specialty, mission: body.mission, instructions: body.instructions, canWrite: body.canWrite === true };
       if (body.action === "creer") {
         const r = custom.add(fields);
         if ("error" in r) return json(res, 400, r);

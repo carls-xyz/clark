@@ -1,5 +1,5 @@
 import { customDirectPrompt, directPrompt, GROUP_MEMBERS, groupPrompt, isContactRole } from "./contacts.ts";
-import { customAgent } from "./custom-agents.ts";
+import { customAccess, customAgent } from "./custom-agents.ts";
 import { canSteer, steer } from "./steer.ts";
 import { CATALOG } from "./plan.ts";
 import type { EngineName } from "../config.ts";
@@ -71,12 +71,17 @@ export function submitRequest(hub: Hub, text: string, opts: { source: "web" | "t
     opts.onCreated?.(parent);
     return { kind: "chat", command: expanded?.command.name };
   }
-  if (customAgent(agent)) {
-    // Agent créé par l'utilisateur : toujours en lecture seule.
+  const custom = customAgent(agent);
+  if (custom) {
+    // Agent créé par l'utilisateur : lecture seule, ou écriture avec son accord à chaque fois. Dans ce
+    // cas il tourne sur Claude (le seul moteur qui demande l'accord écriture par écriture) ; si Claude
+    // n'est pas disponible, il repasse en lecture seule plutôt que d'écrire sans accord.
+    const wantsWrite = customAccess(custom) === "ask";
+    const claude = wantsWrite ? hub.executorNamed("claude") : null;
     void hub.enqueue(OWNER_CHAT, customDirectPrompt(agent!, prompt), "chat", opts.source, {
       display: opts.display ?? (expanded ? text.trim() : prompt),
-      access: "read",
-      engine: hub.engineFor(agent!) as EngineName,
+      access: wantsWrite && claude ? "ask" : "read",
+      engine: (claude ? "claude" : hub.engineFor(agent!)) as EngineName,
       ...(opts.onCreated ? { onCreated: opts.onCreated } : {}),
     });
     return { kind: "chat", command: expanded?.command.name };

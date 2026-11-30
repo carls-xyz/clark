@@ -1,3 +1,4 @@
+import type { Access } from "../policy/permissions.ts";
 import { continuePrompt, describeStep, parseVerification, resumePrompt, uncertainSteps, verifyPrompt, type Task } from "../tasks/journal.ts";
 import type { Approver } from "../policy/permissions.ts";
 import type { Deps, RunResult, executeTask } from "./agent.ts";
@@ -18,7 +19,7 @@ export async function resumeVerified(
   deps: Deps,
   task: Task,
   approve: Approver,
-  opts: { access?: "read" | "write"; keepOpen?: boolean; attempt?: string } = {},
+  opts: { access?: Access; keepOpen?: boolean; attempt?: string } = {},
 ): Promise<RunResult> {
   const { journal } = deps;
   const steps = journal.steps(task.id);
