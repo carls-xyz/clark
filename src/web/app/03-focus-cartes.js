@@ -70,6 +70,87 @@ function markSeen() {
 }
 document.addEventListener("visibilitychange", markSeen);
 
+// ── Premier lancement : trois réglages (moteur, Google, coffre), puis la première demande ──
+const WELCOME_KEY = "clark.accueil.masque";
+const WELCOME_EXAMPLES = ["Fais le point sur mes mails de la semaine", "Prépare ma semaine avec mon agenda", "Lance une tâche de code sur mon portfolio"];
+
+function welcomeSteps() {
+  const engine = (state.engines ?? []).find((e) => e.ready !== false && e.main) ?? (state.engines ?? []).find((e) => e.ready !== false);
+  const g = state.google ?? {};
+  const vault = state.obsidian?.vault ?? null;
+  return [
+    {
+      done: Boolean(engine),
+      title: engine ? "Moteur connecté" : "Connecter un moteur",
+      detail: engine ? `${engine.name === "codex" ? "Codex" : "Claude"}${engine.account ? `, ${engine.account}` : ""}. Tu pourras en ajouter un autre dans les Réglages.` : "Claude ou Codex, avec ton abonnement : c'est lui qui réfléchit et répond.",
+      action: "Connecter",
+      href: "#reglages/moteurs",
+    },
+    {
+      done: Boolean(g.connected),
+      title: "Mails et agenda",
+      detail: g.connected ? `Google, ${g.email ?? "connecté"}. Clark te demande ton accord avant d'envoyer.` : "Google : Clark lit tes mails et ton agenda, et te demande ton accord avant d'envoyer.",
+      action: "Connecter Google",
+      href: "#reglages/connexions",
+    },
+    {
+      done: Boolean(vault),
+      title: "Tes notes",
+      detail: vault ? `Coffre Obsidian : ${vault.split("/").slice(-1)[0]}.` : "Ton coffre Obsidian : Clark y range ses souvenirs et y cherche tes notes.",
+      action: "Choisir le dossier",
+      href: "#reglages/connexions",
+    },
+  ];
+}
+
+/** L'accueil s'affiche tant qu'un réglage manque, sauf si l'utilisateur l'a masqué sur cet appareil. */
+function welcomeNeeded() {
+  let hidden = false;
+  try {
+    hidden = localStorage.getItem(WELCOME_KEY) === "1";
+  } catch {}
+  return !hidden && welcomeSteps().some((x) => !x.done);
+}
+
+function renderWelcome() {
+  const steps = welcomeSteps();
+  const done = steps.filter((x) => x.done).length;
+  return `<section class="welcome" aria-labelledby="welcome-title">
+    <span class="welcome-mark">${sprite("clark", { size: 48 })}</span>
+    <h2 class="welcome-title" id="welcome-title">Clark est presque prêt</h2>
+    <p class="welcome-lead">Ton agent personnel, sur ton Mac. Trois réglages, et il peut lire tes mails, ton agenda et tes notes pour travailler avec toi.</p>
+    <div class="welcome-card">
+      <div class="welcome-progress-head"><span>À régler une fois</span><span class="welcome-count">${done} sur ${steps.length}</span></div>
+      <div class="welcome-bar" role="progressbar" aria-label="Réglages faits" aria-valuemin="0" aria-valuemax="${steps.length}" aria-valuenow="${done}"><span data-pct="${Math.round((done / steps.length) * 100)}"></span></div>
+      <ol class="welcome-steps">${steps
+        .map(
+          (x, i) => `<li class="welcome-step" data-done="${x.done}">
+          <span class="welcome-dot" aria-hidden="true">${x.done ? '<svg viewBox="0 0 16 16" width="14" height="14" fill="none"><path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>' : i + 1}</span>
+          <span class="welcome-text"><span class="welcome-step-title">${esc(x.title)}${x.done ? '<span class="visually-hidden"> (fait)</span>' : ""}</span><span class="welcome-step-detail">${esc(x.detail)}</span></span>
+          ${x.done ? "" : `<a class="btn secondary welcome-action" href="${x.href}">${esc(x.action)}</a>`}
+        </li>`,
+        )
+        .join("")}</ol>
+    </div>
+    <p class="welcome-next">Puis, ta première demande</p>
+  </section>`;
+}
+
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("[data-welcome-skip]")) return;
+  try {
+    localStorage.setItem(WELCOME_KEY, "1");
+  } catch {}
+  renderThread();
+});
+document.addEventListener("click", (e) => {
+  const ex = e.target.closest("[data-example]");
+  if (!ex) return;
+  input.value = ex.dataset.example;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.focus();
+});
+
 function renderThread() {
   const nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120;
   threadAgent = pastId ? (pastConv?.agent ?? null) : (state.conversationAgent ?? null);
@@ -85,6 +166,14 @@ function renderThread() {
   const empty = !messages.length && !approvals.length && !running.length && !state.posts.length && !state.questions.length && !(state.mails ?? []).length;
   // Conversation vide : le champ au milieu, comme une page blanche ; il descend au premier message.
   $("#view-chat").toggleAttribute("data-empty", empty);
+  if (empty && welcomeNeeded()) {
+    thread.innerHTML = renderWelcome();
+    for (const bar of thread.querySelectorAll("[data-pct]")) bar.style.width = `${bar.dataset.pct}%`;
+    $("#empty-chips").innerHTML = `${WELCOME_EXAMPLES.map((t) => `<button type="button" class="chip" data-example="${esc(t)}">${esc(t)}</button>`).join("")}
+      <p class="welcome-note">Tout reste sur ton Mac. Clark te demande ton accord avant d'envoyer un mail, un message, ou de modifier un fichier hors de son dossier. <button type="button" class="link welcome-skip" data-welcome-skip>Masquer cet accueil</button></p>`;
+    $("#empty-chips").hidden = false;
+    return;
+  }
   if (empty) {
     const waiting = waitingCount();
     const today = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
