@@ -63,7 +63,7 @@ function renderTermRequests(pending) {
         <span class="tag warn">Clark propose</span>
         ${p.reason ? `<p class="card-title">${esc(p.reason)}</p>` : ""}
         <pre class="term-cmd"><code>${esc(p.command)}</code></pre>
-        <p class="card-note">Dans ${esc(shortPath(p.cwd))}. Elle tournera sur ton Mac, hors du bac à sable de Clark, sous tes yeux ; il lira la sortie.</p>
+        <p class="card-note">Dans ${esc(shortPath(p.cwd))}. Elle tournera sur ton Mac, hors de la zone protégée de Clark, sous tes yeux ; il lira la sortie.</p>
         <div class="card-actions">
           <button type="button" class="btn primary" data-term-decide="ok">Lancer</button>
           <button type="button" class="btn ghost" data-term-decide="no">Refuser</button>

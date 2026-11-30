@@ -212,7 +212,7 @@ function renderDevGroup(g) {
   const status = { planning: "plan en cours", running: decided ? "à réunir" : "en cours", integrated: "réuni", failed: "arrêté", discarded: "jeté" }[g.status] ?? g.status;
   return `<div class="card dev-group" data-dev-group="${g.id}" data-status="${g.status}">
     <div class="goal-head">
-      <span class="kind-line">${g.mode === "binome" ? `Binôme #${g.id} · ${esc(g.project)} · Claude + Codex` : `Groupe #${g.id} · ${esc(g.project)}${g.engine ? ` · ${esc(ENGINE_NAMES[g.engine] ?? g.engine)}` : ""}`}${g.tasks.length ? ` · ${g.tasks.length} sous-tâche${g.tasks.length > 1 ? "s" : ""}` : ""}</span>
+      <span class="kind-line">${g.mode === "binome" ? `Relecture croisée #${g.id} · ${esc(g.project)} · Claude + Codex` : `Groupe #${g.id} · ${esc(g.project)}${g.engine ? ` · ${esc(ENGINE_NAMES[g.engine] ?? g.engine)}` : ""}`}${g.tasks.length ? ` · ${g.tasks.length} sous-tâche${g.tasks.length > 1 ? "s" : ""}` : ""}</span>
       ${g.autopilot ? `<span class="tag" title="Clark accepte seul les versions vertes, réunit et ouvre la PR">pilote auto</span>` : ""}
       <span class="tag dev-${g.status === "running" && decided ? "review" : g.status === "planning" ? "working" : g.status}">${g.status === "planning" ? `${sprite("clark", { walking: true, size: 14 })}` : ""}${status}</span>
     </div>
@@ -322,12 +322,12 @@ let devPanel = null; // { id, panel: "rounds" | "retry" | "compare" | "info" }
 function renderDevMore(t, project, nested) {
   const items = [
     project?.test ? `<ui-menu-item value="test"${t.tests?.running ? " disabled" : ""}>Lancer les tests</ui-menu-item>` : "",
-    (t.checkpoints ?? []).length >= 2 ? `<ui-menu-item value="rounds">Tours de l'agent (${t.checkpoints.length})</ui-menu-item>` : "",
+    nested && (t.checkpoints ?? []).length >= 2 ? `<ui-menu-item value="rounds">Tours de l'agent (${t.checkpoints.length})</ui-menu-item>` : "",
     !nested && !t.compareWith && !t.prOf && !t.onPrBranch ? `<ui-menu-item value="compare">Comparer avec un autre agent…</ui-menu-item>` : "",
     `<ui-menu-item value="retry">Réessayer de zéro…</ui-menu-item>`,
     `<ui-menu-item value="info">Détails (branche, moteur, tours)</ui-menu-item>`,
-    `<ui-menu-separator></ui-menu-separator>`,
-    `<ui-menu-item value="discard" class="danger">Jeter</ui-menu-item>`,
+    nested ? `<ui-menu-separator></ui-menu-separator>` : "",
+    nested ? `<ui-menu-item value="discard" class="danger">Jeter</ui-menu-item>` : "",
   ];
   return `<ui-menu data-dev-more="${t.id}">
     <ui-menu-trigger><button type="button" class="btn secondary more-btn" aria-label="Plus d'actions pour la tâche #${t.id}"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3" fill="currentColor" /><circle cx="8" cy="8" r="1.3" fill="currentColor" /><circle cx="12.5" cy="8" r="1.3" fill="currentColor" /></svg></button></ui-menu-trigger>
@@ -538,6 +538,127 @@ function renderCrossReview(t) {
   </div>`;
 }
 
+/** La préparation de la copie a échoué, ou a laissé des fichiers suivis par git. */
+function devSetupBlock(t) {
+  if (!t.setup || (t.setup.ok && !t.setup.dirty?.length)) return "";
+  return `<details class="goal-log dev-tests" data-ok="false"><summary>${!t.setup.ok ? `Préparation de la copie en échec (<code>${esc(t.setup.command)}</code>)` : `La préparation a créé ou changé ${t.setup.dirty.length} fichier(s) suivi(s) par git : ils sont dans le diff`}</summary>${
+    t.setup.dirty?.length ? `<p class="quiet">${t.setup.dirty.map((f) => `<code>${esc(f)}</code>`).join(", ")}. Ajoute-les au .gitignore du projet, ou jette-les avant d'accepter.</p>` : ""
+  }${t.setup.output ? `<pre class="command-prompt">${esc(t.setup.output)}</pre>` : ""}</details>`;
+}
+
+/** D'où vient la tâche : une issue GitHub, ou une PR qu'elle met à jour. */
+function devOriginNotes(t) {
+  return `${t.issue ? `<p class="quiet">Depuis l'issue <a href="${esc(t.issue.url)}" target="_blank" rel="noreferrer noopener">#${t.issue.number}</a> : la PR la fermera.</p>` : ""}${
+    t.prOf ? `<p class="quiet">Suivi de la PR${t.pr ? ` <a href="${esc(t.pr)}" target="_blank" rel="noreferrer noopener">${esc(t.pr.replace(/^.*\/pull\//, "#"))}</a>` : ""}, sur sa branche : accepter met la PR à jour (sans forcer).</p>` : ""
+  }`;
+}
+
+/** Première phrase utile du résumé de l'agent, sans la mise en forme. */
+function devGist(summary) {
+  const line = (summary ?? "").split("\n").map((l) => l.replace(/^[#>*\-\s]+/, "").replace(/[*_`]/g, "").trim()).find(Boolean) ?? "";
+  return line.length > 280 ? `${line.slice(0, 279)}…` : line;
+}
+
+// L'onglet ouvert sous la carte de décision, par tâche.
+const devTabs = new Map();
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-dev-tab]");
+  if (!b) return;
+  devTabs.set(Number(b.closest("[data-dev]").dataset.dev), b.dataset.devTab);
+  renderView();
+});
+
+/**
+ * Tâche à trancher (prête ou arrêtée) : en haut, ce qu'il faut pour décider (ce que l'agent a fait,
+ * les chiffres, ce qui bloque, les actions) ; dessous, le détail rangé en onglets.
+ */
+function renderDevOpen(t, { files, tests, project, testBlock }) {
+  const reviewer = ENGINE_NAMES[t.reviewer] ?? t.reviewer;
+  const facts = [
+    files.length ? `<span>${files.length} fichier${files.length > 1 ? "s" : ""} <span class="d-add">+${t.diff.added}</span> <span class="d-del">−${t.diff.removed}</span></span>` : `<span>Aucun fichier changé</span>`,
+    tests?.running ? `<span>Tests en cours…</span>` : tests ? `<span class="${tests.ok ? "" : "fact-bad"}">Tests ${tests.ok ? "réussis" : "en échec"}</span>` : project?.test ? `<span class="quiet">Tests pas encore lancés</span>` : "",
+    !t.reviewer
+      ? ""
+      : t.reviewing
+        ? `<span>${esc(reviewer)} relit</span>`
+        : t.reviewState === "approved"
+          ? `<span>Approuvée par ${esc(reviewer)}</span>`
+          : t.reviewState === "disagree"
+            ? `<span class="fact-bad">Désaccord avec ${esc(reviewer)}</span>`
+            : t.reviewState === "skipped"
+              ? `<span>Relecture de ${esc(reviewer)} non aboutie</span>`
+              : "",
+  ].filter(Boolean);
+  const decide = t.blockedOn
+    ? `<p><strong>L'agent attend ton accord</strong> : ${esc(t.blockedOn)}</p><div class="card-actions"><button type="button" class="btn primary" data-dev-action="unblock">Autoriser et reprendre</button></div><p class="quiet">Ou écris une autre consigne dans Retouche.</p>`
+    : t.error
+      ? `<p class="goal-reason">${esc(t.error)}</p>`
+      : t.reviewState === "disagree"
+        ? `<p>${esc(ENGINE_NAMES[t.engine] ?? t.engine ?? "L'auteur")} et ${esc(reviewer)} ne sont pas d'accord après ${t.reviewRounds} tours : lis leurs arguments dans Relectures, puis accepte, retouche ou jette.</p>${renderArbiter(t)}`
+        : "";
+  const tabs = [
+    ["fichiers", files.length ? `Fichiers (${files.length})` : "Fichiers"],
+    t.reviewer ? ["relectures", `Relectures${t.reviewNotes?.length ? ` (${t.reviewNotes.length})` : ""}`] : null,
+    (t.checkpoints ?? []).length >= 2 ? ["tours", `Tours (${t.checkpoints.length})`] : null,
+    t.summary && !(t.error && t.error.includes(t.summary.trim())) ? ["resume", "Résumé complet"] : null,
+    t.steps?.length ? ["journal", "Journal de l'agent"] : null,
+  ].filter(Boolean);
+  const tab = tabs.some(([k]) => k === devTabs.get(t.id)) ? devTabs.get(t.id) : "fichiers";
+  const panel =
+    tab === "relectures"
+      ? renderCrossReview(t)
+      : tab === "tours"
+        ? renderCheckpoints(t).replace("<details ", "<details open ")
+        : tab === "resume"
+          ? `<div class="prose dev-summary">${md(t.summary)}</div>`
+          : tab === "journal"
+            ? renderSteps(t.steps)
+            : files.length
+              ? `<ul class="dev-files">${files
+                  .map((f, i) => `<li><span class="dev-mark" title="${f.status}">${fileStatusMark[f.status] ?? "M"}</span><button type="button" class="link dev-file-go" data-diff-goto="${i}"><code>${esc(f.path)}</code></button><span class="dev-count">${f.binary ? "binaire" : `<span class="d-add">+${f.added}</span> <span class="d-del">−${f.removed}</span>`}</span></li>`)
+                  .join("")}</ul>
+                <details class="goal-log dev-diff" data-dev-diff><summary>Voir le diff (+${t.diff.added} −${t.diff.removed})</summary>${devPatches.get(t.id)?.rounds === patchKey(t) ? renderPatch(devPatches.get(t.id).patch, t) : `<p class="quiet">Chargement du diff…</p>`}</details>${testBlock}`
+              : `<p class="quiet">Aucun fichier changé.</p>${testBlock}`;
+  const context = [sideLabel(t), `${t.rounds} tour${t.rounds > 1 ? "s" : ""}`, t.branch, `#${t.id}${t.attempts > 1 ? `, tentative ${t.attempts}` : ""}`].filter(Boolean).map(esc).join(" · ");
+  return `<div class="dev-task dev-open" data-dev="${t.id}" data-status="${t.status}">
+    <div class="goal-head">
+      <span class="kind-line">${esc(t.project)}</span>
+      ${t.autopilot ? `<span class="tag" title="Clark accepte seul si les tests sont verts, puis ouvre la PR">pilote auto</span>` : ""}
+      <span class="tag dev-${t.status}">${devStatus[t.status] ?? t.status}</span>
+    </div>
+    <p class="dev-context">${context}</p>
+    ${devOriginNotes(t)}
+    <section class="card dev-decision" aria-label="Décision">
+      ${t.summary && !(t.error && t.error.includes(t.summary.trim())) ? `<p class="dev-decision-label">Ce que l'agent a fait</p><p class="dev-gist">${esc(devGist(t.summary))}</p>` : ""}
+      <p class="dev-facts">${facts.join("")}</p>
+      ${devSetupBlock(t)}
+      ${decide ? `<div class="dev-decide" role="status"><p class="dev-decision-label">À trancher</p>${decide}</div>` : ""}
+      <div class="card-actions">
+        ${t.status === "failed" && t.error && !t.blockedOn ? `<button type="button" class="btn primary" data-dev-action="resume">${t.prepared ? "Reprendre" : "Relancer depuis le début"}</button>` : ""}
+        ${t.status === "review" ? (t.compareWith ? `<button type="button" class="btn primary" data-dev-keep="${t.id}">Garder celle-ci</button>` : `<button type="button" class="btn primary" data-dev-action="accept"${openPointsAttrs(t)}>${t.prOf ? "Accepter et mettre à jour la PR" : "Accepter"}</button>`) : ""}
+        ${state.dev?.preview?.taskId === t.id || !files.length ? "" : `<button type="button" class="btn secondary" data-design-open>Aperçu</button>`}
+        <button type="button" class="btn ghost" data-dev-action="discard">Jeter</button>
+        ${renderDevMore(t, project, false)}
+      </div>
+      ${designPick?.taskId === t.id ? renderDesignPick(designPick) : ""}
+      <form class="command-run dev-retouch" data-dev-retouch>
+        <label class="dev-decision-label" for="dev-retouch-${t.id}">Demander une retouche</label>
+        <div class="dev-retouch-row">
+          <input id="dev-retouch-${t.id}" name="instruction" type="text" autocomplete="off" placeholder="${designPick?.taskId === t.id ? "Ce qu'il faut changer sur cet élément" : "Ce qu'il faut changer"}" />
+          <button type="submit" class="btn secondary">Retoucher</button>
+        </div>
+      </form>
+      ${devPanel?.id === t.id ? renderDevPanel(t) : ""}
+    </section>
+    ${t.compareWith ? renderCompare(t) : ""}
+    <div class="dev-tabs" role="tablist" aria-label="Détail de la tâche">${tabs
+      .map(([k, label]) => `<button type="button" role="tab" data-dev-tab="${k}" aria-selected="${k === tab}">${esc(label)}</button>`)
+      .join("")}</div>
+    <div class="dev-tab-panel" role="tabpanel">${panel}</div>
+  </div>`;
+}
+
 function renderDevTask(t, nested = false) {
   const files = t.diff?.files ?? [];
   const open = t.status === "review" || t.status === "failed";
@@ -550,6 +671,7 @@ function renderDevTask(t, nested = false) {
       : tests
         ? `<details class="goal-log dev-tests" data-ok="${tests.ok}"><summary>Tests : ${tests.ok ? "réussis" : tests.timedOut ? "trop longs, arrêtés" : `échec (code ${tests.code ?? "?"})`} · ${time(new Date(tests.at))}</summary><pre class="command-prompt">${esc(tests.output || "(aucune sortie)")}</pre></details>`
         : "";
+  if (open && !nested) return renderDevOpen(t, { files, tests, project, testBlock });
   return `<div class="card dev-task${nested ? " nested" : ""}" data-dev="${t.id}" data-status="${t.status}">
     <div class="goal-head">
       <span class="kind-line">${esc(nested ? `Sous-tâche · ${sideLabel(t)}` : `${t.project} · ${sideLabel(t)}`)}</span>
@@ -557,15 +679,8 @@ function renderDevTask(t, nested = false) {
       <span class="tag dev-${t.status}">${t.status === "working" ? `${sprite("clark", { walking: true, size: 14 })}` : ""}${devStatus[t.status] ?? t.status}</span>
     </div>
     ${nested ? `<p class="card-title">${esc(t.title)}</p>` : ""}
-    ${
-      t.setup && (!t.setup.ok || t.setup.dirty?.length)
-        ? `<details class="goal-log dev-tests" data-ok="false"><summary>${!t.setup.ok ? `Préparation de la copie en échec (<code>${esc(t.setup.command)}</code>)` : `La préparation a créé ou changé ${t.setup.dirty.length} fichier(s) suivi(s) par git : ils sont dans le diff`}</summary>${
-            t.setup.dirty?.length ? `<p class="quiet">${t.setup.dirty.map((f) => `<code>${esc(f)}</code>`).join(", ")}. Ajoute-les au .gitignore du projet, ou jette-les avant d'accepter.</p>` : ""
-          }${t.setup.output ? `<pre class="command-prompt">${esc(t.setup.output)}</pre>` : ""}</details>`
-        : ""
-    }
-    ${t.issue ? `<p class="quiet">Depuis l'issue <a href="${esc(t.issue.url)}" target="_blank" rel="noreferrer noopener">#${t.issue.number}</a> : la PR la fermera.</p>` : ""}
-    ${t.prOf ? `<p class="quiet">Suivi de la PR${t.pr ? ` <a href="${esc(t.pr)}" target="_blank" rel="noreferrer noopener">${esc(t.pr.replace(/^.*\/pull\//, "#"))}</a>` : ""}, sur sa branche : accepter met la PR à jour (sans forcer).</p>` : ""}
+    ${devSetupBlock(t)}
+    ${devOriginNotes(t)}
     ${t.status === "waiting" ? waitingFor(t) : t.dependsOn?.length ? `<p class="quiet">Part du travail de ${t.dependsOn.map((d) => `#${d}`).join(", ")}.</p>` : ""}
     ${t.reviewer ? renderCrossReview(t) : ""}
     ${
@@ -635,7 +750,7 @@ function renderProjectForm() {
     <input id="pf-base" name="baseBranch" type="text" autocomplete="off" placeholder="main" />
     <label for="pf-test">Commande de test <span class="optional">(facultatif)</span></label>
     <input id="pf-test" name="testCommand" type="text" autocomplete="off" placeholder="npm test" aria-describedby="pf-test-hint" />
-    <p class="quiet field-hint" id="pf-test-hint">Lancée sur ton clic, dans la copie de la tâche, hors du bac à sable : les tests ont souvent besoin du réseau et des dépendances.</p>
+    <p class="quiet field-hint" id="pf-test-hint">Lancée sur ton clic, dans la copie de la tâche, hors de la zone protégée : les tests ont souvent besoin du réseau et des dépendances.</p>
     <p class="inline-error" id="pf-error" role="alert" hidden></p>
     <div class="card-actions"><button type="submit" class="btn primary">Ajouter</button><button type="button" class="btn ghost" data-project-cancel>Annuler</button></div>
   </form>`;
@@ -707,7 +822,7 @@ function renderProjectSettings(p) {
       <input id="ps-test-${p.id}" name="testCommand" type="text" autocomplete="off" value="${esc(p.test ?? "")}" placeholder="npm test" />
       <label for="ps-setup-${p.id}">Préparation de chaque copie <span class="optional">(facultatif)</span></label>
       <input id="ps-setup-${p.id}" name="setupCommand" type="text" autocomplete="off" value="${esc(p.setup ?? "")}" placeholder="npm ci" aria-describedby="ps-setup-hint-${p.id}" />
-      <p class="quiet field-hint" id="ps-setup-hint-${p.id}">Lancée dans chaque nouvelle copie, avant l'agent, hors du bac à sable (souvent besoin du réseau), 10 minutes au plus.</p>
+      <p class="quiet field-hint" id="ps-setup-hint-${p.id}">Lancée dans chaque nouvelle copie, avant l'agent, hors de la zone protégée (souvent besoin du réseau), 10 minutes au plus.</p>
       <label for="ps-copy-${p.id}">Fichiers ignorés par git à copier dans chaque copie <span class="optional">(un par ligne)</span></label>
       <textarea id="ps-copy-${p.id}" name="copyPaths" rows="3" placeholder="config/local.json" aria-describedby="ps-copy-hint-${p.id}">${esc(p.copy.join("\n"))}</textarea>
       <p class="quiet field-hint" id="ps-copy-hint-${p.id}">Jamais de secret : .env, clés et identifiants sont refusés, car l'agent lit sa copie.</p>

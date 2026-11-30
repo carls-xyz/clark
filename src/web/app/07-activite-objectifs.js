@@ -305,7 +305,7 @@ function renderDecisions() {
   const today = all.filter((d) => sameDay(parseDate(d.created_at), now));
   const older = all.filter((d) => !sameDay(parseDate(d.created_at), now));
   const autonomy = a
-    ? `<p class="quiet activity-meta">${a.veille || a.lancer || a.souvenir ? `${a.today} décision${a.today > 1 ? "s" : ""} sur ${a.max} permises aujourd'hui${a.now?.ok === false ? ` · ${esc(a.now.why)}` : ""}` : "Clark ne décide rien seul"} · <a class="link" href="#reglages/general">Régler l'autonomie</a></p>`
+    ? `<p class="quiet activity-meta">${a.veille || a.lancer || a.souvenir ? `${a.today} décision${a.today > 1 ? "s" : ""} sur ${a.max} permises aujourd'hui${a.now?.ok === false ? ` · ${esc(a.now.why)}` : ""}` : "Clark ne décide rien seul"} · <a class="link" href="#reglages/seul">Régler l'autonomie</a></p>`
     : "";
   const body = `${today.length ? `<ol class="dec-list">${today.map(decisionRow).join("")}</ol>` : `<p class="quiet">Rien décidé seul aujourd'hui.</p>`}
     ${older.length ? `<details class="dec-older"${decOlderOpen ? " open" : ""}><summary>Avant aujourd'hui <span class="block-count">${older.length}</span></summary><ol class="dec-list">${older.map(decisionRow).join("")}</ol></details>` : ""}
@@ -441,7 +441,7 @@ function renderInbox() {
   const initiatives = state.initiatives ?? [];
   if (initiatives.length) html += sub("initiatives", "Propositions de Clark", initiatives.length, initiativeCards(initiatives));
   const improvements = state.improvements ?? [];
-  if (improvements.length) html += sub("improvements", "Auto-amélioration", improvements.length, improvementCards(improvements));
+  if (improvements.length) html += sub("improvements", "Clark s'améliore", improvements.length, improvementCards(improvements));
   const toRate = state.initiativeLoop?.feedback ?? [];
   if (toRate.length) html += sub("initiatives-feedback", "C'était utile ?", toRate.length, feedbackCards(toRate));
   // Le filtre écarte des tâches dev : le compte suit ce qui est affiché.

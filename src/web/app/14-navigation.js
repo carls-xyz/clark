@@ -14,7 +14,8 @@ function renderDetailView() {
   } else if (detail?.kind === "dev") {
     const t = [...dev.tasks, ...(dev.groups ?? []).flatMap((g) => g.tasks)].find((x) => x.id === detail.id);
     title = t ? t.title : "Tâche introuvable";
-    html = t ? (t.compareWith ? renderCompare(t) : "") + renderDevTask(t) : `<p class="quiet">Cette tâche n'existe plus.</p>`;
+    // Une tâche à trancher place la comparaison sous sa carte de décision.
+    html = t ? (t.compareWith && !["review", "failed"].includes(t.status) ? renderCompare(t) : "") + renderDevTask(t) : `<p class="quiet">Cette tâche n'existe plus.</p>`;
   } else if (detail?.kind === "group") {
     const g = (dev.groups ?? []).find((x) => x.id === detail.id);
     title = g ? g.title : "Groupe introuvable";
