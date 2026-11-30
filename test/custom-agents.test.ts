@@ -79,3 +79,32 @@ test("agents perso : Clark leur confie une mission en lecture seule ; un agent i
   assert.match(runs[0].prompt, /^\[Mission de Clark — Veilleur\]/);
   stop();
 });
+
+test("mode équipe : Clark peut prendre un agent perso dans son plan, toujours en lecture seule, avec ses consignes", async () => {
+  const { parsePlan, plannerPrompt, stepPrompt } = await import("../src/core/plan.ts");
+  const store = new Store(":memory:");
+  const a = new CustomAgents(store.db).add(veilleur);
+  assert.ok(!("error" in a));
+  assert.match(plannerPrompt("Quoi vendre ce mois-ci ?"), /Agents créés par Charles[\s\S]*- perso-veilleur : Veilleur \(Veille e-commerce\)/);
+  const plan = parsePlan(
+    JSON.stringify({
+      steps: [
+        { key: "veille", role: a.role, name: "Faux nom", mission: "", deliverable: "5 produits qui montent", dependsOn: [], access: "write" },
+        { key: "revue", role: "relecteur", mission: "Vérifier la liste", deliverable: "liste vérifiée", dependsOn: ["veille"] },
+      ],
+    }),
+  );
+  assert.equal(plan.kind, "graph");
+  if (plan.kind !== "graph") return;
+  const step = plan.steps[0];
+  assert.deepEqual({ role: step.role, name: step.name, access: step.access, mission: step.mission }, { role: "perso-veilleur", name: "Veilleur", access: "read", mission: veilleur.mission });
+  const prompt = stepPrompt("Quoi vendre ?", step, [], "rendu.md");
+  assert.match(prompt, /Tu es Veilleur, un agent créé par Charles/);
+  assert.match(prompt, /Garde 5 produits au plus/);
+  assert.match(prompt, /lecture seule/);
+  // Un agent supprimé n'est plus proposé : son rôle devient un spécialiste temporaire, lui aussi en lecture seule.
+  new CustomAgents(store.db).remove(a.id);
+  const after = parsePlan(JSON.stringify({ steps: [{ key: "veille", role: "perso-veilleur", name: "Veilleur", mission: "Repérer les produits", deliverable: "liste", dependsOn: [] }] }));
+  assert.equal(after.kind === "graph" && after.steps[0].role, "temporaire");
+  assert.doesNotMatch(plannerPrompt("x"), /Agents créés par Charles/);
+});

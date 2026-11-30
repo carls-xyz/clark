@@ -1,4 +1,5 @@
 import type { Access } from "../policy/permissions.ts";
+import { customAgent, customAgents, customIdentity } from "./custom-agents.ts";
 
 /**
  * Plan d'équipe : Clark choisit les spécialistes, le livrable de chacun et les
@@ -22,8 +23,8 @@ export const MAX_PARALLEL = 2;
 
 export type PlanStep = {
   key: string;
-  /** Rôle du catalogue, ou « temporaire » : spécialiste créé pour cette mission. */
-  role: CatalogRole | "temporaire";
+  /** Rôle du catalogue, un agent créé par Charles (perso-…), ou « temporaire » : spécialiste créé pour cette mission. */
+  role: CatalogRole | "temporaire" | string;
   name: string;
   mission: string;
   deliverable: string;
@@ -37,11 +38,16 @@ export type Plan =
 
 export function plannerPrompt(request: string): string {
   const catalog = (Object.keys(CATALOG) as CatalogRole[]).map((r) => `- ${r} : ${CATALOG[r].name}, pour ${CATALOG[r].mission}`).join("\n");
+  // Les agents créés par Charles : à préférer à un spécialiste temporaire quand leur mission colle.
+  const mine = customAgents();
+  const custom = mine.length
+    ? `\n\nAgents créés par Charles (lecture seule ; prends-les quand leur spécialité colle, plutôt qu'un spécialiste temporaire) :\n${mine.map((a) => `- ${a.role} : ${a.name} (${a.specialty}), pour ${a.mission}`).join("\n")}`
+    : "";
   return `[Équipe de Clark — Plan]
 Tu es Clark, chef d'équipe. Compose l'équipe pour la demande de Charles. Tu ne fais pas le travail toi-même et tu ne modifies rien.
 
 Spécialistes disponibles :
-${catalog}
+${catalog}${custom}
 Si une compétence manque, crée un spécialiste temporaire (role « temporaire ») : donne-lui un nom et une mission précise. Il aura les mêmes outils que les autres, en lecture seule.
 
 Règles :
@@ -85,14 +91,15 @@ export function parsePlan(text: string): Plan {
     const key = str(s?.key, 30).toLowerCase();
     if (!KEY.test(key)) return { kind: "standard", reason: `clé de spécialiste invalide (${String(s?.key)})` };
     if (steps.some((x) => x.key === key)) return { kind: "standard", reason: `clé en double (${key})` };
-    const role = (Object.keys(CATALOG) as string[]).includes(s?.role) ? (s.role as CatalogRole) : "temporaire";
-    const name = role === "temporaire" ? str(s?.name, 60) : CATALOG[role].name;
-    const mission = str(s?.mission, 600) || (role === "temporaire" ? "" : CATALOG[role].mission);
+    const mine = customAgent(s?.role);
+    const role = (Object.keys(CATALOG) as string[]).includes(s?.role) ? (s.role as CatalogRole) : mine ? mine.role : "temporaire";
+    const name = mine ? mine.name : role === "temporaire" ? str(s?.name, 60) : CATALOG[role as CatalogRole].name;
+    const mission = str(s?.mission, 600) || (mine ? mine.mission : role === "temporaire" ? "" : CATALOG[role as CatalogRole].mission);
     const deliverable = str(s?.deliverable, 300);
     if (!name || !mission || !deliverable) return { kind: "standard", reason: `spécialiste incomplet (${key})` };
     const dependsOn = Array.isArray(s?.dependsOn) ? [...new Set(s.dependsOn.map((d: unknown) => String(d).toLowerCase()))] : [];
     // Les droits sont fixés par le code : le plan ne peut pas en accorder.
-    const access: Access = role === "temporaire" ? "read" : CATALOG[role].access;
+    const access: Access = role === "temporaire" || mine ? "read" : CATALOG[role as CatalogRole].access;
     steps.push({ key, role, name, mission, deliverable, dependsOn: dependsOn as string[], access });
   }
   for (const s of steps) {
@@ -143,7 +150,7 @@ export function stepPrompt(request: string, step: PlanStep, inputs: { step: Plan
     ? `\n\nRésultats dont tu dépends :\n${inputs.map((i) => `### ${i.step.name} — ${i.step.deliverable}\n${i.result}`).join("\n\n")}`
     : "";
   return `[Équipe de Clark — ${step.name}]
-Tu es ${step.name}${step.role === "temporaire" ? ", spécialiste créé par Clark pour cette mission" : ""}.
+${customAgent(step.role) ? customIdentity(customAgent(step.role)!) : `Tu es ${step.name}${step.role === "temporaire" ? ", spécialiste créé par Clark pour cette mission" : ""}.`}
 Mission : ${step.mission}
 Livrable attendu : ${step.deliverable}
 ${rights}
