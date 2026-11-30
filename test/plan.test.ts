@@ -200,3 +200,117 @@ test("tentatives : le résultat tardif d'une ancienne tentative n'est jamais pri
   assert.notEqual(a11y.status, "done", "la tâche n'est pas close par l'ancienne tentative");
   assert.equal(journal.children(parent).find((c) => c.label === "node:contenu")!.result, "rapport légitime", "l'autre agent du lot n'est pas touché");
 });
+
+/** Les mêmes agents, mais certains n'arrivent à rien lire : chacun de leurs outils échoue. */
+function blindAgents(blind: string[]) {
+  const base = portfolioAgents();
+  const execute: typeof executeTask = async (deps, taskId, run) => {
+    const t = deps.journal.get(taskId)!;
+    if (blind.includes(t.label)) {
+      deps.journal.announceStep({ taskId, toolUseId: `x${taskId}`, tool: "mcp__memory__mail_search", input: {}, tier: "auto" });
+      deps.journal.completeStep(`x${taskId}`, "erreur : Google n'est pas configuré", true);
+    } else if (t.label.startsWith("node:")) {
+      deps.journal.announceStep({ taskId, toolUseId: `r${taskId}`, tool: "Read", input: { file_path: "/w/a.md" }, tier: "workspace" });
+      deps.journal.completeStep(`r${taskId}`, "ok", false);
+    }
+    return base.execute(deps, taskId, run);
+  };
+  return { execute };
+}
+
+test("équipe : un spécialiste qui n'a rien pu lire est signalé ; si personne n'a rien pu lire, l'équipe échoue", async () => {
+  const one = setup(blindAgents(["node:a11y"]).execute);
+  await one.hub.enqueue(OWNER_CHAT, "Fais une revue de mon portfolio", TEAM_LABEL, "web");
+  assert.equal(one.journal.get(1)!.status, "done", "les autres ont travaillé");
+  assert.match(one.journal.get(1)!.result ?? "", /Attention :\*\* Spécialiste Accessibilité n'a rien pu lire \(Google n'est pas configuré\)/);
+
+  const all = setup(blindAgents(["node:a11y", "node:contenu", "node:revue"]).execute);
+  await all.hub.enqueue(OWNER_CHAT, "Fais une revue de mon portfolio", TEAM_LABEL, "web");
+  assert.equal(all.journal.get(1)!.status, "failed", "une synthèse qui ne repose sur rien ne passe pas pour réussie");
+  assert.match(all.journal.get(1)!.result ?? "", /^L'équipe n'a pas pu travailler\./);
+});
+
+test("équipe : la vérification de fin la juge aussi, sur les étapes de ses agents", async () => {
+  const judged: string[] = [];
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const hub = createHub({ config, store, journal, conversation }, { execute: blindAgents([]).execute, judge: async (p) => (judged.push(p), '{"verdict":"done","missing":[]}') });
+  await hub.enqueue(OWNER_CHAT, "Fais une revue de mon portfolio", TEAM_LABEL, "web");
+  await waitFor(() => judged.length === 1);
+  assert.match(judged[0], /Fais une revue de mon portfolio/);
+  assert.match(judged[0], /a\.md/, "les lectures des agents sont montrées au juge");
+});
+
+test("équipe planifiée : un « à corriger » renvoie le texte au Rédacteur, puis le Relecteur relit, deux fois au plus", async () => {
+  const PLAN = `\`\`\`json
+{"steps": [
+  {"key": "texte", "role": "redacteur", "name": "x", "mission": "Écrire la relance", "deliverable": "Le mail", "dependsOn": []},
+  {"key": "revue", "role": "relecteur", "name": "x", "mission": "Relire la relance", "deliverable": "Avis", "dependsOn": ["texte"]}
+]}
+\`\`\``;
+  const calls: { label: string; prompt: string }[] = [];
+  const execute: typeof executeTask = async (deps, taskId, run) => {
+    const t = deps.journal.get(taskId)!;
+    calls.push({ label: t.label, prompt: run.prompt });
+    const reviews = calls.filter((c) => c.label.startsWith("node:revue")).length;
+    const text =
+      t.label === "plan" ? PLAN
+      : t.label.startsWith("node:texte") ? `Brouillon ${calls.filter((c) => c.label.startsWith("node:texte")).length}`
+      : t.label.startsWith("node:revue") ? (reviews === 1 ? "VERDICT : À CORRIGER\n- Le ton est trop sec" : "VERDICT : OK")
+      : "Synthèse : relance prête.";
+    deps.journal.finish(taskId, "done", text, 0, run.attempt);
+    return { text, costUsd: 0, status: "done" };
+  };
+  const { hub, journal } = setup(execute);
+  await hub.enqueue(OWNER_CHAT, "Écris la relance pour Studio Pixel", TEAM_LABEL, "web");
+  assert.deepEqual(calls.map((c) => c.label), ["plan", "node:texte", "node:revue", "node:texte:2", "node:revue:2", "synthese"]);
+  assert.match(calls[2].prompt, /VERDICT : OK/, "le Relecteur sait comment rendre son verdict");
+  assert.match(calls[3].prompt, /Corrections demandées[\s\S]*Le ton est trop sec[\s\S]*Brouillon 1/);
+  assert.match(calls[4].prompt, /Brouillon 2/, "il relit la nouvelle version");
+  assert.match(calls[5].prompt, /Brouillon 2/, "la synthèse part de la version corrigée");
+  assert.equal(journal.get(1)!.status, "done");
+});
+
+test("équipe : « Arrêter » arrête l'agent en cours et l'équipe, rien d'autre ne part", async () => {
+  const { onStop } = await import("../src/core/stops.ts");
+  const calls: string[] = [];
+  const execute: typeof executeTask = async (deps, taskId, run) => {
+    const t = deps.journal.get(taskId)!;
+    calls.push(t.label);
+    deps.journal.setStatus(taskId, "running");
+    if (t.label === "plan") {
+      deps.journal.finish(taskId, "done", PORTFOLIO_PLAN, 0, run.attempt);
+      return { text: PORTFOLIO_PLAN, costUsd: 0, status: "done" };
+    }
+    // Les spécialistes travaillent jusqu'à ce qu'on les arrête.
+    await new Promise<void>((r) => onStop(taskId, r));
+    deps.journal.finish(taskId, "failed", "Arrêté à ta demande avant la fin.", 0, run.attempt);
+    return { text: "Arrêté à ta demande avant la fin.", costUsd: 0, status: "failed" };
+  };
+  const { hub, journal } = setup(execute);
+  const done = hub.enqueue(OWNER_CHAT, "Fais une revue de mon portfolio", TEAM_LABEL, "web");
+  await waitFor(() => calls.includes("node:a11y") && calls.includes("node:contenu"));
+  const team = journal.unfinished().find((t) => t.label === TEAM_LABEL)!;
+  assert.ok(hub.stoppable().some((s) => s.id === team.id), "l'équipe figure parmi ce qu'on peut arrêter");
+  assert.equal(hub.stopTask(team.id), "stopped");
+  await done;
+  assert.equal(journal.get(team.id)!.status, "failed");
+  assert.match(journal.get(team.id)!.result ?? "", /Arrêté à ta demande/);
+  assert.ok(!calls.includes("node:revue") && !calls.includes("synthese"), "personne ne part après l'arrêt");
+  assert.ok(journal.children(team.id).every((c) => c.status !== "running"));
+});
+
+test("équipe : tant qu'un de ses agents travaille, elle n'est pas « silencieuse »", () => {
+  process.env.CLARK_STALL_MINUTES = "10";
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const team = journal.create(OWNER_CHAT, TEAM_LABEL, "Revue du portfolio");
+  journal.setStatus(team, "running");
+  const child = journal.create(OWNER_CHAT, "node:a11y", "Audite", team);
+  journal.setStatus(child, "running");
+  store.db.prepare("UPDATE tasks SET updated_at = datetime('now', '-30 minutes') WHERE id IN (?, ?)").run(team, child);
+  journal.announceStep({ taskId: child, toolUseId: "lecture-1", tool: "Read", input: { file_path: "/w/a.md" }, tier: "workspace" });
+  assert.ok(Date.now() - journal.lastActivity(team) < 60_000, "l'activité de ses agents compte pour l'équipe");
+  delete process.env.CLARK_STALL_MINUTES;
+});
