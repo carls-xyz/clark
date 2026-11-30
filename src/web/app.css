@@ -8082,3 +8082,186 @@ ui-menu-separator {
   flex: 1 0 100%;
   margin-top: 4px;
 }
+
+/* ── Agents : les tiens (créer, modifier), puis l'équipe de Clark ── */
+
+.agents-group + .agents-group {
+  margin-top: 40px;
+}
+
+.agents-group-title {
+  margin: 0 0 12px;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.agents-empty {
+  margin-bottom: 12px;
+}
+
+.agents-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.agent-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.agent-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.agent-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.agent-id {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-name {
+  margin: 0;
+  font-weight: 500;
+}
+
+.agent-badge {
+  margin: 0;
+  font: 400 var(--fs-meta) / 1.5 var(--mono);
+  color: var(--text-3);
+}
+
+.agent-talk {
+  height: 30px;
+  padding: 0 10px;
+  font-size: var(--fs-meta);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.agent-mission {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+
+.agent-instructions {
+  font-size: var(--fs-small);
+}
+
+.agent-instructions summary {
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.agent-instructions p {
+  margin: 8px 0 0;
+  color: var(--text-2);
+}
+
+.agent-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.agent-actions .btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--fs-meta);
+}
+
+.agent-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.agent-form-title {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 500;
+}
+
+.agent-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.agent-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.agent-form :is(input, textarea) {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 400;
+}
+
+.agent-form textarea {
+  resize: vertical;
+}
+
+.agent-form :is(input, textarea):focus {
+  outline: none;
+  border-color: var(--focus);
+}
+
+.agent-form [aria-invalid="true"] {
+  border-color: var(--warn-text);
+}
+
+.agent-form .field-hint {
+  margin: 0;
+}
+
+.agent-form-error {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--warn-text);
+}
+
+.agent-form-actions {
+  display: flex;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .agent-form-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.agent-mission::first-letter {
+  text-transform: uppercase;
+}

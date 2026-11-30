@@ -17,7 +17,8 @@ import { createDashboard, RANGES, type Dashboard, type Range } from "../core/das
 import { googleStatus } from "../google/auth.ts";
 import { listEvents } from "../google/calendar.ts";
 import { NEW_CONVERSATION_NOTE } from "../core/conversation.ts";
-import { CONTACTS, isConversationAgent } from "../core/contacts.ts";
+import { allContacts, isConversationAgent } from "../core/contacts.ts";
+import { CustomAgents, customAgents } from "../core/custom-agents.ts";
 import { canActAlone, decisionsOf, isAutonomous, maxPerDay, parisDayStart, undoDecision } from "../core/autonomy.ts";
 import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, readdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -356,7 +357,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       now: canActAlone(decisionsOf(store.db)),
     },
     // L'équipe comme contacts : chacun avec sa conversation la plus récente.
-    contacts: CONTACTS.map((c) => ({ role: c.role, name: c.name, badge: c.badge, mission: c.mission, access: c.access, latest: conversation.latestWith(OWNER_CHAT, c.role) })),
+    customAgents: customAgents().map((x) => ({ id: x.id, role: x.role, name: x.name, specialty: x.specialty, mission: x.mission, instructions: x.instructions })),
+    contacts: allContacts().map((c) => ({ role: c.role, name: c.name, badge: c.badge, mission: c.mission, access: c.access, latest: conversation.latestWith(OWNER_CHAT, c.role) })),
     // Ta conversation : toi, Clark, et les notes de vos échanges. Le reste est dans « notes » (Activité).
     messages: threadMessages(hub, conversation.messagesOf(conversation.current(OWNER_CHAT), 200)).map((m) => ({
       id: m.id,
@@ -834,6 +836,8 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
   let tailscale = tailscaleInfo();
   const streams = new Set<ServerResponse>();
   // La santé : celle de Clark (avec alertes, ping, surveillance), ou un relevé simple (tests, démo).
+  // Agents créés par l'utilisateur : le registre est chargé ici (et relu à chaque changement).
+  const custom = new CustomAgents(hub.deps.store.db);
   // Tableau de bord : l'activité de l'utilisateur (avec Clark, agenda, coffre, GitHub) et ses objectifs.
   const dashboard =
     opts.dashboard ??
@@ -1873,6 +1877,29 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       return json(res, 200, { ok: true, outcome });
     }
 
+    // Agents perso : créer, modifier, supprimer (toujours en lecture seule, fixé par le code).
+    if (path === "/api/agents/perso") {
+      const fields = { name: body.name, specialty: body.specialty, mission: body.mission, instructions: body.instructions };
+      if (body.action === "creer") {
+        const r = custom.add(fields);
+        if ("error" in r) return json(res, 400, r);
+        hub.touch();
+        return json(res, 200, { ok: true, role: r.role });
+      }
+      if (body.action === "modifier") {
+        const r = custom.update(Number(body.id), fields);
+        if ("error" in r) return json(res, 400, r);
+        hub.touch();
+        return json(res, 200, { ok: true, role: r.role });
+      }
+      if (body.action === "supprimer") {
+        if (!custom.remove(Number(body.id))) return json(res, 404, { error: "Agent introuvable" });
+        hub.touch();
+        return json(res, 200, { ok: true });
+      }
+      return json(res, 400, { error: "Action inconnue" });
+    }
+
     // Mes objectifs (tableau de bord) : créer, cocher une étape, marquer atteint, supprimer.
     if (path === "/api/objectifs") {
       const g = dashboard.goals;
@@ -1973,7 +2000,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       return json(res, 200, { ok: true });
     }
 
-    const agentOpen = path.match(/^\/api\/agents\/([a-z]+)\/open$/);
+    const agentOpen = path.match(/^\/api\/agents\/([a-z0-9-]+)\/open$/);
     if (agentOpen) {
       const role = agentOpen[1] === "clark" ? null : agentOpen[1];
       if (role !== null && !isConversationAgent(role)) throw new HttpError(404, "Agent inconnu");

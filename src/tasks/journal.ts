@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { effectOf, type Effect, type Tier } from "../policy/permissions.ts";
+import { customAgent } from "../core/custom-agents.ts";
 import { browserAction, browserStepInput, browserStepOutput, type BrowserStepRow } from "../browser/journal.ts";
 
 export type TaskStatus = "queued" | "running" | "done" | "failed" | "needs_check" | "abandoned";
@@ -508,7 +509,9 @@ export function stepView(tool: string, rawInput: string): { kind: StepKind; text
     case "vault_write":
       return { kind: "coffre", text: `${input.mode === "append" ? "ajoute à" : "écrit"} la note${q(str("note", "path"))}` };
     case "delegate": {
-      const who = AGENT_NAMES[str("agent", "role")] ?? (str("agent", "role") || "un agent");
+      const role = str("agent", "role");
+      const custom = customAgent(role);
+      const who = custom ? `${custom.name} (${custom.specialty})` : (AGENT_NAMES[role] ?? (role || "un agent"));
       return { kind: "agent", text: `confie à ${who}${q(str("mission", "task"), 160)}` };
     }
     case "Task":
@@ -518,6 +521,10 @@ export function stepView(tool: string, rawInput: string): { kind: StepKind; text
       return { kind: "code", text: `lance une tâche de code${q(str("title", "instruction", "task"), 140)}` };
     case "confirm_plan":
       return { kind: "message", text: "te propose son plan" };
+    case "prepare_social_post":
+      return { kind: "autre", text: `prépare un post${q(str("platform", "title"))}` };
+    case "idea_report":
+      return { kind: "autre", text: "rend son tour d'idées" };
     case "use_skill":
       return { kind: "autre", text: `suit le skill${q(str("name"))}` };
     case "note_idea":

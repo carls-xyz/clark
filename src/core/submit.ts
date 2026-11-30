@@ -1,4 +1,5 @@
-import { directPrompt, GROUP_MEMBERS, groupPrompt, isContactRole } from "./contacts.ts";
+import { customDirectPrompt, directPrompt, GROUP_MEMBERS, groupPrompt, isContactRole } from "./contacts.ts";
+import { customAgent } from "./custom-agents.ts";
 import { canSteer, steer } from "./steer.ts";
 import { CATALOG } from "./plan.ts";
 import type { EngineName } from "../config.ts";
@@ -68,6 +69,16 @@ export function submitRequest(hub: Hub, text: string, opts: { source: "web" | "t
       void hub.enqueue(OWNER_CHAT, groupPrompt(role, prompt, recent), `avis:${role}`, opts.source, { access: "read", engine: hub.engineFor(role) as EngineName, parentId: parent });
     }
     opts.onCreated?.(parent);
+    return { kind: "chat", command: expanded?.command.name };
+  }
+  if (customAgent(agent)) {
+    // Agent créé par l'utilisateur : toujours en lecture seule.
+    void hub.enqueue(OWNER_CHAT, customDirectPrompt(agent!, prompt), "chat", opts.source, {
+      display: opts.display ?? (expanded ? text.trim() : prompt),
+      access: "read",
+      engine: hub.engineFor(agent!) as EngineName,
+      ...(opts.onCreated ? { onCreated: opts.onCreated } : {}),
+    });
     return { kind: "chat", command: expanded?.command.name };
   }
   if (isContactRole(agent)) {

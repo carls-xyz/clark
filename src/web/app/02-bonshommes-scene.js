@@ -34,8 +34,24 @@ function pixelRow(row, y, colors) {
 }
 
 /** Le bonhomme d'un rôle. walking : il marche (l'agent travaille). */
+/** Les agents créés par l'utilisateur : une couleur stable tirée de leur nom de rôle. */
+const CUSTOM_CREATURES = [
+  { shape: "mousse", X: "#e0b25c", O: "#b98a3a", A: "#f0d08c" },
+  { shape: "braise", X: "#5cb8a8", O: "#3d8f81", A: "#8fd6c9" },
+  { shape: "guimauve", X: "#d98c6a", O: "#b06a4b", A: "#ecb196" },
+  { shape: "bleu", X: "#8fa86b", O: "#6c834c", A: "#b8cf95" },
+];
+function creatureOf(role) {
+  if (typeof role === "string" && role.startsWith("perso-")) {
+    let h = 0;
+    for (const ch of role) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return CUSTOM_CREATURES[h % CUSTOM_CREATURES.length];
+  }
+  return CREATURES[ROLE_CREATURE[role] ?? "galet"];
+}
+
 function sprite(role, { walking = false, size = 16 } = {}) {
-  const c = CREATURES[ROLE_CREATURE[role] ?? "galet"];
+  const c = creatureOf(role);
   const colors = { ...EYES, X: c.X, O: c.O, A: c.A };
   const body = SHAPES[c.shape].map((row, y) => pixelRow(row, y, colors)).join("");
   const legs = walking
@@ -94,7 +110,7 @@ function renderWorking(running) {
   if (!running.length || state.approvals.length || state.questions.length || state.posts.length || (state.mails ?? []).length) return "";
   // La demande de l'utilisateur (pas une mission confiée à un agent), et les agents qui y travaillent.
   const task = running.find((t) => !t.parentId) ?? running[0];
-  const helpers = running.filter((t) => t.parentId === task.id && !task.team && ROLE_CREATURE[t.label]);
+  const helpers = running.filter((t) => t.parentId === task.id && !task.team && (ROLE_CREATURE[t.label] || t.label.startsWith("perso-")));
   if (helpers.length) {
     const cells = [
       actor({ role: "clark", name: "Clark", status: "running", tool: "carte" }),
@@ -141,9 +157,12 @@ function renderWorking(running) {
   const what = task.checkpoint ? esc(task.checkpoint) : last ? esc(last.text) : task.status === "queued" ? "en file d'attente" : "réfléchit";
   // Seul : Clark lit (loupe) ou écrit (plume) selon sa dernière action.
   const tool = last ? (last.effect === "read" ? "loupe" : "plume") : null;
-  return `<section class="stage solo" aria-label="Clark au travail">
-    <ol class="stage-row">${actor({ role: "clark", name: "Clark", status: task.status === "queued" ? "queued" : "running", tool })}</ol>
-    <p class="stage-say"><strong>Clark travaille</strong><span>${what}</span></p>
+  // Dans la conversation d'un agent (Mousse, un agent perso…), c'est lui qui travaille, pas Clark.
+  const who = state.conversationAgent ? contactOf(state.conversationAgent) : { name: "Clark" };
+  const role = agentRole(state.conversationAgent ?? null);
+  return `<section class="stage solo" aria-label="${esc(who.name)} au travail">
+    <ol class="stage-row">${actor({ role, name: who.name, status: task.status === "queued" ? "queued" : "running", tool })}</ol>
+    <p class="stage-say"><strong>${esc(who.name)} travaille</strong><span>${what}</span></p>
     ${stageLog(task.steps)}
   </section>`;
 }

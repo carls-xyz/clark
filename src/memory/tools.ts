@@ -1,4 +1,5 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
+import { CustomAgents, customAgent, customAgents } from "../core/custom-agents.ts";
 import { z } from "zod";
 import { READ_ONLY_REFUSAL } from "../policy/permissions.ts";
 import { isDir, requestResult, resolveCwd } from "../terminal/terminal.ts";
@@ -147,6 +148,9 @@ const source = z
  */
 export function memoryTools(store: Store, ctx: { taskId: () => number | undefined; writeRefusal: () => string | null; google?: GoogleApi; browser?: BrowserCall; messages?: MessagesCall; semantic?: SemanticSearch }) {
   const google = ctx.google ?? realGoogle;
+  // Les agents créés par l'utilisateur : relus de la base (ce processus peut être le serveur MCP de Codex).
+  const customRegistry = new CustomAgents(store.db);
+  const customs = customRegistry.list();
   const browserCall = ctx.browser ?? defaultBrowserCall;
   const messagesCall = ctx.messages ?? defaultMessagesCall;
   // Par le sens : dans le processus principal, l'index local ; ailleurs (serveur MCP de Codex), celui de Clark.
@@ -433,15 +437,20 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
     },
     delegate: {
       description:
-        "Chef d'orchestre : confie une mission à l'agent de l'équipe qui convient, et attends sa réponse pour t'en servir. chercheur = Mousse (rassembler des faits sourcés, lire des fichiers, chercher) ; redacteur = Braise (écrire un texte, un mail, un livrable) ; relecteur = Guimauve (vérifier, repérer les contradictions, prioriser) ; contenu = Lilas (juger un texte : clarté, ton, fautes). Une mission précise et autonome : l'agent ne voit pas ta conversation. Plusieurs missions d'affilée si besoin. Réponds toi-même aux questions simples.",
+        "Chef d'orchestre : confie une mission à l'agent de l'équipe qui convient, et attends sa réponse pour t'en servir. chercheur = Mousse (rassembler des faits sourcés, lire des fichiers, chercher) ; redacteur = Braise (écrire un texte, un mail, un livrable) ; relecteur = Guimauve (vérifier, repérer les contradictions, prioriser) ; contenu = Lilas (juger un texte : clarté, ton, fautes)." +
+        (customs.length ? ` Agents créés par Charles (lecture seule) : ${customs.map((a) => `${a.role} = ${a.name} (${a.specialty} : ${a.mission})`).join(" ; ")}.` : "") +
+        " Une mission précise et autonome : l'agent ne voit pas ta conversation. Plusieurs missions d'affilée si besoin. Réponds toi-même aux questions simples.",
       shape: {
-        agent: z.enum(["chercheur", "redacteur", "relecteur", "contenu"]),
+        agent: z.string().min(2).max(60).describe(`L'agent : chercheur, redacteur, relecteur, contenu${customs.length ? `, ou un agent de Charles (${customs.map((a) => a.role).join(", ")})` : ""}`),
         mission: z.string().min(10).max(20_000).describe("La mission complète : contexte utile, ce qu'il doit rendre"),
       },
-      async run({ agent, mission }: { agent: "chercheur" | "redacteur" | "relecteur" | "contenu"; mission: string }) {
+      async run({ agent, mission }: { agent: string; mission: string }) {
         guard(); // seconde barrière : le refus en lecture seule ne repose pas que sur le moteur
         const refusal = notOrchestrator();
         if (refusal) return refusal;
+        // Un agent de l'équipe, ou un agent perso qui existe encore (relu : il a pu être créé ou supprimé entre-temps).
+        customRegistry.reload();
+        if (!["chercheur", "redacteur", "relecteur", "contenu"].includes(agent) && !customAgent(agent)) return `Agent inconnu : « ${agent} ». Choisis chercheur, redacteur, relecteur, contenu${customAgents().length ? ` ou ${customAgents().map((a) => a.role).join(", ")}` : ""}.`;
         const d = delegationsOf(store.db);
         const id = d.add(ctx.taskId()!, agent, mission);
         const done = await d.wait(id);
