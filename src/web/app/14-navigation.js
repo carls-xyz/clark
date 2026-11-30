@@ -325,6 +325,7 @@ function showView() {
     if (a.dataset.view === view) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
+  markPlus();
   $("#app").removeAttribute("data-drawer");
   if (state) renderThreads();
   renderView();

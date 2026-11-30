@@ -1,0 +1,68 @@
+// ── Barre de gauche : 4 sections en haut, le reste derrière « Plus » (menu sur place, et ⌘K) ──
+
+const plusMenu = $("#plus-menu");
+const plusOpen = $("#plus-open");
+
+/** Le menu s'ouvre à droite du bouton, sans sortir de l'écran. */
+function placePlusMenu() {
+  const r = plusOpen.getBoundingClientRect();
+  plusMenu.style.left = `${Math.round(r.right + 8)}px`;
+  const h = plusMenu.offsetHeight || 320;
+  plusMenu.style.top = `${Math.round(Math.max(8, Math.min(r.top - 8, window.innerHeight - h - 8)))}px`;
+}
+plusMenu.addEventListener("toggle", (e) => {
+  const open = e.newState === "open";
+  plusOpen.setAttribute("aria-expanded", String(open));
+  if (open) {
+    placePlusMenu();
+    plusMenu.querySelector('.plus-item[aria-current="page"], .plus-item')?.focus();
+  }
+});
+// Un choix ferme le menu (la navigation suit le lien).
+plusMenu.addEventListener("click", (e) => {
+  if (e.target.closest(".plus-item")) plusMenu.hidePopover();
+});
+// Flèches haut/bas dans le menu.
+plusMenu.addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const items = [...plusMenu.querySelectorAll(".plus-item")];
+  const i = items.indexOf(document.activeElement);
+  items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+  e.preventDefault();
+});
+window.addEventListener("resize", () => plusMenu.matches(":popover-open") && placePlusMenu());
+
+/** La section ouverte : marquée dans le menu, et « Plus » marqué actif quand elle est dedans. */
+function markPlus() {
+  // Appelée par showView, qui peut tourner avant ce fichier : les éléments sont relus ici.
+  const plusOpen = document.getElementById("plus-open");
+  const plusMenu = document.getElementById("plus-menu");
+  if (!plusOpen || !plusMenu) return;
+  const journal = view === "inbox" && inboxMode === "journal";
+  const inMenu = ["agents", "ideas", "calendar", "terminal", "health"].includes(view) || journal;
+  if (inMenu) plusOpen.setAttribute("aria-current", "page");
+  else plusOpen.removeAttribute("aria-current");
+  // Le Journal est dans « Plus » : À traiter n'est pas la section ouverte.
+  if (journal) document.querySelector('.rail-btn[data-view="inbox"]')?.removeAttribute("aria-current");
+  for (const a of plusMenu.querySelectorAll(".plus-item")) {
+    const current = a.dataset.view === "inbox-journal" ? journal : a.dataset.view === view;
+    if (current) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+}
+
+/** Sur « Plus » : le total des nombres des sections cachées (idées, veilles, terminal, santé). */
+function renderPlusCount() {
+  const plusOpen = document.getElementById("plus-open");
+  const plusMenu = document.getElementById("plus-menu");
+  if (!plusOpen || !plusMenu) return;
+  let n = 0;
+  for (const c of plusMenu.querySelectorAll(".plus-count")) if (!c.hidden) n += Number.parseInt(c.textContent, 10) || 1;
+  const badge = $("#plus-count");
+  badge.hidden = n === 0;
+  badge.textContent = n > 9 ? "9+" : String(n);
+  plusOpen.setAttribute("aria-label", n ? `Plus, ${n} nouveauté${n > 1 ? "s" : ""}` : "Plus");
+}
+// Les nombres du menu sont mis à jour par leur page (idées, calendrier…) : on suit leurs changements.
+new MutationObserver(renderPlusCount).observe(plusMenu, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
+renderPlusCount();
