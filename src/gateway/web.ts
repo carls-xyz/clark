@@ -13,6 +13,9 @@ export type ObsidianLink = {
   writeJournal?: () => Promise<{ day: string } | { empty: true }>;
 };
 import { JournalError } from "../core/daily-journal.ts";
+import { createDashboard, RANGES, type Dashboard, type Range } from "../core/dashboard.ts";
+import { googleStatus } from "../google/auth.ts";
+import { listEvents } from "../google/calendar.ts";
 import { NEW_CONVERSATION_NOTE } from "../core/conversation.ts";
 import { CONTACTS, isConversationAgent } from "../core/contacts.ts";
 import { canActAlone, decisionsOf, isAutonomous, maxPerDay, parisDayStart, undoDecision } from "../core/autonomy.ts";
@@ -805,7 +808,7 @@ async function readJson(req: IncomingMessage, limit = BODY_LIMIT): Promise<Recor
  * - un en-tête Host étranger (protection contre le DNS rebinding) ;
  * - une écriture venue d'une autre origine (une page web ouverte ailleurs ne peut rien envoyer).
  */
-export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthReport; port: number; demo?: boolean; voice?: WebVoice; browser?: BrowserService; messages?: MessagesService; plugins?: Plugins; settings?: Settings; notify?: NotifyStore; preview?: PreviewService; engineLogin?: EngineLogin; terminal?: Terminal; obsidian?: ObsidianLink }) {
+export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthReport; port: number; demo?: boolean; voice?: WebVoice; browser?: BrowserService; messages?: MessagesService; plugins?: Plugins; settings?: Settings; notify?: NotifyStore; preview?: PreviewService; engineLogin?: EngineLogin; terminal?: Terminal; obsidian?: ObsidianLink; dashboard?: Dashboard }) {
   // L'aperçu (mode design) s'affiche dans un cadre : seule son origine est permise.
   if (opts.preview) {
     const o = opts.preview.origin;
@@ -829,6 +832,15 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
   let tailscale = tailscaleInfo();
   const streams = new Set<ServerResponse>();
   // La santé : celle de Clark (avec alertes, ping, surveillance), ou un relevé simple (tests, démo).
+  // Tableau de bord : l'activité de l'utilisateur (avec Clark, agenda, coffre, GitHub) et ses objectifs.
+  const dashboard =
+    opts.dashboard ??
+    createDashboard({
+      db: hub.deps.store.db,
+      vault: () => opts.obsidian?.status().vault ?? null,
+      googleConnected: () => googleStatus().connected,
+      events: (from, to) => listEvents(from, to),
+    });
   const health = opts.health ?? cachedHealth(hub, { root: paths.root, logFile: join(paths.root, "data", "logs", "clark.log"), backupDir: join(paths.root, "data", "backups") });
   const remoteView = () => ({ hosts: access.remote, users: access.users ? [...access.users] : [], port: opts.port, tailscale });
   const view = () => snapshot(hub, { remote: remoteView(), health, demo: opts.demo, voice, voices, browser: opts.browser, messages: opts.messages, plugins: opts.plugins, settings: opts.settings, preview: opts.preview, engineLogin: opts.engineLogin, terminal: opts.terminal, obsidian: opts.obsidian });
@@ -914,6 +926,12 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
           }
         })();
         return json(res, 200, { ok: true, pid: process.pid, uptime: Math.round(process.uptime()), level: h?.level ?? null, problems: h?.problems.map((p) => p.id) ?? [], version: h?.version.commit ?? null, backup: h?.backup ? { localHoursAgo: h.backup.hoursAgo, remote: h.backup.remote ? { configured: h.backup.remote.configured, at: h.backup.remote.at, ok: h.backup.remote.ok } : null, drill: h.backup.drill ? { at: h.backup.drill.at, ok: h.backup.drill.ok } : null } : null });
+      }
+      // Tableau de bord : l'activité sur 7, 30 ou 90 jours, et les objectifs (relu à la demande, pas dans l'état poussé).
+      if (path === "/api/tableau") {
+        const range = Number(url.searchParams.get("jours") ?? 30);
+        if (!RANGES.includes(range as Range)) return json(res, 400, { error: "Période attendue : 7, 30 ou 90 jours" });
+        return json(res, 200, await dashboard.report(range as Range));
       }
       // Calendrier des veilles : les exécutions d'un mois, avec leur compte rendu (lu à la demande, pas dans l'état poussé).
       if (path === "/api/calendar") {
@@ -1851,6 +1869,36 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       if (outcome === "already") return json(res, 409, { error: "Ce mail a déjà été traité." });
       if (outcome === "failed") return json(res, 502, { error: "L'envoi a échoué : le détail est dans le fil." });
       return json(res, 200, { ok: true, outcome });
+    }
+
+    // Mes objectifs (tableau de bord) : créer, cocher une étape, marquer atteint, supprimer.
+    if (path === "/api/objectifs") {
+      const g = dashboard.goals;
+      const id = Number(body.id);
+      const str = (v: unknown) => (typeof v === "string" ? v : "");
+      switch (body.action) {
+        case "chiffre": {
+          const r = g.addMetric(str(body.metric), Number(body.target), str(body.period));
+          return "error" in r ? json(res, 400, r) : json(res, 200, { ok: true, id: r.id });
+        }
+        case "libre": {
+          const steps = Array.isArray(body.steps) ? body.steps.filter((x): x is string => typeof x === "string") : [];
+          const r = g.addFree(str(body.title), steps);
+          return "error" in r ? json(res, 400, r) : json(res, 200, { ok: true, id: r.id });
+        }
+        case "etape":
+          return g.addStep(id, str(body.text)) ? json(res, 200, { ok: true }) : json(res, 400, { error: "Étape vide, ou objectif introuvable" });
+        case "cocher":
+          return g.toggleStep(id, body.done === true) ? json(res, 200, { ok: true }) : json(res, 404, { error: "Étape introuvable" });
+        case "retirer-etape":
+          return g.removeStep(id) ? json(res, 200, { ok: true }) : json(res, 404, { error: "Étape introuvable" });
+        case "atteint":
+          return g.setDone(id, body.done === true) ? json(res, 200, { ok: true }) : json(res, 404, { error: "Objectif introuvable" });
+        case "supprimer":
+          return g.remove(id) ? json(res, 200, { ok: true }) : json(res, 404, { error: "Objectif introuvable" });
+        default:
+          return json(res, 400, { error: "Action inconnue" });
+      }
     }
 
     // Idées : en ajouter une (en vrac), lancer le tour, régler les sites, trier.

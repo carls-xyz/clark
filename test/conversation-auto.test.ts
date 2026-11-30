@@ -40,6 +40,10 @@ function age(c: Conversation, store: Store, hours: number) {
 test("titre : nettoyé, une ligne, ni guillemets ni point final", () => {
   assert.equal(cleanTitle("« Relances Studio Pixel ».\n"), "Relances Studio Pixel");
   assert.equal(cleanTitle("Titre : Résumé mensuel du journal"), "Résumé mensuel du journal");
+  // Réponse en JSON (Codex) : le texte du titre, pas l'objet.
+  assert.equal(cleanTitle('{"titre": "Tâches agenda demain : code et amende"}'), "Tâches agenda demain : code et amende");
+  assert.equal(cleanTitle('```json\n{"title": "Relances Studio Pixel"}\n```'), "Relances Studio Pixel");
+  assert.equal(cleanTitle("{pas du json"), "{pas du json");
   assert.equal(cleanTitle(""), null);
   assert.equal(cleanTitle("x".repeat(90)), null);
 });
@@ -115,4 +119,13 @@ test("titre : trouvé par Clark après sa première réponse, jamais à la place
   assert.ok(conversation.rename(other, "Mon portfolio"));
   assert.equal(conversation.setAutoTitle(other, "Autre titre"), false);
   assert.equal(conversation.conversation(other)!.title, "Mon portfolio");
+});
+
+test("titre automatique resté en JSON brut : remis en texte à l'ouverture de la base", () => {
+  const store = new Store(":memory:");
+  const c = new Conversation(store.db);
+  const id = c.current(1);
+  store.db.prepare(`UPDATE conversations SET title = '{"titre": "Tâches agenda demain"}', title_auto = 2 WHERE id = ?`).run(id);
+  new Conversation(store.db);
+  assert.equal((store.db.prepare("SELECT title FROM conversations WHERE id = ?").get(id) as { title: string }).title, "Tâches agenda demain");
 });

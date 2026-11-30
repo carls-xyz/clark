@@ -106,6 +106,11 @@ export class Conversation {
       // Tout ce qui existait déjà est considéré comme lu.
       db.exec("UPDATE conversations SET seen_id = COALESCE((SELECT MAX(id) FROM messages m WHERE m.conversation_id = conversations.id), 0)");
     }
+    // Titres trouvés par Clark restés en JSON brut ({"titre": "…"}, réponse de Codex) : remis en texte.
+    for (const c of db.prepare("SELECT id, title FROM conversations WHERE title_auto = 2 AND title LIKE '{%'").all() as { id: number; title: string }[]) {
+      const t = cleanTitle(c.title);
+      if (t) db.prepare("UPDATE conversations SET title = ? WHERE id = ?").run(t, c.id);
+    }
   }
 
   /**
@@ -424,6 +429,9 @@ export function newConversationHours(): number {
 
 /** Le titre rendu par le modèle, nettoyé : une ligne, sans guillemets ni point final, 60 caractères au plus. */
 export function cleanTitle(raw: string): string | null {
+  // Certains moteurs (Codex) répondent en JSON, {"titre": "…"} : on garde le texte du titre.
+  const json = jsonTitle(raw);
+  if (json !== null) raw = json;
   const line = raw.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
   const t = line
     .replace(/^(titre\s*:\s*)/i, "")
@@ -431,6 +439,19 @@ export function cleanTitle(raw: string): string | null {
     .trim();
   if (t.length < 2 || t.length > 60) return null;
   return t;
+}
+
+/** Le titre d'une réponse JSON ({"titre": "…"}, {"title": "…"}, au besoin dans un bloc ```json), sinon null. */
+export function jsonTitle(raw: string): string | null {
+  const body = raw.trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
+  if (!body.startsWith("{")) return null;
+  try {
+    const o = JSON.parse(body) as Record<string, unknown>;
+    const v = o.titre ?? o.title ?? Object.values(o).find((x) => typeof x === "string");
+    return typeof v === "string" ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 /** La consigne pour titrer une conversation, à partir de son début. */
