@@ -7,6 +7,7 @@ import { Store } from "./store.ts";
 import { boundTask } from "../engines/bindings.ts";
 import { READ_ONLY_REFUSAL } from "../policy/permissions.ts";
 import { memoryTools, toolReply } from "./tools.ts";
+import { remoteSemantic } from "./remote-semantic.ts";
 
 const db = process.env.CLARK_DB;
 if (!db) {
@@ -28,7 +29,8 @@ const writeRefusal = (): string | null => {
   return null;
 };
 
-const tools = memoryTools(store, { taskId: () => boundTask(store.db, binding)?.id, writeRefusal });
+// La recherche par le sens passe par Clark : pas de second processus de calcul (environ 650 Mo) ici.
+const tools = memoryTools(store, { taskId: () => boundTask(store.db, binding)?.id, writeRefusal, semantic: remoteSemantic() });
 const server = new McpServer({ name: "memory", version: "0.2.0" });
 
 type ToolResult = Parameters<typeof toolReply>[0];

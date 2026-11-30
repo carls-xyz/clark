@@ -83,6 +83,33 @@ export function reviewDue(newUserMessages: number, lastAt: Date | null, now: Dat
   return newUserMessages >= REVIEW_MIN_MESSAGES && lastAt !== null && now.getTime() - lastAt.getTime() >= REVIEW_IDLE_MIN * 60_000;
 }
 
+const APPROVAL_DECISIONS = ["approved", "denied", "allow", "deny"];
+
+/**
+ * Les réponses de l'utilisateur hors conversation depuis la dernière relecture : questions, plans, accords.
+ * Seulement les 7 derniers jours : à la mise en service, l'historique ancien n'est pas relu d'un coup.
+ */
+export function newAnswers(db: DatabaseSync): { items: Msg[]; lastQuestion: number | null; lastApproval: number | null } {
+  const meta = decisionsOf(db);
+  const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+  const q = db
+    .prepare("SELECT id, question, answer, answered_at FROM questions WHERE status = 'answered' AND answer IS NOT NULL AND id > ? AND answered_at >= datetime('now', '-7 days') ORDER BY id LIMIT 30")
+    .all(Number(meta.meta("memory_review_last_question") ?? 0)) as { id: number; question: string; answer: string; answered_at: string | null }[];
+  const a = db
+    .prepare(`SELECT id, tool, decision, detail, at FROM audit WHERE decision IN (${APPROVAL_DECISIONS.map(() => "?").join(", ")}) AND id > ? AND at >= datetime('now', '-7 days') ORDER BY id LIMIT 20`)
+    .all(...APPROVAL_DECISIONS, Number(meta.meta("memory_review_last_approval") ?? 0)) as { id: number; tool: string; decision: string; detail: string; at: string }[];
+  const items: Msg[] = [
+    ...q.map((r) => ({ id: r.id, role: "user", text: `[Réponse à la question « ${clip(r.question.replace(/\s+/g, " "), 200)} »] ${r.answer}`, created_at: r.answered_at ?? "" })),
+    ...a.map((r) => ({
+      id: r.id,
+      role: "user",
+      text: `[Demande d'accord : ${r.tool.replace(/^mcp__memory__/, "")} ${clip(r.detail.replace(/\s+/g, " "), 160)}] ${r.decision === "approved" || r.decision === "allow" ? "accepté" : "refusé"}`,
+      created_at: r.at,
+    })),
+  ];
+  return { items, lastQuestion: q.at(-1)?.id ?? null, lastApproval: a.at(-1)?.id ?? null };
+}
+
 const parse = (at: string) => new Date(`${at.replace(" ", "T")}Z`);
 
 export async function runReview(hub: Hub, think: (prompt: string) => Promise<string>, now = new Date()): Promise<number> {
@@ -90,11 +117,17 @@ export async function runReview(hub: Hub, think: (prompt: string) => Promise<str
   const db: DatabaseSync = store.db;
   const meta = decisionsOf(db);
   const last = Number(meta.meta("memory_review_last") ?? 0);
-  const messages = (db.prepare("SELECT id, role, text, created_at FROM messages WHERE chat_id = ? AND role != 'system' AND id > ? ORDER BY id DESC LIMIT 80").all(OWNER_CHAT, last) as Msg[]).reverse();
+  const said = (db.prepare("SELECT id, role, text, created_at FROM messages WHERE chat_id = ? AND role != 'system' AND id > ? ORDER BY id DESC LIMIT 80").all(OWNER_CHAT, last) as Msg[]).reverse();
+  // Ses réponses hors conversation (questions de Clark, plans, demandes d'accord) disent aussi ce qu'il préfère.
+  // Elles ne deviennent que des propositions, à confirmer par lui comme les autres.
+  const answers = newAnswers(db);
+  const messages = [...said, ...answers.items].sort((a, b) => a.created_at.localeCompare(b.created_at));
   if (!messages.length) return 0;
   const known = db.prepare("SELECT id, kind, content FROM memories WHERE archived = 0 AND status IN ('confirmed','proposed') ORDER BY id DESC LIMIT 60").all() as { id: number; kind: string; content: string }[];
   // Noté avant l'appel : un échec ne fait pas relire en boucle les mêmes messages.
-  meta.setMeta("memory_review_last", String(messages.at(-1)!.id));
+  if (said.length) meta.setMeta("memory_review_last", String(said.at(-1)!.id));
+  if (answers.lastQuestion) meta.setMeta("memory_review_last_question", String(answers.lastQuestion));
+  if (answers.lastApproval) meta.setMeta("memory_review_last_approval", String(answers.lastApproval));
   const answer = await think(reviewPrompt(messages, known));
   const items = parseReview(answer);
   const day = now.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "long" });
@@ -128,7 +161,7 @@ export function startMemoryReview(hub: Hub, think: (prompt: string) => Promise<s
     const last = Number(decisionsOf(db).meta("memory_review_last") ?? 0);
     const row = db.prepare("SELECT COUNT(*) AS n, MAX(created_at) AS at FROM messages WHERE chat_id = ? AND role = 'user' AND id > ?").get(OWNER_CHAT, last) as { n: number; at: string | null };
     const lastAny = db.prepare("SELECT MAX(created_at) AS at FROM messages WHERE chat_id = ?").get(OWNER_CHAT) as { at: string | null };
-    if (!reviewDue(row.n, lastAny.at ? parse(lastAny.at) : null, now())) return;
+    if (!reviewDue(row.n + newAnswers(db).items.length, lastAny.at ? parse(lastAny.at) : null, now())) return;
     // Pas pendant que Clark travaille : la conversation n'est pas finie.
     if (hub.deps.journal.unfinished().some((t) => t.chat_id === OWNER_CHAT)) return;
     busy = true;
