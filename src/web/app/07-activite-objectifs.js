@@ -384,7 +384,12 @@ $("#inbox").addEventListener("click", async (e) => {
   }
 });
 
+/** « À traiter » (ce qui attend l'utilisateur) ou « Journal » (en cours, notes, décisions, historique). */
+let inboxMode = "waiting";
+
 function renderInbox() {
+  const title = $("#t-inbox");
+  if (title) title.textContent = inboxMode === "waiting" ? "À traiter" : "Journal";
   const { checks, proposals } = state;
   const dev = state.dev ?? { tasks: [], groups: [] };
   const allReview = [...dev.tasks, ...(dev.groups ?? []).flatMap((g) => g.tasks)].filter((t) => t.status === "review");
@@ -443,7 +448,15 @@ function renderInbox() {
   const shown = waitingCount() - (allReview.length - review.length) - (allStopped.length - stopped.length);
   if (!waitingCount()) html = `<p class="empty-note">Rien ne t'attend. Les accords, questions, propositions et relectures arrivent ici.</p>${html}`;
   else if (!shown) html = `<p class="quiet">Rien ne correspond à « ${esc(activityFilter)} ».</p>${html}`;
-  html = `<h2 class="activity-group" id="h-waiting">À traiter${shown ? ` <span class="block-count is-hot">${shown}</span>` : ""}</h2>${html}`;
+  // « À traiter » ne montre que ce qui attend l'utilisateur ; le reste (en cours, notes, décisions,
+  // historique) est dans le Journal, une autre vue de la même page.
+  if (inboxMode === "waiting") {
+    const others = liveRows().filter((r) => r.s !== "review" && r.s !== "wait").length;
+    const notesNew = newNotesCount();
+    html += `<p class="inbox-journal-link"><a href="#journal">Journal</a> : ${[others ? `${others} en cours` : "", notesNew ? `${notesNew} nouvelle${notesNew > 1 ? "s" : ""} note${notesNew > 1 ? "s" : ""}` : "", "ce qui s'est passé, l'historique"].filter(Boolean).join(" · ")}</p>`;
+    return finishInbox(html);
+  }
+  html = "";
   const allLive = liveRows().filter((r) => r.s !== "review" && r.s !== "wait");
   const live = allLive.filter((r) => matches(r.label, r.meta));
   html += `<h2 class="activity-group" id="h-live">En cours${live.length ? ` <span class="block-count">${live.length}</span>` : ""}</h2>${
@@ -458,12 +471,16 @@ function renderInbox() {
   // Une pastille à zéro n'apprend rien : seules celles qui ont du contenu s'affichent, puis l'historique.
   const notesNew = newNotesCount();
   const pills = [
-    shown ? `<a href="#h-waiting" data-jump class="is-hot"><strong>${shown}</strong> à traiter</a>` : "",
+    shown ? `<a href="#a-traiter" class="is-hot"><strong>${shown}</strong> à traiter</a>` : "",
     live.length ? `<a href="#h-live" data-jump><strong>${live.length}</strong> en cours</a>` : "",
     notesNew ? `<a href="#h-notes" data-jump class="is-hot"><strong>${notesNew}</strong> nouvelle${notesNew > 1 ? "s" : ""} note${notesNew > 1 ? "s" : ""}</a>` : "",
     todayDecisions ? `<a href="#h-decisions" data-jump><strong>${todayDecisions}</strong> décision${todayDecisions > 1 ? "s" : ""} aujourd'hui</a>` : "",
   ].filter(Boolean);
-  if (pills.length) html = `<nav class="activity-summary" aria-label="Parties de l'activité">${pills.join("")}<a href="#h-history" data-jump>Historique</a></nav>${html}`;
+  if (pills.length) html = `<nav class="activity-summary" aria-label="Parties du journal">${pills.join("")}<a href="#h-history" data-jump>Historique</a></nav>${html}`;
+  finishInbox(html);
+}
+
+function finishInbox(html) {
   const root = $("#inbox");
   const keepQuestions = [...root.querySelectorAll("[data-question]")].filter((c) => {
     const i = c.querySelector("input");

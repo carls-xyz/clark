@@ -213,6 +213,15 @@ side.addEventListener("submit", async (ev) => {
  * Un moteur : complet dans Plugins, compact dans la fenêtre du moteur, « nu » en bas de la
  * barre latérale (modèle puis effort, sans quota). idp distingue les identifiants.
  */
+/** Dans le menu rapide : les 4 modèles les plus récents de chaque moteur (et celui choisi), le reste dans Réglages › Moteurs. */
+const MORE_MODELS = "__autres";
+function shortModels(engine, chosen) {
+  const list = engine.models ?? [];
+  const top = list.slice(0, 4);
+  const picked = chosen ? list.find((m) => m.id === chosen) : null;
+  return picked && !top.includes(picked) ? [...top, picked] : top;
+}
+
 function renderEngine(e, { compact = false, idp = "", bare = false } = {}) {
   if (bare) compact = true;
   const title = ENGINE_NAMES[e.name];
@@ -245,10 +254,11 @@ function renderEngine(e, { compact = false, idp = "", bare = false } = {}) {
            .map(
              (x) => `<optgroup label="${esc(ENGINE_NAMES[x.name] ?? x.name)}">
                <option value="${x.name}|"${x.name === e.name && !e.choice.model ? " selected" : ""}>${esc(ENGINE_NAMES[x.name] ?? x.name)} · par défaut</option>
-               ${(x.models ?? []).map((m) => `<option value="${x.name}|${esc(m.id)}"${x.name === e.name && m.id === e.choice.model ? " selected" : ""}>${esc(ENGINE_NAMES[x.name] ?? x.name)} · ${esc(m.name)}</option>`).join("")}
+               ${shortModels(x, x.name === e.name ? e.choice.model : null).map((m) => `<option value="${x.name}|${esc(m.id)}"${x.name === e.name && m.id === e.choice.model ? " selected" : ""}>${esc(ENGINE_NAMES[x.name] ?? x.name)} · ${esc(m.name)}</option>`).join("")}
              </optgroup>`,
            )
            .join("")}
+         <option value="${MORE_MODELS}">Autres modèles…</option>
        </select>`
       : "";
   const modelSelect = anySelect
@@ -297,6 +307,14 @@ side.addEventListener("change", (e) => {
 });
 
 async function saveEngineChoice(box, select) {
+  // « Autres modèles… » : la liste complète est dans Réglages › Moteurs ; le menu revient au choix actuel.
+  if (select.value === MORE_MODELS) {
+    select.value = [...select.options].find((o) => o.defaultSelected)?.value ?? select.options[0].value;
+    location.hash = "#reglages/moteurs";
+    $("#engine-pop")?.hidePopover?.();
+    renderView();
+    return;
+  }
   const name = box.dataset.engine;
   const engine = (state.engines ?? []).find((x) => x.name === name);
   const picked = box.querySelector("[data-engine-model]");

@@ -6138,11 +6138,9 @@ ui-menu-separator {
   align-items: baseline;
   gap: 6px;
   margin: 0 0 8px;
-  font-size: var(--fs-meta);
+  font-size: var(--fs-small);
   font-weight: 500;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .activity-meta {
@@ -6984,7 +6982,7 @@ ui-menu-separator {
   gap: 8px;
   margin: 0 0 4px;
   font-size: var(--fs-title);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .health-dot {
@@ -8264,4 +8262,41 @@ ui-menu-separator {
 
 .agent-mission::first-letter {
   text-transform: uppercase;
+}
+
+/* « À traiter » : un lien discret vers le Journal (en cours, notes, historique). */
+.inbox-journal-link {
+  margin: 24px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+
+.inbox-journal-link a {
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+/* ── Pages : un seul style de titre de section, et le même espace entre les sections ── */
+:is(.activity-sub, .dash-group-title, .code-group-title, .agents-group-title, .activity-group) {
+  font-size: var(--fs-small);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-2);
+}
+
+:is(.dash-group, .code-group, .agents-group) + :is(.dash-group, .code-group, .agents-group, .dash-chart-card) {
+  margin-top: 32px;
+}
+
+/* Les actions de l'en-tête (période, nouvelle tâche, actualiser, filtre) toujours à droite. */
+.view-head > :is(.dash-range, .code-new, .health-refresh):first-of-type {
+  margin-left: auto;
+}
+
+.code-new {
+  height: 32px;
+  padding: 0 12px;
 }
