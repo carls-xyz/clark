@@ -143,7 +143,7 @@ puis redémarre-moi. (Ou ajoute ANTHROPIC_API_KEY dans .env pour passer par l'AP
     return { text, costUsd: 0, status: "failed" };
   }
   journal.setStatus(taskId, "running");
-  journal.setAccess(taskId, opts.access ?? "write");
+  journal.setAccess(taskId, opts.access === "read" ? "read" : "write");
 
   const attempt = async (resume: string | undefined, modelOverride?: string): Promise<RunResult> => {
     let text = "";

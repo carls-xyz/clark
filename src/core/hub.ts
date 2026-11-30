@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Access } from "../policy/permissions.ts";
 import type { Approver } from "../policy/permissions.ts";
 import { askedText, checkAlertText, describeStep, MESSAGE_MARK, planRecovery, resumePrompt, uncertainSteps, type Task } from "../tasks/journal.ts";
 import { executeTask, type Deps, type RunResult } from "./agent.ts";
@@ -515,7 +516,7 @@ export function createHub(
     label: string,
     source = "clark",
     /** display : ce que le fil montre à la place de la consigne (la commande tapée, « /relances … »). */
-    opts: { onCreated?: (taskId: number) => void; access?: "read" | "write"; display?: string; engine?: EngineName; model?: string | null; effort?: string | null; images?: string[]; parentId?: number } = {},
+    opts: { onCreated?: (taskId: number) => void; access?: Access; display?: string; engine?: EngineName; model?: string | null; effort?: string | null; images?: string[]; parentId?: number } = {},
   ) => {
     // Longue pause (Réglages › Conversations) : ton message ouvre une nouvelle conversation, l'ancienne
     // reste dans la liste avec sa session. Pas pendant qu'une demande tourne encore dans celle-ci.
@@ -951,6 +952,8 @@ export function createHub(
     postAs: (chatId: number, text: string, agent: string, taskId?: number, kind: NotifyKind = "quiet") => say(chatId, text, "clark", taskId, kind, agent),
     /** Le moteur à utiliser pour un rôle (moteur par rôle, sinon le principal). */
     executorFor: (role: string) => engineFor(role),
+    /** Un moteur précis s'il est disponible (connecté, pas en limite), sinon null. */
+    executorNamed: (name: EngineName) => (executors[name] && connections[name]?.ready !== false && !limited(name) ? { name, wanted: name, execute: executors[name]! } : null),
 
     mails: () => store.outbox.pending(),
     google: () => (opts.googleStatus ?? googleStatus)(),
