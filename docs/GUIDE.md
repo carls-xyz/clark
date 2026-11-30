@@ -530,6 +530,8 @@ La réponse de l'agent s'affiche dans ta conversation, signée de son nom. Deux 
 
 Une suite automatique ne fait jamais d'envoi vers l'extérieur sans ton accord habituel.
 
+**Plafond d'agents.** Au plus 3 agents travaillent en même temps, toutes sortes confondues : tes demandes, les équipes, les délégations, les tâches de code et les tours de fond (Réglages › Moteurs, `CLARK_MAX_AGENTS`, de 1 à 10). Tes demandes et ce qu'elles lancent passent avant les tours de fond : un tour de fond déjà parti ne les fait jamais attendre, et la place suivante leur revient. Les tours de fond (veille, idées, brief, automatisations) attendent qu'une place se libère. Une demande qui attend la réponse d'une délégation lui laisse sa place, pour qu'elles ne s'attendent pas l'une l'autre.
+
 ## Questions et notifications
 
 **Questions.** Un agent (ou Clark seul) peut te poser une question au lieu de deviner, avec l'outil `ask_charles`. L'idée vient de l'orchestration d'Orca, sous licence MIT ; aucun code n'en a été copié.

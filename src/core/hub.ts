@@ -3,6 +3,7 @@ import type { Approver } from "../policy/permissions.ts";
 import { askedText, checkAlertText, describeStep, MESSAGE_MARK, planRecovery, resumePrompt, uncertainSteps, type Task } from "../tasks/journal.ts";
 import { executeTask, type Deps, type RunResult } from "./agent.ts";
 import { cleanTitle, NEW_CONVERSATION_NOTE, newConversationHours, OWNER_CHAT, titlePrompt, type Conversation, type Message, type Role } from "./conversation.ts";
+import { Slots } from "./slots.ts";
 import { createTeam, displayName, StaleAttempt, TEAM_LABEL, teamCheckText } from "./team.ts";
 import { resumeVerified } from "./recovery.ts";
 import { CHARLES_SOURCES } from "./reminders.ts";
@@ -134,7 +135,18 @@ export function createHub(
   // Anciennes critiques du binôme rangées par erreur dans la plage des automatisations.
   const moved = moveCritiqueChats(store.db);
   if (moved) console.log(`[clark] ${moved} fil(s) de critique déplacé(s) hors de la plage des automatisations`);
-  const execute = opts.execute ?? executeTask;
+  // Plafond global d'agents : chaque lancement d'agent, quel qu'il soit, attend sa place (src/core/slots.ts).
+  const slots = new Slots(store.db);
+  const gate = (fn: typeof executeTask): typeof executeTask =>
+    (async (d, taskId, o) => {
+      const release = await slots.acquire(taskId);
+      try {
+        return await fn(d, taskId, o);
+      } finally {
+        release();
+      }
+    }) as typeof executeTask;
+  const execute = gate(opts.execute ?? executeTask);
   const channels: Channel[] = [];
   const pending = new Map<string, Approval & { settle: (how: ApprovalOutcome) => void }>();
   const queues = new Map<number, Promise<unknown>>();
@@ -458,7 +470,10 @@ export function createHub(
   // « execute » reste celui du moteur de départ (les tests et la démo passent le leur).
   const startEngine = deps.config.engine;
   const mainEngine = () => deps.config.engine;
-  const executors: Partial<Record<EngineName, typeof executeTask>> = { ...opts.executors, [startEngine]: opts.executors?.[startEngine] ?? execute };
+  const executors: Partial<Record<EngineName, typeof executeTask>> = {
+    ...Object.fromEntries(Object.entries(opts.executors ?? {}).map(([k, fn]) => [k, fn ? gate(fn) : fn])),
+    [startEngine]: opts.executors?.[startEngine] ? gate(opts.executors[startEngine]!) : execute,
+  };
   const engineFor = (role: string) => {
     const wanted = deps.config.roleEngines[role as EngineRole] ?? mainEngine();
     const name = executors[wanted] ? wanted : mainEngine();
@@ -919,6 +934,9 @@ export function createHub(
     },
 
     /** Les tâches qu'un clic peut arrêter maintenant (pour /stop sur Telegram). */
+    /** Le plafond d'agents : qui travaille, qui attend sa place. */
+    agentSlots: () => slots.state(),
+
     stoppable(): { id: number; title: string }[] {
       return journal
         .unfinished()
