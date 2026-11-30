@@ -47,7 +47,7 @@ export const SETTINGS: SettingDef[] = [
     fallback: "",
     apply: "now",
   },
-  { key: "backup", env: "CLARK_BACKUP_ENGINE", label: "Moteur de secours", hint: "Quota d'un moteur atteint : l'autre prend le relais. Coupé : Claude et Codex ne servent qu'à ce que tu leur confies (binôme, rôles).", section: "Moteurs", type: "bool", fallback: "off", apply: "now" },
+  { key: "backup", env: "CLARK_BACKUP_ENGINE", label: "Moteur de secours", hint: "Quota d'un moteur atteint : l'autre prend le relais. Coupé : Claude et Codex ne servent qu'à ce que tu leur confies (relecture croisée, rôles).", section: "Moteurs", type: "bool", fallback: "off", apply: "now" },
   { key: "roles", env: "CLARK_ROLE_ENGINES", label: "Moteur par rôle", hint: "Pour un regard croisé : par exemple Codex rédige, Claude relit.", section: "Moteurs", type: "roles", fallback: "", apply: "now" },
   { key: "usdDay", env: "CLARK_MAX_USD_PER_DAY", label: "Dépense par jour ($)", hint: "Avec une clé API seulement (l'abonnement ne facture pas à l'appel).", section: "Dépense", type: "number", min: 0, max: 1000, fallback: "5", apply: "now" },
   { key: "usdTask", env: "CLARK_MAX_USD_PER_TASK", label: "Dépense par tâche ($)", hint: "Avec une clé API seulement.", section: "Dépense", type: "number", min: 0, max: 200, fallback: "1", apply: "now" },
@@ -57,7 +57,7 @@ export const SETTINGS: SettingDef[] = [
   { key: "autoSouvenirs", env: "CLARK_AUTO_SOUVENIRS", label: "Souvenirs", hint: "Retenir un fait nouveau (une correction te sera toujours demandée).", section: "Autonomie", type: "select", options: [["toi", "Tu confirmes"], ["lui", "Clark confirme, source notée"]], fallback: "toi", apply: "now" },
   { key: "autoMax", env: "CLARK_AUTO_MAX", label: "Décisions seul par jour", hint: "Au-delà, il te redemande jusqu'au lendemain.", section: "Autonomie", type: "int", min: 0, max: 50, fallback: "10", apply: "now" },
   { key: "autoResume", env: "CLARK_AUTO_RESUME", label: "Résumé du soir", hint: "Heure du résumé de ce qu'il a décidé seul. Vide : pas de résumé.", section: "Autonomie", type: "hour", fallback: "21", apply: "now" },
-  { key: "sandbox", env: "CLARK_SANDBOX", label: "Bac à sable des commandes (Claude)", hint: "Ne le coupe que pour un dépannage : les commandes shell auraient alors accès à tout ton Mac (avec ton accord à chaque fois).", section: "Sécurité", type: "bool", fallback: "on", apply: "now" },
+  { key: "sandbox", env: "CLARK_SANDBOX", label: "Zone protégée des commandes (Claude)", hint: "Ne le coupe que pour un dépannage : les commandes shell auraient alors accès à tout ton Mac (avec ton accord à chaque fois).", section: "Sécurité", type: "bool", fallback: "on", apply: "now" },
 ];
 
 export class Settings {

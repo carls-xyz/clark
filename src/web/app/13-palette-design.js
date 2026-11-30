@@ -3,12 +3,13 @@
 // la liste est refaite à chaque ouverture, depuis l'état du moment.
 
 const SETTINGS_KEYWORDS = {
-  general: "apparence thème sombre clair mascotte personnalité ton voix dictée whisper vocabulaire notifications telegram imessage heures calmes éveillé",
-  moteurs: "claude codex modèle effort quota",
-  connexions: "google gmail agenda telegram imessage navigateur mcp serveur outil plugins catalogue",
-  projets: "dépôt git worktree copie aperçu design",
-  automatisations: "planifier cron chaque jour",
-  avance: "veille brief dépense budget bac à sable commandes slash skills mémoire souvenirs publier sauvegarde exporter importer vps",
+  toi: "apparence thème sombre clair fond ascii mascotte personnalité ton voix dictée vocabulaire notifications telegram imessage heures calmes éveillé conversation",
+  seul: "autonomie veille tour d'idées brief résumé du soir automatisations planifier chaque jour décisions",
+  moteurs: "claude codex modèle effort quota secours moteur principal agents en même temps rôle",
+  connexions: "google gmail agenda telegram imessage obsidian coffre navigateur mcp serveur outil plugins catalogue",
+  code: "projets dépôt git copie aperçu design agents de code pr relecture",
+  memoire: "mémoire souvenirs sauvegarde restaurer exporter importer",
+  avance: "dépense budget zone protégée bac à sable sécurité commandes slash skills publier",
 };
 
 function paletteItem(value, label, meta = "", keywords = "") {

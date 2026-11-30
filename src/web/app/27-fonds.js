@@ -206,6 +206,19 @@ function bgFromImage(cols, rows, img, dark) {
   return out.join("\n");
 }
 
+/** Un petit aperçu en caractères d'un fond, pour le choisir dans les Réglages. */
+function fondThumb(choice) {
+  if (choice === "uni") return "";
+  if (choice === "image") return "   ┌──────┐\n   │ ton  │\n   │image │\n   └──────┘";
+  // Peut être appelée avant que ce fichier ait fini de se charger (Réglages ouverts au démarrage).
+  try {
+    const draw = BG_DRAW[choice];
+    return draw ? draw(30, 10, bgRandom(7 + choice.length * 131)) : "";
+  } catch {
+    return "";
+  }
+}
+
 let bgImage = null; // l'image décodée, gardée tant que la page est ouverte
 let bgImageSrc = "";
 
