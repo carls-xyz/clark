@@ -52,6 +52,12 @@ export class Delegations {
     if (!d) return undefined;
     return this.db.prepare("UPDATE delegations SET status = 'running' WHERE id = ? AND status = 'pending'").run(d.id).changes ? { ...d, status: "running" } : undefined;
   }
+  /** Au démarrage : plus personne n'attend les missions d'avant la coupure (le tour de Clark a été coupé aussi). */
+  abandonAll(reason: string): Delegation[] {
+    const open = this.db.prepare("SELECT * FROM delegations WHERE status IN ('pending', 'running')").all() as Delegation[];
+    this.db.prepare("UPDATE delegations SET status = 'failed', result = ? WHERE status IN ('pending', 'running')").run(reason);
+    return open;
+  }
   running(): Delegation[] {
     return this.db.prepare("SELECT * FROM delegations WHERE status = 'running'").all() as Delegation[];
   }

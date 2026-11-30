@@ -4,6 +4,7 @@ import { paths } from "../config.ts";
 import type { Access, Approver } from "../policy/permissions.ts";
 import { describeStep, uncertainSteps, type Step, type Task } from "../tasks/journal.ts";
 import { INCONCLUSIVE, resumeVerified } from "./recovery.ts";
+import { onStop, stopRunning, wasStopped } from "./stops.ts";
 import { nextBatch, parsePlan, plannerPrompt, stepLabel, stepPrompt, synthesisPrompt, type PlanStep } from "./plan.ts";
 import type { Deps, RunResult, executeTask } from "./agent.ts";
 
@@ -174,6 +175,8 @@ export function displayName(task: Pick<Task, "label" | "prompt">): string {
 
 /** Le résultat tardif d'une ancienne tentative : on l'ignore, la tentative en cours fait foi. */
 export class StaleAttempt extends Error {}
+/** L'utilisateur a arrêté l'équipe : aucun agent ne part plus. */
+class TeamHalted extends Error {}
 
 /** Un moteur prêt à exécuter un agent. */
 export type EngineChoice = { name: string; execute: typeof executeTask };
@@ -207,6 +210,8 @@ export function createTeam(o: {
       .filter((c) => c.label === label)
       .at(-1);
     if (existing?.status === "done") return existing.result ?? "";
+    // L'utilisateur a arrêté l'équipe : plus personne ne part.
+    if (wasStopped(parent.id)) throw new TeamHalted();
 
     const role = parseLabel(label).role;
     const access: Access = opts.access ?? (role ? ROLE_ACCESS[role] : "read");
@@ -317,6 +322,25 @@ export function createTeam(o: {
         throw failures.find((f) => f instanceof TeamStop && f.result.status === "needs_check") ?? failures[0];
       }
     }
+    // Boucle de relecture : un Relecteur qui demande des corrections renvoie le texte à son Rédacteur, puis
+    // relit la nouvelle version ; deux relectures au plus (MAX_REVIEWS). Sans elle, l'équipe finissait sur un
+    // « à corriger » que personne ne corrigeait, et l'utilisateur relançait toute l'équipe.
+    for (const rev of steps.filter((s) => s.role === "relecteur")) {
+      const writer = steps.find((s) => rev.dependsOn.includes(s.key) && s.role === "redacteur");
+      if (!writer) continue;
+      const inputsOf = (s: PlanStep) => s.dependsOn.map((d) => ({ step: steps.find((x) => x.key === d)!, result: results.get(d) ?? "" }));
+      for (let round = 2; round <= MAX_REVIEWS; round++) {
+        const verdict = parseVerdict(results.get(rev.key) ?? "");
+        if (verdict.ok) break;
+        const fixes = `\n\nCorrections demandées par ${rev.name} (relecture ${round - 1}) :\n${verdict.points.map((p) => `- ${p}`).join("\n") || "- (voir sa relecture)"}\n\nTa version précédente :\n${results.get(writer.key) ?? ""}`;
+        const draft = await agent(parent, `${stepLabel(writer.key)}:${round}`, () => stepPrompt(request, writer, inputsOf(writer), `equipe/${parent.id}/${writer.key}.md`) + fixes, { access: writer.access, name: writer.name, role: writer.role });
+        results.set(writer.key, draft);
+        keepRendering(parent.id, writer, draft);
+        const review = await agent(parent, `${stepLabel(rev.key)}:${round}`, () => stepPrompt(request, rev, inputsOf(rev), `equipe/${parent.id}/${rev.key}.md`), { access: rev.access, name: rev.name, role: rev.role });
+        results.set(rev.key, review);
+        keepRendering(parent.id, rev, review);
+      }
+    }
     const synthesis = await agent(
       parent,
       "synthese",
@@ -325,9 +349,19 @@ export function createTeam(o: {
     );
     keepRendering(parent.id, { key: "synthese", name: "Clark (synthèse)" }, synthesis);
     const team = steps.map((s) => `${s.name}${s.role === "temporaire" ? " (temporaire)" : ""}`).join(", ");
-    const text = `**Équipe :** ${team}\n\n${synthesis.trim()}`;
-    journal.finish(parent.id, "done", text, 0);
-    return { text, costUsd: 0, status: "done" };
+    // Un spécialiste qui n'a rien pu lire : la synthèse ne repose sur rien de vérifié. L'équipe le dit, et
+    // ne passe pas pour réussie si personne n'a rien pu lire.
+    const blind = journal
+      .children(parent.id)
+      .filter((c) => c.label !== "plan" && c.label !== "synthese" && c.status === "done")
+      .map((c) => ({ who: displayName(c), why: journal.blind(c.id) }))
+      .filter((b): b is { who: string; why: string[] } => b.why !== null);
+    const worked = steps.length - blind.length;
+    const warning = blind.length ? `**Attention :** ${blind.map((b) => `${b.who} n'a rien pu lire (${b.why.join(" ; ")})`).join(". ")}.\n\n` : "";
+    const text = `**Équipe :** ${team}\n\n${warning}${synthesis.trim()}`;
+    const status = blind.length && worked <= 0 ? "failed" : "done";
+    journal.finish(parent.id, status, status === "failed" ? `L'équipe n'a pas pu travailler.\n\n${text}` : text, 0);
+    return { text: status === "failed" ? `L'équipe n'a pas pu travailler.\n\n${text}` : text, costUsd: 0, status };
   }
 
   /** Déroule (ou reprend) le travail d'équipe. Rejouable : ce qui est fait est réutilisé. */
@@ -336,6 +370,10 @@ export function createTeam(o: {
     if (!parent) throw new Error(`Tâche ${parentId} introuvable`);
     journal.setStatus(parentId, "running");
     const request = parent.prompt;
+    // « Arrêter » sur l'équipe : ses agents en cours sont arrêtés, et aucun autre ne part.
+    const offStop = onStop(parentId, () => {
+      for (const c of journal.children(parentId)) if (c.status === "running") stopRunning(c.id);
+    });
 
     try {
       // Équipe commencée avant les plans (aucun plan, mais des agents) : on la finit telle quelle,
@@ -347,6 +385,12 @@ export function createTeam(o: {
       return plan.kind === "graph" ? await planned(parent, request, plan.steps) : await standard(parent, request);
     } catch (err) {
       if (err instanceof StaleAttempt) throw err;
+      if (wasStopped(parentId)) {
+        const kept = [...new Set(journal.children(parentId).filter((c) => c.status === "done").map(displayName))];
+        const text = `Arrêté à ta demande avant la fin.${kept.length ? ` Déjà terminé : ${kept.join(", ")}.` : ""}`;
+        journal.finish(parentId, "failed", text, 0);
+        return { text, costUsd: 0, status: "failed" };
+      }
       if (!(err instanceof TeamStop)) throw err;
       const who = displayName(err.child);
       if (err.result.status === "needs_check") {
@@ -363,6 +407,8 @@ export function createTeam(o: {
       const text = `L'équipe s'est arrêtée : ${who} n'a pas pu finir.\n\n${err.result.text}`;
       journal.finish(parentId, "failed", text, 0);
       return { text, costUsd: 0, status: "failed" };
+    } finally {
+      offStop(); // l'équipe finie, il n'y a plus rien à arrêter
     }
   }
 
