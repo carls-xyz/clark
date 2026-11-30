@@ -1,6 +1,6 @@
 import type { Access } from "../policy/permissions.ts";
 import { CATALOG, type CatalogRole } from "./plan.ts";
-import { customAgent, customAgents, customIdentity, isCustomRole } from "./custom-agents.ts";
+import { customAccess, customAgent, customAgents, customIdentity, isCustomRole } from "./custom-agents.ts";
 
 /**
  * Les agents de l'équipe comme contacts : l'utilisateur peut écrire directement au Chercheur,
@@ -35,7 +35,7 @@ export const isConversationAgent = (role: unknown): role is string => role === "
 
 /** L'équipe fixe, puis les agents créés par l'utilisateur (en lecture seule). */
 export function allContacts(): Contact[] {
-  return [...CONTACTS, ...customAgents().map((a) => ({ role: a.role, name: a.name, badge: a.specialty, mission: a.mission, access: "read" as Access }))];
+  return [...CONTACTS, ...customAgents().map((a) => ({ role: a.role, name: a.name, badge: a.specialty, mission: a.mission, access: customAccess(a) as Access }))];
 }
 
 /** Le message de l'utilisateur, adressé à un agent qu'il a créé. */

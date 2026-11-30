@@ -1,6 +1,6 @@
 import type { Hub } from "./hub.ts";
 import { CATALOG, type CatalogRole } from "./plan.ts";
-import { customAgent } from "./custom-agents.ts";
+import { customAccess, customAgent } from "./custom-agents.ts";
 import { NICKNAMES } from "./contacts.ts";
 import { agentLabel, delegationsOf, missionPrompt, type Delegation } from "./delegation.ts";
 import { startDevTask } from "../dev/runner.ts";
@@ -39,11 +39,13 @@ export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
   // Un agent perso lit seulement (fixé par le code) ; un agent supprimé entre-temps ne part pas.
   const custom = customAgent(role);
   if (!custom && !(role in CATALOG)) return delegations.finish(d.id, "failed", `L'agent « ${role} » n'existe plus.`);
-  const access = custom ? "read" : CATALOG[role as CatalogRole].access;
+  // Agent perso autorisé à écrire : chaque écriture passe par l'accord de l'utilisateur, sur Claude ; sinon lecture seule.
+  const claude = custom && customAccess(custom) === "ask" ? hub.executorNamed("claude") : null;
+  const access = custom ? (claude ? "ask" : "read") : CATALOG[role as CatalogRole].access;
   const name = custom ? custom.name : NICKNAMES[role as CatalogRole];
   const childId = journal.create(parent.chat_id, role, missionPrompt(role, d.mission), parent.id);
   delegations.setChild(d.id, childId);
-  const engine = hub.executorFor(role);
+  const engine = claude ?? hub.executorFor(role);
   if (engine.name) journal.setEngine(childId, engine.name);
   try {
     const r = await engine.execute(hub.deps, childId, {

@@ -128,8 +128,9 @@ export function summarize(toolName: string, input: Record<string, unknown>): str
  * Droit d'une tâche. « read » : aucune écriture, quel que soit le niveau de l'outil
  * (fichier, shell, mémoire). Appliqué par le code, pas par la consigne : c'est le cas
  * du Chercheur, du Relecteur, et de toute reprise qui vérifie une écriture incertaine.
+ * « ask » : écritures permises, mais chacune passe par l'accord de l'utilisateur (agents perso).
  */
-export type Access = "read" | "write";
+export type Access = "read" | "write" | "ask";
 
 export const READ_ONLY_REFUSAL =
   "Refusé : cet agent est en lecture seule. Il peut lire et chercher, pas écrire, modifier ni lancer de commande.";
@@ -158,7 +159,8 @@ export function createPolicy(opts: {
       return { behavior: "deny", message: READ_ONLY_REFUSAL };
     }
 
-    if (tier !== "ask") {
+    // « ask » (agent perso autorisé à écrire) : chaque écriture demande l'accord, même dans son dossier.
+    if (tier !== "ask" && !(access === "ask" && effectOf(toolName) === "write")) {
       journal.recordStep({ ...step, status: "running" });
       store.audit(toolName, tier, input);
       return { behavior: "allow", updatedInput: input };

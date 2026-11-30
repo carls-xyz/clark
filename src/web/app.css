@@ -8516,3 +8516,13 @@ ui-menu-separator {
 .refuse-panel .card-actions {
   margin-top: 8px;
 }
+
+.agent-rights {
+  margin: 0;
+  font: 400 var(--fs-meta) / 1.5 var(--mono);
+  color: var(--text-3);
+}
+
+.agent-form .agent-write {
+  font-weight: 400;
+}
