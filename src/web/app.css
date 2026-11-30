@@ -1100,8 +1100,8 @@ kbd {
 
 .steps li {
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto;
-  align-items: baseline;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
   gap: 8px;
   padding: 3px 0;
   color: var(--text-2);
@@ -7909,4 +7909,359 @@ ui-menu-separator {
 /* Avec un fond : la barre de gauche reste unie, pour que la liste se lise sans effort. */
 :root[data-fond]:not([data-fond="uni"]) :is(.rail, .sidebar, .list-pane) {
   background: var(--bg);
+}
+
+/* Icône d'une action (mémoire, coffre, agent, web…) : au trait, de la couleur du texte. */
+.step-icon {
+  flex: none;
+  color: var(--text-3);
+}
+
+.steps li[data-status="running"] .step-icon,
+.stage-log li[data-status="running"] .step-icon {
+  color: var(--accent-text);
+}
+
+/* Dans la conversation : les dernières actions de Clark et de ses agents, sous « Clark travaille ». */
+.stage-log {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  font: 400 var(--fs-meta) / 1.5 var(--mono);
+}
+
+.stage-log li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}
+
+.stage-log-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-log-text strong {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.stage-log-state {
+  color: var(--text-3);
+}
+
+.stage-log li[data-status="running"] .stage-log-state,
+.stage-log li[data-status="awaiting_approval"] .stage-log-state {
+  color: var(--accent-text);
+}
+
+.stage-log li[data-status="error"] .stage-log-state,
+.stage-log li[data-status="denied"] .stage-log-state {
+  color: var(--warn-text);
+}
+
+/* ── Code : tâches en cours (avec leurs dernières actions), à relire, terminées ── */
+
+.code-new {
+  margin-left: auto;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.code-group + .code-group {
+  margin-top: 32px;
+}
+
+.code-group-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.code-n {
+  font: 400 var(--fs-meta) / 1 var(--mono);
+  color: var(--text-3);
+}
+
+.code-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.code-title {
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.code-title:hover {
+  text-decoration: underline;
+}
+
+.code-meta,
+.code-row-meta {
+  margin: 4px 0 0;
+  font: 400 var(--fs-meta) / 1.5 var(--mono);
+  color: var(--text-3);
+}
+
+.code-row-meta a {
+  color: var(--accent-text);
+}
+
+.code-now {
+  margin: 10px 0 6px;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+
+.code-card .steps {
+  margin-top: 8px;
+}
+
+.code-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  padding: 12px 16px;
+}
+
+.code-row + .code-row {
+  border-top: 1px solid var(--line);
+}
+
+.code-row .tag {
+  align-self: start;
+}
+
+.code-row-meta,
+.code-row-summary {
+  grid-column: 1 / -1;
+}
+
+.code-row-summary {
+  font-size: var(--fs-small);
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-more {
+  margin-top: 8px;
+}
+
+/* Seul, avec ses actions : le bonhomme et « Clark travaille » sur une ligne, la liste dessous, sur toute la largeur. */
+.stage.solo:has(.stage-log) {
+  flex-wrap: wrap;
+}
+
+.stage.solo .stage-log {
+  flex: 1 0 100%;
+  margin-top: 4px;
+}
+
+/* ── Agents : les tiens (créer, modifier), puis l'équipe de Clark ── */
+
+.agents-group + .agents-group {
+  margin-top: 40px;
+}
+
+.agents-group-title {
+  margin: 0 0 12px;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.agents-empty {
+  margin-bottom: 12px;
+}
+
+.agents-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.agent-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.agent-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.agent-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.agent-id {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-name {
+  margin: 0;
+  font-weight: 500;
+}
+
+.agent-badge {
+  margin: 0;
+  font: 400 var(--fs-meta) / 1.5 var(--mono);
+  color: var(--text-3);
+}
+
+.agent-talk {
+  height: 30px;
+  padding: 0 10px;
+  font-size: var(--fs-meta);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.agent-mission {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+
+.agent-instructions {
+  font-size: var(--fs-small);
+}
+
+.agent-instructions summary {
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.agent-instructions p {
+  margin: 8px 0 0;
+  color: var(--text-2);
+}
+
+.agent-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.agent-actions .btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--fs-meta);
+}
+
+.agent-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.agent-form-title {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 500;
+}
+
+.agent-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.agent-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.agent-form :is(input, textarea) {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 400;
+}
+
+.agent-form textarea {
+  resize: vertical;
+}
+
+.agent-form :is(input, textarea):focus {
+  outline: none;
+  border-color: var(--focus);
+}
+
+.agent-form [aria-invalid="true"] {
+  border-color: var(--warn-text);
+}
+
+.agent-form .field-hint {
+  margin: 0;
+}
+
+.agent-form-error {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--warn-text);
+}
+
+.agent-form-actions {
+  display: flex;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .agent-form-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.agent-mission::first-letter {
+  text-transform: uppercase;
 }

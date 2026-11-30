@@ -1,12 +1,13 @@
 import type { Access } from "../policy/permissions.ts";
 import { CATALOG, type CatalogRole } from "./plan.ts";
+import { customAgent, customAgents, customIdentity, isCustomRole } from "./custom-agents.ts";
 
 /**
  * Les agents de l'équipe comme contacts : l'utilisateur peut écrire directement au Chercheur,
  * au Rédacteur… chacun dans ses propres conversations. Les droits restent ceux de l'équipe,
  * fixés par le code : seul le Rédacteur écrit, les autres lisent seulement.
  */
-export type Contact = { role: CatalogRole | "groupe" | null; name: string; badge: string; mission: string; access: Access };
+export type Contact = { role: CatalogRole | "groupe" | string | null; name: string; badge: string; mission: string; access: Access };
 
 /** Conversation de groupe : chaque spécialiste répond de son côté (idée reprise d'OpenBot). */
 export const GROUP_CONTACT: Contact = { role: "groupe", name: "Toute l'équipe", badge: "Avis croisés", mission: "donner chacun son avis, sans voir celui des autres", access: "read" };
@@ -30,7 +31,23 @@ export const CONTACTS: Contact[] = [
 ];
 
 export const isContactRole = (role: unknown): role is CatalogRole => typeof role === "string" && role in CATALOG;
-export const isConversationAgent = (role: unknown): role is CatalogRole | "groupe" => role === "groupe" || isContactRole(role);
+export const isConversationAgent = (role: unknown): role is string => role === "groupe" || isContactRole(role) || Boolean(customAgent(role));
+
+/** L'équipe fixe, puis les agents créés par l'utilisateur (en lecture seule). */
+export function allContacts(): Contact[] {
+  return [...CONTACTS, ...customAgents().map((a) => ({ role: a.role, name: a.name, badge: a.specialty, mission: a.mission, access: "read" as Access }))];
+}
+
+/** Le message de l'utilisateur, adressé à un agent qu'il a créé. */
+export function customDirectPrompt(role: string, text: string): string {
+  const a = customAgent(role);
+  if (!a) throw new Error(`Agent inconnu : ${role}`);
+  return `[Discussion directe — ${a.name}]
+Camille t'écrit directement, sans passer par Clark. ${customIdentity(a)}
+Réponds en ton nom, en restant dans ton rôle. Si la demande sort de ton rôle, dis-le et suggère d'en parler à Clark.
+
+Message de Camille : « ${text} »`;
+}
 
 /** Un membre du groupe répond à l'utilisateur : son avis à lui, sans voir celui des autres. */
 export function groupPrompt(role: CatalogRole, text: string, recent: { who: string; text: string }[]): string {
@@ -41,6 +58,7 @@ Camille a posé la question à toute l'équipe. Chacun répond de son côté, sa
 }
 
 export function contactOf(agent: string | null | undefined): Contact {
+  if (isCustomRole(agent)) return allContacts().find((c) => c.role === agent) ?? { role: agent, name: "Agent supprimé", badge: "", mission: "", access: "read" };
   return (agent && CONTACTS.find((c) => c.role === agent)) || CLARK_CONTACT;
 }
 

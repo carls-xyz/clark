@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { CATALOG, type CatalogRole } from "./plan.ts";
 import { NICKNAMES, SPECIALTIES } from "./contacts.ts";
+import { customAgent, customIdentity } from "./custom-agents.ts";
 
 /**
  * Clark chef d'orchestre : pendant son tour, il confie une mission à l'agent qui convient
@@ -9,7 +10,7 @@ import { NICKNAMES, SPECIALTIES } from "./contacts.ts";
  * dans un autre processus, et l'agent délégué doit tourner hors de la file de la conversation
  * (Clark l'occupe en attendant la réponse).
  */
-export type DelegationRole = CatalogRole | "code";
+export type DelegationRole = CatalogRole | "code" | string;
 export type Delegation = {
   id: number;
   task_id: number;
@@ -87,14 +88,25 @@ export function delegationsOf(db: DatabaseSync): Delegations {
   return d;
 }
 
-export const agentLabel = (role: DelegationRole) => `${NICKNAMES[role]} (${SPECIALTIES[role]})`;
+export const agentLabel = (role: DelegationRole) => {
+  const custom = customAgent(role);
+  if (custom) return `${custom.name} (${custom.specialty})`;
+  return `${NICKNAMES[role as CatalogRole | "code"] ?? role} (${SPECIALTIES[role as CatalogRole | "code"] ?? "agent"})`;
+};
 
 /** La consigne de l'agent délégué : sa mission, ses droits, et ce qu'il rend à Clark. */
-export function missionPrompt(role: CatalogRole, mission: string): string {
-  const c = CATALOG[role];
+export function missionPrompt(role: CatalogRole | string, mission: string): string {
+  const custom = customAgent(role);
+  if (custom)
+    return `[Mission de Clark — ${custom.name}]
+${customIdentity(custom)}
+Clark, le chef d'orchestre, te confie cette mission pour répondre à Camille. Fais-la, sans sortir de ton rôle, et rends un résultat clair et concis, avec tes sources quand il y en a. Si une information manque, dis-le au lieu d'inventer.
+
+Mission : ${mission}`;
+  const c = CATALOG[role as CatalogRole];
   const rights = c.access === "read" ? "Tu lis seulement : tu ne modifies aucun fichier." : "Tu peux écrire dans ton dossier de travail ; rien ne part vers l'extérieur sans l'accord de Camille.";
-  return `[Mission de Clark — ${NICKNAMES[role]}]
-Tu es ${NICKNAMES[role]}, le ${c.name} de l'équipe de Clark (${SPECIALTIES[role]}) : ton rôle est de ${c.mission}. ${rights}
+  return `[Mission de Clark — ${NICKNAMES[role as CatalogRole]}]
+Tu es ${NICKNAMES[role as CatalogRole]}, le ${c.name} de l'équipe de Clark (${SPECIALTIES[role as CatalogRole]}) : ton rôle est de ${c.mission}. ${rights}
 Clark, le chef d'orchestre, te confie cette mission pour répondre à Camille. Fais-la, sans sortir de ton rôle, et rends un résultat clair et concis, avec tes sources quand il y en a. Si une information manque, dis-le au lieu d'inventer.
 
 Mission : ${mission}`;
