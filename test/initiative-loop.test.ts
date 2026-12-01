@@ -128,10 +128,12 @@ test("mesure : tâche en échec → raté sans appeler le juge ; sans modèle �
 });
 
 test("bilan : taux par catégorie, et règles fixes « à éviter » / « ça marche »", () => {
-  const s = (o: Partial<CategoryStats>): CategoryStats => ({ category: "relance", proposed: 0, accepted: 0, declined: 0, notUseful: 0, finished: 0, reached: 0, feedback: 0, useful: 0, ...o });
+  const s = (o: Partial<CategoryStats>): CategoryStats => ({ category: "relance", proposed: 0, accepted: 0, declined: 0, notUseful: 0, decided: 0, pending: 0, finished: 0, reached: 0, feedback: 0, useful: 0, ...o });
   assert.equal(verdictOf(s({ proposed: 6, accepted: 6, finished: 6, reached: 5, feedback: 4, useful: 4 })), "marche");
   assert.equal(verdictOf(s({ proposed: 4, accepted: 4, feedback: 3, useful: 0 })), "eviter", "acceptées mais jugées pas utiles");
-  assert.equal(verdictOf(s({ proposed: 3, accepted: 0, declined: 3 })), "eviter", "toujours refusées");
+  assert.equal(verdictOf(s({ proposed: 3, accepted: 0, declined: 3, decided: 3 })), "eviter", "toujours refusées");
+  assert.equal(verdictOf(s({ proposed: 3, pending: 3 })), null, "trois en attente : rien à conclure");
+  assert.equal(verdictOf(s({ proposed: 4, accepted: 1, declined: 3, decided: 1 })), null, "refusées « pas maintenant » : ne comptent pas contre");
   assert.equal(verdictOf(s({ proposed: 2, declined: 2, notUseful: 2 })), "eviter", "deux « pas utile »");
   assert.equal(verdictOf(s({ proposed: 2, accepted: 2 })), null, "trop peu pour conclure");
   const [line] = statsLines([s({ category: "tri", proposed: 3, accepted: 1, declined: 2, notUseful: 2 })]);
@@ -146,6 +148,47 @@ test("bilan : taux par catégorie, et règles fixes « à éviter » / « ça ma
   }
   const [rel] = store.initiatives.stats(30);
   assert.deepEqual([rel.category, rel.proposed, rel.accepted, rel.reached, rel.useful], ["relance", 3, 3, 3, 3]);
+
+  // Trois propositions pas encore lues, puis deux « pas maintenant » et un « pas utile » : seul le dernier compte.
+  const other = new Store(":memory:");
+  const ids = ["Trier A", "Trier B", "Trier C"].map((t) => (other.initiatives.propose({ ...pr, title: t, category: "tri" }) as { id: number }).id);
+  let [tri] = other.initiatives.stats(30);
+  assert.deepEqual([tri.proposed, tri.pending, tri.decided], [3, 3, 0]);
+  assert.equal(verdictOf(tri), null, "en attente : pas « à éviter »");
+  other.initiatives.decide(ids[0], "declined", undefined, "pas_maintenant");
+  other.initiatives.decide(ids[1], "declined", undefined, "pas_maintenant");
+  other.initiatives.decide(ids[2], "declined", undefined, "pas_utile");
+  [tri] = other.initiatives.stats(30);
+  assert.deepEqual([tri.pending, tri.decided, tri.declined], [0, 1, 3]);
+  assert.equal(verdictOf(tri), null);
+});
+
+test("mesure : un modèle d'évaluation en panne est réessayé avec un délai qui double, puis « non évaluée »", async () => {
+  const { store, journal, hub } = setup();
+  const { id } = store.initiatives.propose(pr) as { id: number };
+  hub.decideInitiative(id, "accept");
+  await until(() => {
+    const t = store.initiatives.get(id)!.exec_task_id;
+    return t !== null && journal.get(t)?.status === "done";
+  });
+  let calls = 0;
+  const down = async () => {
+    calls++;
+    throw new Error("modèle indisponible");
+  };
+  let now = Date.now();
+  assert.equal(await measureInitiatives(hub, down, new Date(now)), 0);
+  assert.equal(await measureInitiatives(hub, down, new Date(now + 60_000)), 0, "une minute après : pas encore");
+  assert.equal(calls, 1);
+  for (let k = 0; k < 10 && store.initiatives.get(id)!.outcome === null; k++) {
+    now += 60 * 60_000; // une heure plus tard : le délai est passé
+    await measureInitiatives(hub, down, new Date(now));
+  }
+  assert.equal(calls, 5, "cinq essais, pas plus");
+  const i = store.initiatives.get(id)!;
+  assert.equal(i.outcome, "termine");
+  assert.match(i.outcome_note ?? "", /non évaluée/);
+  assert.deepEqual(store.initiatives.awaitingFeedback().map((x) => x.id), [id], "ton avis reste possible");
 });
 
 test("tour de veille : reçoit le bilan, les refus et ce qui a raté ; le bilan de la semaine va au Calendrier", () => {
