@@ -9209,3 +9209,33 @@ ui-menu-separator {
 .conv-move .conv-menu-actions {
   flex-wrap: wrap;
 }
+
+/* Liste des conversations : « Nouveau dossier » à côté du tri. */
+.threads-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.conv-new-folder {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+
+.conv-new-folder:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.conv-folder-form {
+  margin: 0 8px 8px;
+}

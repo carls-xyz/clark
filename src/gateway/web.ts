@@ -346,6 +346,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
     })(),
     conversationAgent: conversation.conversation(conversation.current(OWNER_CHAT))?.agent ?? null,
     conversations: conversation.list(OWNER_CHAT, 50).map((c) => ({ ...c, preview: c.preview ? short(plainPreview(c.preview), 120) : null })),
+    // Dossiers de conversations, même vides (créés depuis la liste).
+    folders: conversation.folders(OWNER_CHAT),
     obsidian: opts.obsidian?.status() ?? { vault: null, lastSync: null, error: null, notes: 0 },
     // Terminal (Mac seulement) : le dossier, s'il tourne, et les commandes que Clark propose.
     terminal: opts.terminal
@@ -2097,6 +2099,23 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       if (r === "invalid") throw new HttpError(400, "Donne un nom (80 caractères au plus).");
       if (r === "busy") throw new HttpError(409, "Clark est en train de répondre dans cette conversation : attends qu'il ait fini pour la supprimer.");
       return json(res, 200, { ok: true });
+    }
+
+    // Dossiers de conversations : en créer un (vide), ou en supprimer un (ses conversations en sortent).
+    if (path === "/api/conversation-folders") {
+      const name = typeof body.name === "string" ? body.name : "";
+      if (body.action === "create") {
+        const folder = hub.deps.conversation.addFolder(OWNER_CHAT, name);
+        if (!folder) throw new HttpError(400, "Donne un nom au dossier.");
+        hub.touch();
+        return json(res, 200, { ok: true, name: folder });
+      }
+      if (body.action === "delete") {
+        hub.deps.conversation.removeFolder(OWNER_CHAT, name);
+        hub.touch();
+        return json(res, 200, { ok: true });
+      }
+      throw new HttpError(400, "Action attendue : create ou delete");
     }
 
     // Sous-conversation depuis un message : ouverte tout de suite, avec le message d'origine en contexte.
