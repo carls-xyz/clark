@@ -35,6 +35,8 @@ function renderSettingsPage() {
     ...[...root.querySelectorAll("[data-project-settings][data-dirty]")].map((f) => `[data-project-settings="${f.dataset.projectSettings}"]`),
     ...(importPlan ? ["#import-box"] : []),
     ...engineKeep(root),
+    // Un identifiant en cours de saisie, un dépliant « Changer… » ouvert : gardés tels quels.
+    ...[...root.querySelectorAll("[data-env-form]")].filter((f) => f.dataset.dirty || f.contains(document.activeElement)).map((f) => `[data-env-form="${f.dataset.envForm}"]`),
     ...(mcpFormOpen ? ["#mcp-form"] : []),
     ...(autoFormOpen ? ["#auto-form"] : []),
     ...(commandFormOpen ? ["#command-form"] : []),

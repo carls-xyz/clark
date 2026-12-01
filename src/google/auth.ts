@@ -9,7 +9,8 @@ import { paths } from "../config.ts";
  * à sable de Codex ne peut pas lire ; il est rafraîchi tout seul.
  *
  * Il faut une fois un identifiant OAuth « application de bureau » (GOOGLE_CLIENT_ID et
- * GOOGLE_CLIENT_SECRET dans .env), puis `npm run google:login`.
+ * GOOGLE_CLIENT_SECRET, collés dans Réglages › Connexions), puis « Connecter Google » au même
+ * endroit (ou `npm run google:login`).
  */
 export const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/gmail.readonly",
@@ -67,8 +68,8 @@ export function disconnectGoogle() {
 
 /** Message à afficher quand Google n'est pas branché, avec la marche à suivre. */
 export function notConnectedText(): string {
-  if (!client()) return "Google n'est pas configuré : il manque GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET dans .env (voir docs/GUIDE.md, « Mail et agenda »).";
-  return `Google n'est pas connecté. Lance une fois dans un terminal, dans le dossier de Clark : ${GOOGLE_LOGIN_COMMAND}`;
+  if (!client()) return "Google n'est pas configuré : colle l'ID client et le code secret de ton identifiant Google dans Réglages › Connexions › Gmail et Google Agenda.";
+  return "Google n'est pas connecté : clique sur « Connecter Google » dans Réglages › Connexions (ou lance npm run google:login dans le dossier de Clark).";
 }
 
 // ── Connexion (utilisée par scripts/google-login.ts) ─────────────────────────
@@ -132,7 +133,7 @@ async function accessToken(fetchImpl: typeof fetch): Promise<string> {
   });
   const body = (await r.json()) as any;
   if (!r.ok) {
-    if (body.error === "invalid_grant") throw new GoogleNotConnected(`La connexion Google a expiré ou a été retirée. Reconnecte-toi : ${GOOGLE_LOGIN_COMMAND}`);
+    if (body.error === "invalid_grant") throw new GoogleNotConnected(`La connexion Google a expiré ou a été retirée. Reconnecte-le dans Réglages › Connexions (ou ${GOOGLE_LOGIN_COMMAND})`);
     throw new Error(`Google : rafraîchissement refusé (${body.error_description ?? body.error ?? r.status})`);
   }
   writeToken({ ...t, access_token: body.access_token, expires_at: Date.now() + body.expires_in * 1000, scope: body.scope ?? t.scope });
