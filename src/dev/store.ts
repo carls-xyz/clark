@@ -22,6 +22,9 @@ export const DEV_REVIEW_CHAT_BASE = 4_000_000;
 export const devReviewChat = (id: number) => DEV_REVIEW_CHAT_BASE + id;
 export const DEV_REVIEW_PREFIX = "devrev:";
 export const devReviewOfLabel = (label: string) => (label.startsWith(DEV_REVIEW_PREFIX) ? Number(label.slice(DEV_REVIEW_PREFIX.length)) || null : null);
+/** « Poser une question » depuis le fil d'une tâche : l'agent répond en lisant la copie (src/dev/thread.ts). */
+export const DEV_QUESTION_PREFIX = "devq:";
+export const devQuestionOfLabel = (label: string) => (label.startsWith(DEV_QUESTION_PREFIX) ? Number(label.slice(DEV_QUESTION_PREFIX.length)) || null : null);
 /**
  * 8 000 000 : en dehors des fils des automatisations (5 000 000 + id). Les deux plages
  * se chevauchaient : une automatisation reprenait la session de la critique du même numéro.
@@ -267,6 +270,8 @@ export type DevTask = {
   autopilot: number;
   /** Binôme en relais (src/dev/duo.ts) : étape, plans, plan commun, carnet, sessions de chacun (JSON). */
   duo: string | null;
+  /** Le fil de la tâche (src/dev/thread.ts) : questions, demandes de modification, messages, réponses (JSON). */
+  thread: string | null;
   /** Tâche de suivi d'une PR : « task:5 » ou « group:2 ». Accepter pousse sur la PR. */
   pr_of: string | null;
   /** Issue GitHub d'origine (« Closes #n » dans la PR). */
@@ -476,6 +481,8 @@ export class DevStore {
       // Un log, un diff, une étape de l'agent ne la touchent pas : « À traiter » trie sur elle.
       ["changed_at", "TEXT"],
       ["change_kind", "TEXT"],
+      // Le fil de la tâche : la discussion avec l'agent ou le binôme (src/dev/thread.ts).
+      ["thread", "TEXT"],
     ]) {
       const cols = db.prepare("PRAGMA table_info(dev_tasks)").all() as { name: string }[];
       if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE dev_tasks ADD COLUMN ${col} ${def}`);
@@ -778,7 +785,7 @@ export class DevStore {
         DevTask,
         | "status" | "error" | "summary" | "diff_stat" | "commit" | "tests" | "base_commit" | "rounds" | "pr_url" | "instruction" | "branch" | "worktree"
         | "engine" | "model" | "effort" | "attempts" | "depends_on" | "existing_branch" | "pr_of" | "issue_number" | "issue_url" | "pr_status" | "setup_log" | "at_round" | "agent_note" | "compare_with" | "pending_turn" | "merge_branch"
-        | "reviewer" | "review_rounds" | "review_state" | "review_notes" | "auto_continues" | "test_fixes" | "autopilot" | "blocked_on" | "arbiter" | "duo"
+        | "reviewer" | "review_rounds" | "review_state" | "review_notes" | "auto_continues" | "test_fixes" | "autopilot" | "blocked_on" | "arbiter" | "duo" | "thread"
       >
     >,
   ) {

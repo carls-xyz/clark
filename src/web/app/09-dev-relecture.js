@@ -379,7 +379,8 @@ side.addEventListener("submit", async (e) => {
   const card = retouch.closest("[data-dev]");
   const instruction = retouch.elements.instruction.value.trim();
   if (!instruction) return retouch.elements.instruction.focus();
-  retouch.querySelectorAll("button, input").forEach((el) => (el.disabled = true));
+  retouch.querySelectorAll("button, input, textarea").forEach((el) => (el.disabled = true));
+  retouch.querySelector(".inline-error")?.remove();
   try {
     const pick = designPick?.taskId === Number(card.dataset.dev) ? designPick : null;
     const design = pick ? { selector: pick.selector, html: pick.html, css: pick.css, page: pick.page, width: pick.width, shot: pick.shot?.file ?? null } : undefined;
@@ -392,7 +393,7 @@ side.addEventListener("submit", async (e) => {
   } catch (err) {
     retouch.insertAdjacentHTML("beforeend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
   } finally {
-    retouch.querySelectorAll("button, input").forEach((el) => (el.disabled = false));
+    retouch.querySelectorAll("button, input, textarea").forEach((el) => (el.disabled = false));
   }
 });
 
