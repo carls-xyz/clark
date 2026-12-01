@@ -113,7 +113,11 @@ function renderAutomations(list) {
                           ? `<a href="#dev/${r.dev.id}">tâche dev #${r.dev.id}</a> · ${devStatus[r.dev.status] ?? esc(r.dev.status ?? "?")}`
                           : r.task
                             ? lastStatus[r.task] ?? esc(r.task)
-                            : "lancée";
+                            : r.phase === "precheck"
+                              ? "pré-vérification en cours…"
+                              : r.phase === "launching"
+                                ? "lancement en cours…"
+                                : "lancée";
                   return `<li><span class="quiet">${when}</span><span>${what}</span></li>`;
                 })
                 .join("")}</ul></details>`

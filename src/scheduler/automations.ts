@@ -38,6 +38,8 @@ export type Automation = {
    * calendar : dans le calendrier, rien dans ta conversation (une veille, un point régulier).
    */
   thread: AutomationThread;
+  /** Son fil à elle (own, calendar), donné à la création et jamais réutilisé, même si l'id l'est. */
+  chat_id: number | null;
   created_at: string;
 };
 
@@ -52,6 +54,8 @@ export type AutomationRun = {
   slot: string | null;
   manual: number;
   status: "started" | "skipped" | "failed";
+  /** Où en est le lancement : precheck (pré-vérification), launching (tâche pas encore créée), null (tâche créée ou fini). */
+  phase: "precheck" | "launching" | null;
   note: string | null;
   task_id: number | null;
   dev_task_id: number | null;
@@ -60,7 +64,8 @@ export type AutomationRun = {
 
 /** Fil propre d'une automatisation (« own ») : en dehors des fils des objectifs et du dev. */
 export const AUTOMATION_CHAT_BASE = 5_000_000;
-export const automationChat = (id: number) => AUTOMATION_CHAT_BASE + id;
+/** Le fil d'une automatisation : le sien (chat_id), ou l'ancien calcul pour une ligne d'avant la colonne. */
+export const automationChat = (a: Pick<Automation, "id" | "chat_id">) => a.chat_id ?? AUTOMATION_CHAT_BASE + a.id;
 export const isAutomationChat = (chatId: number) => chatId >= AUTOMATION_CHAT_BASE && chatId < AUTOMATION_CHAT_BASE + 1_000_000;
 
 export const FREQUENCIES: Frequency[] = ["daily", "weekdays", "weekly", "hourly"];
@@ -221,8 +226,15 @@ export class Automations {
       ["effort", "TEXT"],
       ["precheck", "TEXT"],
       ["thread", "TEXT NOT NULL DEFAULT 'main'"],
+      ["chat_id", "INTEGER"],
     ])
       if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE automations ADD COLUMN ${col} ${def}`);
+    // Les automatisations d'avant gardent leur fil (5 000 000 + id) : leur contexte ne bouge pas.
+    db.exec(`UPDATE automations SET chat_id = ${AUTOMATION_CHAT_BASE} + id WHERE chat_id IS NULL`);
+    // Le dernier numéro de fil donné : SQLite peut réutiliser l'id d'une automatisation supprimée, pas ce compteur.
+    db.exec("CREATE TABLE IF NOT EXISTS automation_chat_seq (id INTEGER PRIMARY KEY CHECK (id = 1), last INTEGER NOT NULL)");
+    const runCols = db.prepare("PRAGMA table_info(automation_runs)").all() as { name: string }[];
+    if (!runCols.some((c) => c.name === "phase")) db.exec("ALTER TABLE automation_runs ADD COLUMN phase TEXT");
     // Anciennes automatisations : « équipe » cochée devient le type équipe.
     db.exec("UPDATE automations SET kind = CASE WHEN team = 1 THEN 'team' ELSE 'chat' END WHERE kind IS NULL");
   }
@@ -248,6 +260,34 @@ export class Automations {
    * Nouvelle automatisation. L'occurrence du moment, si elle tombe dans le délai de
    * rattrapage, est marquée faite : créer une automatisation ne la lance pas aussitôt.
    */
+  /**
+   * Un fil neuf : au-delà de tout ce qui a déjà servi (compteur, automatisations, tâches et messages
+   * de la plage), pour qu'une nouvelle automatisation ne reprenne jamais la session d'une ancienne.
+   */
+  private nextChat(): number {
+    const lo = AUTOMATION_CHAT_BASE;
+    const hi = AUTOMATION_CHAT_BASE + 1_000_000;
+    const max = (sql: string) => {
+      try {
+        return (this.db.prepare(sql).get(lo, hi) as { m: number | null } | undefined)?.m ?? lo;
+      } catch {
+        return lo; // table absente (base de test réduite)
+      }
+    };
+    const seq = (this.db.prepare("SELECT last FROM automation_chat_seq WHERE id = 1").get() as { last: number } | undefined)?.last ?? lo;
+    const used = Math.max(
+      seq,
+      max("SELECT MAX(chat_id) AS m FROM automations WHERE chat_id >= ? AND chat_id < ?"),
+      max("SELECT MAX(chat_id) AS m FROM tasks WHERE chat_id >= ? AND chat_id < ?"),
+      max("SELECT MAX(chat_id) AS m FROM messages WHERE chat_id >= ? AND chat_id < ?"),
+      max("SELECT MAX(chat_id) AS m FROM sessions WHERE chat_id >= ? AND chat_id < ?"),
+    );
+    const next = used + 1;
+    if (next >= hi) throw new Error("Plus de fil libre pour une automatisation");
+    this.db.prepare("INSERT INTO automation_chat_seq (id, last) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET last = excluded.last").run(next);
+    return next;
+  }
+
   create(i: AutomationInput, now = new Date()): number {
     const error = validateAutomation(i);
     if (error) throw new Error(error);
@@ -273,6 +313,7 @@ export class Automations {
         i.enabled === false ? 0 : 1,
       );
     const id = Number(r.lastInsertRowid);
+    this.db.prepare("UPDATE automations SET chat_id = ? WHERE id = ?").run(this.nextChat(), id);
     const slot = dueSlot(this.get(id)!, now);
     if (slot) this.db.prepare("UPDATE automations SET last_slot = ? WHERE id = ?").run(slot, id);
     this.changed();
@@ -319,13 +360,37 @@ export class Automations {
 
   // ── Exécutions ──
 
-  startRun(automationId: number, slot: string | null, manual: boolean): number {
-    const r = this.db.prepare("INSERT INTO automation_runs (automation_id, slot, manual, status) VALUES (?, ?, ?, 'started')").run(automationId, slot, manual ? 1 : 0);
+  startRun(automationId: number, slot: string | null, manual: boolean, phase: "precheck" | "launching" = "launching"): number {
+    const r = this.db.prepare("INSERT INTO automation_runs (automation_id, slot, manual, status, phase) VALUES (?, ?, ?, 'started', ?)").run(automationId, slot, manual ? 1 : 0, phase);
     this.changed();
     return Number(r.lastInsertRowid);
   }
 
-  updateRun(id: number, fields: Partial<Pick<AutomationRun, "status" | "note" | "task_id" | "dev_task_id">>) {
+  /** L'automatisation par son fil (pour nommer une demande d'accord venue de ce fil). */
+  byChat(chatId: number): Automation | undefined {
+    return this.db.prepare("SELECT * FROM automations WHERE chat_id = ?").get(chatId) as Automation | undefined;
+  }
+
+  /**
+   * Au démarrage : les exécutions coupées par un arrêt de Clark avant que leur tâche existe (pendant la
+   * pré-vérification, ou juste avant la création). Notées en échec ; leur occurrence est rendue, pour
+   * repartir si elle est encore dans le délai de rattrapage. Renvoie celles qui ont été coupées.
+   */
+  recoverInterrupted(): (AutomationRun & { name: string })[] {
+    const cut = this.db
+      .prepare("SELECT r.*, a.name AS name FROM automation_runs r JOIN automations a ON a.id = r.automation_id WHERE r.phase IS NOT NULL AND r.status = 'started' ORDER BY r.id")
+      .all() as (AutomationRun & { name: string })[];
+    for (const r of cut) {
+      const when = r.phase === "precheck" ? "pendant la pré-vérification" : "avant la création de sa tâche";
+      this.db.prepare("UPDATE automation_runs SET status = 'failed', phase = NULL, note = ? WHERE id = ?").run(`Interrompue par un arrêt de Clark ${when}. Relancée si elle est encore dans les temps.`, r.id);
+      // L'occurrence rendue : le planificateur la relance s'il est encore temps (délai de rattrapage).
+      if (r.slot) this.db.prepare("UPDATE automations SET last_slot = NULL WHERE id = ? AND last_slot = ?").run(r.automation_id, r.slot);
+    }
+    if (cut.length) this.changed();
+    return cut;
+  }
+
+  updateRun(id: number, fields: Partial<Pick<AutomationRun, "status" | "note" | "task_id" | "dev_task_id" | "phase">>) {
     const keys = Object.keys(fields) as (keyof typeof fields)[];
     if (!keys.length) return;
     this.db.prepare(`UPDATE automation_runs SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`).run(...keys.map((k) => (fields[k] ?? null) as any), id);

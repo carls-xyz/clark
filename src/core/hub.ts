@@ -28,7 +28,7 @@ import { formatReset, isStale, NEAR_LIMIT_PERCENT, tightest, type Quota } from "
 import { ENGINE_ROLES, type EngineName, type EngineRole } from "../config.ts";
 import { canStop, stopRunning } from "./stops.ts";
 import { notifyAllowed, type NotifyKind } from "./notify.ts";
-import { AUTOMATION_CHAT_BASE, isAutomationChat } from "../scheduler/automations.ts";
+import { isAutomationChat } from "../scheduler/automations.ts";
 import { DECLINE_LABEL, SNOOZE_DAYS, type DeclineKind } from "./initiatives.ts";
 import { createSleepWatch, type SleepWatch } from "./sleep.ts";
 import { IMPROVE_SNOOZE_DAYS, launchImprovement, type ImprovementAction } from "./improve.ts";
@@ -882,7 +882,7 @@ export function createHub(
             : isGoalChat(a.chatId) && !a.agent
               ? { ...a, agent: `Objectif #${goalOfChat(a.chatId)}` }
               : isAutomationChat(a.chatId) && !a.agent
-                ? { ...a, agent: `Automatisation « ${store.automations.get(a.chatId - AUTOMATION_CHAT_BASE)?.name ?? "?"} »` }
+                ? { ...a, agent: `Automatisation « ${store.automations.byChat(a.chatId)?.name ?? "?"} »` }
                 : a,
         );
     },
