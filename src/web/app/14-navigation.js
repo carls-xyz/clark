@@ -146,9 +146,10 @@ const matchesList = (...texts) => !listQuery.trim() || texts.some((t) => t && ma
 
 /** Les conversations : épinglées, non lues, puis toutes les autres. */
 let convFolder = "";
+let folderFormOpen = false; // le petit formulaire « Nouveau dossier » est ouvert
 function renderConversationList() {
   const all = state.conversations ?? [];
-  const folders = [...new Set(all.map((c) => c.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  const folders = state.folders ?? [...new Set(all.map((c) => c.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
   if (convFolder && !folders.includes(convFolder)) convFolder = "";
   const list = convFolder ? all.filter((c) => c.folder === convFolder) : all;
   // Affichée en ce moment (l'ouverte, ou une passée qu'on relit) : sa ligne est mise en avant, sans non-lus.
@@ -180,11 +181,76 @@ function renderConversationList() {
     .map(([k, v]) => `<option value="${k}"${k === convSort ? " selected" : ""}>${v}</option>`)
     .join("")}</select>`;
   const filter = folders.length ? `<select class="conv-sort" id="conv-folder" aria-label="Dossier de conversations"><option value="">Tous les dossiers</option>${folders.map((name) => `<option value="${esc(name)}"${name === convFolder ? " selected" : ""}>${esc(name)}</option>`).join("")}</select>` : "";
-  return `${all.length ? `<div class="threads-title threads-title-row">${filter || "<span>Conversations</span>"}${sorter}</div>` : ""}
+  const newFolder = `<button type="button" class="conv-new-folder" data-folder-new aria-label="Nouveau dossier" title="Nouveau dossier"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h3l1.4 1.5h5.8c.6 0 1.1.5 1.1 1.1v6.4c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" /><path d="M8 7v4M6 9h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" /></svg></button>`;
+  const folderForm = folderFormOpen
+    ? `<form class="conv-rename conv-folder-form" data-folder-form>
+        <label class="visually-hidden" for="new-folder-name">Nom du nouveau dossier</label>
+        <input id="new-folder-name" name="name" maxlength="60" autocomplete="off" placeholder="Nom du dossier" />
+        <button type="submit" class="btn primary">Créer</button>
+        <button type="button" class="btn ghost" data-folder-cancel>Annuler</button>
+      </form>`
+    : "";
+  // Un dossier choisi : il peut être vide (créé à l'instant), et se supprime d'ici.
+  const folderFoot = convFolder
+    ? `${list.length ? "" : `<p class="threads-empty">Dossier vide. Range une conversation ici depuis son menu « … ».</p>`}<p class="threads-empty"><button type="button" class="link" data-folder-delete>Supprimer le dossier « ${esc(convFolder)} »</button></p>`
+    : "";
+  return `${all.length ? `<div class="threads-title threads-title-row">${filter || "<span>Conversations</span>"}<span class="threads-tools">${newFolder}${sorter}</span></div>${folderForm}` : ""}
     ${pinned.length ? `<p class="threads-title">Épinglées</p>${pinned.map(row).join("")}` : ""}
     ${unread.length ? `<p class="threads-title">Non lues <span class="threads-count">${unread.length}</span></p>${unread.map(row).join("")}` : ""}
-    ${rest.length ? rest.map(row).join("") : listQuery.trim() && !pinned.length && !unread.length ? `<p class="threads-empty">Rien ne correspond.</p>` : ""}`;
+    ${rest.length ? rest.map(row).join("") : listQuery.trim() && !pinned.length && !unread.length ? `<p class="threads-empty">Rien ne correspond.</p>` : ""}
+    ${folderFoot}`;
 }
+
+// « Nouveau dossier » : un nom, et le dossier existe (vide) ; il est choisi tout de suite pour qu'on le voie.
+$("#threads").addEventListener("click", async (e) => {
+  if (e.target.closest("[data-folder-new]")) {
+    folderFormOpen = true;
+    renderThreads();
+    return $("#new-folder-name")?.focus();
+  }
+  if (e.target.closest("[data-folder-cancel]")) {
+    folderFormOpen = false;
+    return renderThreads();
+  }
+  const del = e.target.closest("[data-folder-delete]");
+  if (del) {
+    const name = convFolder;
+    if (!(await ask(`Supprimer le dossier « ${name} » ?`, "Ses conversations en sortent ; elles ne sont pas effacées.", "Supprimer"))) return;
+    del.disabled = true;
+    try {
+      await post("/api/conversation-folders", { action: "delete", name });
+      convFolder = "";
+    } catch (err) {
+      del.disabled = false;
+      del.insertAdjacentHTML("afterend", ` <span class="inline-error" role="alert">${esc(err.message)}</span>`);
+    }
+  }
+});
+
+$("#threads").addEventListener("submit", async (e) => {
+  const form = e.target.closest("[data-folder-form]");
+  if (!form) return;
+  e.preventDefault();
+  const input = form.elements.name;
+  if (!input.value.trim()) return input.focus();
+  try {
+    const r = await post("/api/conversation-folders", { action: "create", name: input.value });
+    folderFormOpen = false;
+    convFolder = r.name;
+    if (!state.folders?.includes(r.name)) state.folders = [...(state.folders ?? []), r.name].sort((a, b) => a.localeCompare(b, "fr"));
+    renderThreads();
+  } catch (err) {
+    form.querySelector(".inline-error")?.remove();
+    form.insertAdjacentHTML("beforeend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
+  }
+});
+
+$("#threads").addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && e.target.closest("[data-folder-form]")) {
+    folderFormOpen = false;
+    renderThreads();
+  }
+});
 
 $("#threads").addEventListener("change", (e) => {
   if (e.target.id !== "conv-folder") return;
@@ -224,6 +290,8 @@ function renderThreads() {
   const nav = $("#threads");
   // Un nom en cours de frappe n'est pas effacé par une mise à jour.
   if (renamingId !== null && nav.contains(document.activeElement) && document.activeElement.closest("[data-conv-rename]")) return;
+  // Un nom de dossier en cours de frappe non plus.
+  if (folderFormOpen && nav.contains(document.activeElement) && document.activeElement.closest("[data-folder-form]") && $("#new-folder-name")?.value) return;
   const key = focusKey(nav);
   nav.innerHTML = html;
   restoreFocus(nav, key);
