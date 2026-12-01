@@ -534,7 +534,8 @@ export async function collect(hub: Hub, id: number) {
     return;
   }
   // Binôme en relais : chaque tour réussi enchaîne l'étape suivante (plan commun, relais, vérification).
-  if (run?.status === "done" && t.duo) {
+  // Une fois le binôme fini, une retouche est un tour ordinaire : tests, puis « à relire » (sinon elle restait « en cours »).
+  if (run?.status === "done" && t.duo && readDuo(t)?.phase !== "done") {
     store.dev.update(id, { summary: run.result, diff_stat: stat });
     await duoAfterTurn(hub, id, run.result ?? "", duoDeps);
     return;
