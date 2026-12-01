@@ -20,6 +20,7 @@ let dashError = "";
 let dashForm = null; // null (fermé), "chiffre" ou "libre"
 let dashFormError = "";
 let dashRendered = "";
+let dashQuotaRendered = "";
 
 function saveDashPrefs() {
   try {
@@ -72,6 +73,49 @@ function dashStat(m) {
   </button>`;
 }
 
+/** Un anneau de quota : la part utilisée, qui se remplit à l'ouverture. */
+function dashRing(pct, engine, label, reset) {
+  const R = 26;
+  const C = 2 * Math.PI * R;
+  const used = Math.max(0, Math.min(100, pct));
+  const end = C * (1 - used / 100);
+  const grow = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const level = used >= 100 ? " is-full" : used >= 90 ? " is-near" : "";
+  return `<div class="dash-ring${level}" data-engine="${engine}">
+    <svg viewBox="0 0 64 64" width="72" height="72" role="img" aria-label="${esc(`${label} : ${used} % utilisés`)}">
+      <circle class="dash-ring-track" cx="32" cy="32" r="${R}" />
+      <circle class="dash-ring-fill" cx="32" cy="32" r="${R}" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${(grow ? C : end).toFixed(2)}" transform="rotate(-90 32 32)">${
+        grow ? `<animate attributeName="stroke-dashoffset" from="${C.toFixed(2)}" to="${end.toFixed(2)}" dur="0.9s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines=".22 1 .36 1" />` : ""
+      }</circle>
+      <text x="32" y="36" text-anchor="middle" class="dash-ring-value">${used} %</text>
+    </svg>
+    <p class="dash-ring-label">${esc(label)}</p>
+    ${reset ? `<p class="dash-ring-reset">${esc(reset)}</p>` : ""}
+  </div>`;
+}
+
+/** La recharge, court : « recharge 03:48 » aujourd'hui, sinon « recharge 6 déc. ». */
+function dashReset(at) {
+  if (!at) return "";
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return "";
+  const same = d.toDateString() === new Date().toDateString();
+  return same ? `recharge ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}` : `recharge ${d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`;
+}
+
+/** Les quotas utilisés de Claude et de Codex : un anneau par fenêtre, comme dans Moteurs. */
+function dashQuotas() {
+  const engines = (state.engines ?? []).filter((e) => e.quota?.windows?.length);
+  if (!engines.length) return "";
+  const rings = engines.flatMap((e) =>
+    e.quota.windows.map((w) => dashRing(Math.round(w.usedPercent), e.name, `${ENGINE_NAMES[e.name] ?? e.name} · ${w.label.replace(/^Fenêtre de /, "")}`, dashReset(w.resetsAt))),
+  );
+  return `<section class="dash-quotas" aria-labelledby="dash-quotas-title">
+    <h2 id="dash-quotas-title">Quotas utilisés</h2>
+    <div class="dash-rings">${rings.join("")}</div>
+  </section>`;
+}
+
 /** Le graphique principal : une barre par jour pour la mesure choisie, aujourd'hui en couleur. */
 function dashChart() {
   const d = dashData;
@@ -106,14 +150,21 @@ function dashChart() {
   const ticks = rows
     .map((r, i) => (i % every === 0 || i === rows.length - 1) && !(i !== rows.length - 1 && rows.length - 1 - i < every / 2) ? `<text x="${padL + step * i + step / 2}" y="${H - 6}" class="dash-axis" text-anchor="middle">${esc(dashDayLabel(r.day, { day: "numeric", month: "short" }))}</text>` : "")
     .join("");
+  // Les barres montent une à une à l'ouverture (animation SVG : pas de style en ligne), sauf « Réduire les animations ».
+  const grow = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const base = padT + plotH;
   const bars = rows
     .map((r, i) => {
       const v = r[m];
       const x = padL + step * i + (step - barW) / 2;
       const h = v > 0 ? Math.max(2, (v / top) * plotH) : 0;
       const label = `${dashDayLabel(r.day)} : ${dashNum(v, m)}`;
+      const begin = `${Math.min(i * 0.025, 0.9).toFixed(3)}s`;
+      const anim = grow && h
+        ? `<animate attributeName="height" from="0" to="${h}" begin="${begin}" dur="0.6s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines=".22 1 .36 1" /><animate attributeName="y" from="${base}" to="${base - h}" begin="${begin}" dur="0.6s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines=".22 1 .36 1" />`
+        : "";
       return `<g class="dash-bar${r.day === d.today ? " is-today" : ""}" data-dash-day="${i}">
-        ${h ? `<rect x="${x}" y="${padT + plotH - h}" width="${barW}" height="${h}" rx="${Math.min(4, barW / 2)}" />` : ""}
+        ${h ? `<rect x="${x}" y="${grow ? base : base - h}" width="${barW}" height="${grow ? 0 : h}" rx="${Math.min(4, barW / 2)}">${anim}</rect>` : ""}
         <rect class="dash-hit" x="${padL + step * i}" y="${padT}" width="${step}" height="${plotH}"><title>${esc(label)}</title></rect>
       </g>`;
     })
@@ -229,7 +280,17 @@ function renderDashboard() {
   // Le reste de l'état change souvent (tâches, messages) : on ne redessine que si le tableau a changé,
   // pour ne pas perdre une saisie en cours.
   const key = JSON.stringify([dashData?.today, dashData?.range, dashData?.rows?.length, dashPrefs, dashForm, dashFormError, dashError, dashLoading && !dashData, dashData?.goals]);
-  if (key === dashRendered) return;
+  // Un nouveau relevé de quota ne redessine que les anneaux (le graphique ne remonte pas ses barres).
+  const quotaKey = JSON.stringify((state.engines ?? []).map((e) => (e.quota?.windows ?? []).map((w) => [Math.round(w.usedPercent), w.resetsAt])));
+  if (key === dashRendered) {
+    if (quotaKey !== dashQuotaRendered) {
+      dashQuotaRendered = quotaKey;
+      box.querySelector(".dash-quotas")?.remove();
+      box.querySelector(".dash-duo")?.insertAdjacentHTML("beforeend", dashQuotas());
+    }
+    return;
+  }
+  dashQuotaRendered = quotaKey;
   dashRendered = key;
   for (const b of document.querySelectorAll("[data-dash-range]")) b.setAttribute("aria-pressed", String(Number(b.dataset.dashRange) === dashPrefs.range));
   if (!dashData) {
@@ -247,7 +308,7 @@ function renderDashboard() {
       <h2 class="dash-group-title" id="dash-outside">En dehors</h2>
       <div class="dash-stats">${DASH_OUTSIDE.map(dashStat).join("")}</div>
     </section>
-    ${dashChart()}
+    <div class="dash-duo">${dashChart()}${dashQuotas()}</div>
     <section class="dash-group" aria-labelledby="dash-goals">
       <div class="dash-goals-head">
         <h2 class="dash-group-title" id="dash-goals">Mes objectifs</h2>
