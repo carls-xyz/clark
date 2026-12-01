@@ -1,5 +1,6 @@
 import type { LoginEngine, Logins } from "../engines/login.ts";
-import { duoView } from "../dev/duo.ts";
+import { addThread, askDevTask, noteChangeRequest, noteDevTask, readThread, whoName } from "../dev/thread.ts";
+import { duoView, readDuo } from "../dev/duo.ts";
 import type { Terminal } from "../terminal/terminal.ts";
 import { attachmentContext, pickPath } from "../core/attachments.ts";
 import { arbiterOf, arbitrate, reviewNotes } from "../dev/binome.ts";
@@ -310,6 +311,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       reviewer: t.reviewer,
       // Binôme en relais : l'étape, qui joue, le plan commun et le carnet.
       duo: duoView(t),
+      // Le fil de la tâche : questions, demandes de modification, messages et réponses.
+      thread: readThread(t).map((e) => ({ ...e, name: whoName(e.who) })),
       reviewRounds: t.review_rounds,
       reviewState: t.review_state,
       reviewing: Boolean(t.reviewer) && t.status === "working" && journal.unfinished().some((x) => x.label === `${DEV_REVIEW_PREFIX}${t.id}`),
@@ -1794,8 +1797,16 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       if (body.action === "retouch") {
         const design = readDesignPick(id, body.design);
         if (design && "error" in design) throw new HttpError(400, design.error);
-        return devReply(retouchDevTask(hub, id, String(body.instruction ?? ""), design));
+        const instruction = String(body.instruction ?? "");
+        // Une réponse à la question du binôme passe aussi par là : notée comme telle dans le fil.
+        const answering = readDuo(store.dev.get(id) ?? { duo: null })?.phase === "question";
+        const r = retouchDevTask(hub, id, instruction, design);
+        if (r === "done") answering ? addThread(hub, id, { who: "toi", kind: "message", text: `Réponse à votre question : ${instruction.trim()}` }) : noteChangeRequest(hub, id, instruction);
+        return devReply(r);
       }
+      // Le fil : une question (réponse sans toucher la copie), ou un message pendant le travail.
+      if (body.action === "ask") return devReply(askDevTask(hub, id, String(body.text ?? "")));
+      if (body.action === "note") return devReply(noteDevTask(hub, id, String(body.text ?? "")));
       if (body.action === "preview") {
         if (!opts.preview) throw new HttpError(409, "Aperçu indisponible");
         // Un serveur de dev peut mettre du temps à démarrer : l'état suit dans l'interface.

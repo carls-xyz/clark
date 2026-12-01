@@ -1,4 +1,5 @@
 import { duoAfterTurn, duoAnswer, newDuo, readDuo, startDuo, type DuoDeps } from "./duo.ts";
+import { addThread, takePendingMessages } from "./thread.ts";
 import type { Access } from "../policy/permissions.ts";
 import { doneAccepting, startAccepting } from "./accepting.ts";
 import { announceDev, crossReview } from "./binome.ts";
@@ -454,7 +455,9 @@ export async function runTurn(hub: Hub, id: number, prompt: string, images: stri
     if (project && existsSync(t.worktree)) await linkSharedDirs(project, t.worktree).catch(() => {});
     const label = `${DEV_LABEL_PREFIX}${id}`;
     // Retour à un tour précédent : l'agent le sait avant de reprendre (sa conversation a vu la suite).
-    const full = t.agent_note ? `${t.agent_note}\n\n${prompt}` : prompt;
+    // Les messages laissés dans le fil pendant le travail partent avec ce tour.
+    const messages = takePendingMessages(hub, id);
+    const full = [t.agent_note, messages, prompt].filter(Boolean).join("\n\n");
     await hub.enqueue(devChat(id), full, label, label, {
       onCreated: () => store.dev.update(id, { pending_turn: null }),
       ...(t.engine === "claude" || t.engine === "codex" ? { engine: t.engine } : {}),
@@ -563,6 +566,9 @@ export async function collect(hub: Hub, id: number) {
   }
   if (run?.status === "done") {
     store.dev.update(id, { status: "review", summary: run.result, diff_stat: stat });
+    // La synthèse de l'agent, dans le fil : ce qu'il a fait, sans la ligne BILAN.
+    const said = (run.result ?? "").replace(/\n?\s*BILAN\s*:.*$/is, "").trim();
+    if (said) addThread(hub, id, { who: run.engine === "codex" ? "codex" : "claude", kind: "synthese", text: said.length > 6000 ? `${said.slice(0, 5999)}…` : said });
     if (t.group_id) void warnConflicts(hub, id);
     const what = diff.files.length ? `${diff.files.length} fichier${diff.files.length > 1 ? "s" : ""} (+${diff.added} −${diff.removed})` : "aucun fichier changé";
     if (t.compare_with) await compareNotice(hub, id);
@@ -676,6 +682,8 @@ export function unblockDevTask(hub: Hub, id: number): DevOutcome {
   const t = hub.deps.store.dev.get(id);
   if (!t) return "missing";
   if (t.status !== "failed" || !t.blocked_on) return "already";
+  // Question du binôme : « Laisse-les choisir » n'est pas une réponse, ils tranchent eux-mêmes.
+  if (readDuo(t)?.phase === "question") return duoAnswer(hub, id, null, duoDeps) ? "done" : "already";
   if (isDeferredDevTestBlock(t.blocked_on)) {
     if (!hub.deps.store.dev.project(t.project_id)?.test_command) {
       return { error: "Ton accord ne change pas les permissions de l'agent. Configure une commande de test pour ce projet, puis reprends la tâche." };
