@@ -314,3 +314,15 @@ test("idées d'avant la sorte design : la colonne est ajoutée, elles deviennent
   assert.equal(again.ideas.get(1)!.kind, "projet");
   again.db.close();
 });
+
+test("idées à trier : creuser une idée ne la fait pas remonter (la carte voisine ne glisse pas sous le pointeur)", () => {
+  const store = new Store(":memory:");
+  const a = (store.ideas.add(idea("Brouillons modifiables")) as { id: number }).id;
+  const b = (store.ideas.add(idea("Deux niveaux typographiques")) as { id: number }).id;
+  const order = () => store.ideas.list().map((i) => i.id);
+  assert.deepEqual(order(), [b, a]);
+  store.ideas.setStatus(a, "digging");
+  assert.deepEqual(order(), [b, a], "même ordre pendant qu'elle est creusée");
+  store.ideas.setStatus(a, "kept");
+  assert.deepEqual(order(), [b, a], "gardée : après celles à trier");
+});

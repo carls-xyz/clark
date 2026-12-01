@@ -1,3 +1,4 @@
+import { isAccepting } from "./accepting.ts";
 import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -192,6 +193,7 @@ async function integrateGroupNow(hub: Hub, id: number): Promise<DevOutcome> {
   if (g.status !== "running") return "already";
   const tasks = store.dev.groupTasks(id);
   if (tasks.some((t) => !["accepted", "discarded"].includes(t.status))) return { error: "Accepte ou jette d'abord chaque sous-tâche." };
+  if (tasks.some((t) => isAccepting(t.id))) return { error: "Une sous-tâche finit d'être acceptée : réessaie dans un instant." };
   const commits = tasks.filter((t) => t.status === "accepted" && t.commit);
   if (!commits.length) return { error: "Aucune sous-tâche acceptée avec des changements." };
   const p = store.dev.project(g.project_id)!;
