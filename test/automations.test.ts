@@ -9,7 +9,8 @@ import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { TEAM_LABEL } from "../src/core/team.ts";
 import { startWeb } from "../src/gateway/web.ts";
 import { Store } from "../src/memory/store.ts";
-import { Automations, dueSlot, nextRunText, scheduleText, validateAutomation, type Automation } from "../src/scheduler/automations.ts";
+import { DatabaseSync } from "node:sqlite";
+import { automationChat, Automations, dueSlot, nextRunText, scheduleText, validateAutomation, type Automation } from "../src/scheduler/automations.ts";
 import { runDueAutomations } from "../src/scheduler/cron.ts";
 import { launchAutomation } from "../src/scheduler/automation-run.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
@@ -51,6 +52,7 @@ const auto = (over: Partial<Automation>): Automation => ({
   effort: null,
   precheck: null,
   thread: "main",
+  chat_id: null,
   created_at: "",
   ...over,
 });
@@ -197,4 +199,42 @@ test("interface : créer, couper, lancer maintenant, supprimer", async () => {
   } finally {
     await web.close();
   }
+});
+
+test("fil d'une automatisation : jamais réutilisé, même quand SQLite réutilise l'id", () => {
+  const db = new DatabaseSync(":memory:");
+  const list = new Automations(db);
+  const input = { name: "Veille", prompt: "Fais la veille", frequency: "daily" as const, time: "09:00", thread: "own" as const };
+  list.create(input);
+  const b = list.create({ ...input, name: "Point" });
+  const oldChat = automationChat(list.get(b)!);
+  list.remove(b);
+  const c = list.create({ ...input, name: "Nouvelle" });
+  assert.equal(c, b, "SQLite a bien réutilisé l'id");
+  assert.notEqual(automationChat(list.get(c)!), oldChat, "mais pas le fil : pas de session héritée");
+  assert.equal(list.byChat(automationChat(list.get(c)!))?.name, "Nouvelle");
+});
+
+test("exécution coupée pendant la pré-vérification : notée au redémarrage, l'occurrence est rendue", () => {
+  const db = new DatabaseSync(":memory:");
+  const list = new Automations(db);
+  const now = paris("2026-11-19", "08:00");
+  const id = list.create({ name: "Point", prompt: "Fais le point", frequency: "daily", time: "09:00", precheck: "true" }, now);
+  const at = paris("2026-11-19", "09:01");
+  const slot = dueSlot(list.get(id)!, at)!;
+  assert.ok(list.claimSlot(id, slot));
+  const run = list.startRun(id, slot, false, "precheck");
+  // Clark s'arrête ici ; au redémarrage :
+  const cut = list.recoverInterrupted();
+  assert.deepEqual(cut.map((r) => [r.id, r.name, r.phase]), [[run, "Point", "precheck"]]);
+  const [r] = list.runs(id, 1);
+  assert.equal(r.status, "failed");
+  assert.equal(r.phase, null);
+  assert.match(r.note ?? "", /pré-vérification/);
+  assert.equal(dueSlot(list.get(id)!, paris("2026-11-19", "09:30")), slot, "encore dans les temps : elle repart");
+  assert.deepEqual(list.recoverInterrupted(), [], "une seule fois");
+  // Une exécution dont la tâche existe n'est jamais touchée.
+  const ok = list.startRun(id, null, true, "launching");
+  list.updateRun(ok, { task_id: 7, phase: null });
+  assert.deepEqual(list.recoverInterrupted(), []);
 });

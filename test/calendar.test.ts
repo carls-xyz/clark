@@ -72,7 +72,7 @@ test("calendrier : le compte rendu reste hors de ta conversation et se lit au jo
   const [run] = store.automations.runs(id, 1);
   await until(() => run.task_id !== null && journal.get(run.task_id!)?.status === "done");
   await new Promise((r) => setTimeout(r, 50));
-  assert.equal(chats.at(-1), automationChat(id), "tourne dans son propre fil");
+  assert.equal(chats.at(-1), automationChat(store.automations.get(id)!), "tourne dans son propre fil");
   assert.equal(conversation.recent(OWNER_CHAT).length, before, "rien dans ta conversation");
 
   const at = store.automations.runs(id, 1)[0].created_at;

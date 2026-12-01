@@ -17,7 +17,7 @@ test("fils à part : aucune conversation n'en partage une autre (numéros 1 à 9
     ["plan de groupe", devGroupChat],
     ["relecture", devReviewChat],
     ["critique", devCritiqueChat],
-    ["automatisation", automationChat],
+    ["automatisation", (id) => automationChat({ id, chat_id: null })],
   ];
   const owner = new Map<number, string>([
     [OWNER_CHAT, "ta conversation"],

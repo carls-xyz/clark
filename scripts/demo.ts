@@ -809,7 +809,7 @@ if (!store.automations.list().some((a) => a.thread === "calendar")) {
     const stamp = at.toISOString().slice(0, 19).replace("T", " ");
     const run = store.automations.startRun(id, null, false);
     if (report) {
-      const task = journal.create(automationChat(id), "chat", "Fais la veille du soir");
+      const task = journal.create(automationChat(store.automations.get(id)!), "chat", "Fais la veille du soir");
       journal.finish(task, "done", report, 0);
       store.automations.updateRun(run, { task_id: task });
       store.db.prepare("UPDATE tasks SET created_at = ?, updated_at = ? WHERE id = ?").run(stamp, stamp, task);
