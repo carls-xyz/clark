@@ -59,3 +59,17 @@ test("env : la vue ne renvoie jamais un secret", () => {
   delete process.env.TELEGRAM_BOT_TOKEN;
   delete process.env.CLARK_IMESSAGE_SELF;
 });
+
+test("env : une variable écrite deux fois est remplacée (ou retirée) partout, pas seulement la première", () => {
+  const file = tmp();
+  writeFileSync(file, "TELEGRAM_OWNER_ID=1\nCLARK_ENGINE=claude\nexport TELEGRAM_OWNER_ID=2\n");
+  setEnvVars({ TELEGRAM_OWNER_ID: "3" }, [], file);
+  assert.equal(readFileSync(file, "utf8"), "TELEGRAM_OWNER_ID=3\nCLARK_ENGINE=claude\n");
+  delete process.env.TELEGRAM_OWNER_ID;
+  process.loadEnvFile(file);
+  assert.equal(process.env.TELEGRAM_OWNER_ID, "3");
+  writeFileSync(file, "TELEGRAM_OWNER_ID=1\nTELEGRAM_OWNER_ID=2\n");
+  setEnvVars({ TELEGRAM_OWNER_ID: null }, [], file);
+  assert.equal(readFileSync(file, "utf8").includes("TELEGRAM_OWNER_ID"), false);
+  delete process.env.TELEGRAM_OWNER_ID;
+});
