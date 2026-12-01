@@ -520,7 +520,8 @@ export async function collect(hub: Hub, id: number) {
   }
   // L'agent dit lui-même qu'il a échoué ou qu'il est bloqué : pas de relecture d'un travail raté.
   const report = parseDevReport(run?.result);
-  if (run?.status === "done" && (report.outcome === "failed" || report.outcome === "blocked")) {
+  const deferredTests = report.outcome === "blocked" && Boolean(p.test_command) && isDeferredDevTestBlock(report.reason);
+  if (run?.status === "done" && !deferredTests && (report.outcome === "failed" || report.outcome === "blocked")) {
     const why = `${report.outcome === "blocked" ? "l'agent est bloqué" : "l'agent dit avoir échoué"}${report.reason ? ` : ${short(report.reason, 200)}` : ""}`;
     const blocked = report.outcome === "blocked" ? (report.reason?.trim() || "ton accord pour continuer") : null;
     store.dev.update(id, { status: "failed", error: why, diff_stat: stat, summary: run.result, blocked_on: blocked });
@@ -665,10 +666,22 @@ export function retouchDevTask(hub: Hub, id: number, instruction: string, design
 /** Ce qu'attend l'agent, sans le « accord de Charles pour » qu'il écrit souvent en tête. */
 export const blockedNeed = (s: string) => s.replace(/^\s*(?:l'|un |ton |son )?accord de Charles\s*(?:pour|:)\s*/i, "").trim() || s.trim();
 
+/** Uniquement le cas où le bilan attribue le blocage de la vérification aux permissions locales. */
+export function isDeferredDevTestBlock(reason: string | null): boolean {
+  const text = reason?.trim() ?? "";
+  return /^(?:(?:la )?suite (?:complète|de tests)|(?:les )?tests complets) (?:non vérifié[e]s?|non lancé[e]s?|impossible[s]? à lancer)\s*[,;:—-]\s*(?:accès (?:au dossier )?refusé par l['’]environnement|permissions? (?:du bac à sable|de l['’]environnement))[.!]?$/i.test(text);
+}
+
 export function unblockDevTask(hub: Hub, id: number): DevOutcome {
   const t = hub.deps.store.dev.get(id);
   if (!t) return "missing";
   if (t.status !== "failed" || !t.blocked_on) return "already";
+  if (isDeferredDevTestBlock(t.blocked_on)) {
+    if (!hub.deps.store.dev.project(t.project_id)?.test_command) {
+      return { error: "Ton accord ne change pas les permissions de l'agent. Configure une commande de test pour ce projet, puis reprends la tâche." };
+    }
+    return retouchDevTask(hub, id, "Reprends la copie et termine ton travail. Si seule la suite complète est inaccessible dans ton environnement, note la limite et conclus « BILAN : réussi » si le travail est terminé. Clark se charge des tests configurés du projet. Signale tout test réellement en échec.");
+  }
   return retouchDevTask(
     hub,
     id,

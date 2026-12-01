@@ -988,7 +988,7 @@ test("binôme en relais : deux plans, plan commun validé, Claude puis Codex éc
         assert.equal(readFileSync(join(opts.cwd!, "a.txt"), "utf8"), "A\n");
         writeFileSync(join(opts.cwd!, "a.txt"), "A!\n");
         writeFileSync(join(opts.cwd!, "b.txt"), "B");
-        text = "CARNET : b.txt écrit, a.txt complété.\nBILAN : réussi";
+        text = "CARNET : b.txt écrit, a.txt complété.\nBILAN : bloqué — suite complète non vérifiée, accès au dossier refusé par l’environnement";
       } else if (kind === "vérification du travail intégré") {
         assert.match(p, /b\.txt/, "la vérification voit le diff complet");
         text = verifyAnswer;
@@ -1001,7 +1001,7 @@ test("binôme en relais : deux plans, plan commun validé, Claude puis Codex éc
       return { text, costUsd: 0, status: "done" };
     }) as unknown as typeof executeTask;
   const hub = createHub({ config, store, journal, conversation }, { execute: fake("claude"), executors: { claude: fake("claude"), codex: fake("codex") } });
-  const p = (await addProject(hub, { name: "duo", path: dir })) as any;
+  const p = (await addProject(hub, { name: "duo", path: dir, testCommand: "test -f a.txt && test -f b.txt" })) as any;
   assert.ok(p.ok, JSON.stringify(p));
 
   hub.setConnection("codex", { ready: false, account: null, problem: "pas connecté" });
@@ -1028,6 +1028,8 @@ test("binôme en relais : deux plans, plan commun validé, Claude puis Codex éc
   // Chacun reprend sa propre conversation : Codex ne reçoit jamais la session de Claude.
   assert.ok(calls.filter((c) => c.engine === "codex" && c.resume).every((c) => c.resume!.startsWith("session-codex")));
   const t = store.dev.get(r.id)!;
+  assert.equal(t.blocked_on, null);
+  assert.equal(JSON.parse(t.tests!).ok, true);
   assert.equal(readFileSync(join(t.worktree, "a.txt"), "utf8"), "A!\n");
   assert.equal(readFileSync(join(t.worktree, "b.txt"), "utf8"), "B\n");
   const view = (await import("../src/dev/duo.ts")).duoView(t)!;
