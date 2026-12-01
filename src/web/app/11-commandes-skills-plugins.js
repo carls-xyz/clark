@@ -378,7 +378,7 @@ function renderPluginReview(r) {
               <pre class="command-prompt">${m.transport === "stdio" ? esc([m.command, ...(m.args ?? [])].join(" ")) : esc(m.url ?? "")}</pre>
               ${
                 (m.vars ?? []).length
-                  ? `<p class="quiet">Variables : ${m.vars.map((v) => `<code>${esc(v.name)}</code> ${v.set ? "renseignée" : "à mettre dans .env"}`).join(", ")}</p>`
+                  ? `<p class="quiet">Variables : ${m.vars.map((v) => `<code>${esc(v.name)}</code> ${v.set ? "renseignée" : "à renseigner après l'installation, sur sa carte dans Connexions"}`).join(", ")}</p>`
                   : ""
               }
               ${m.fixed.map((f) => `<p class="quiet">${esc(f)}</p>`).join("")}

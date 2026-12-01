@@ -14,7 +14,8 @@ export type ObsidianLink = {
 };
 import { JournalError } from "../core/daily-journal.ts";
 import { createDashboard, RANGES, type Dashboard, type Range } from "../core/dashboard.ts";
-import { googleStatus } from "../google/auth.ts";
+import { disconnectGoogle, finishLogin, googleStatus, startLogin } from "../google/auth.ts";
+import { envView, setEnvVars } from "../core/env-file.ts";
 import { listEvents } from "../google/calendar.ts";
 import { NEW_CONVERSATION_NOTE } from "../core/conversation.ts";
 import { allContacts, isConversationAgent } from "../core/contacts.ts";
@@ -37,7 +38,7 @@ import { cachedHealth, type HealthReport } from "../core/health.ts";
 import { paths } from "../config.ts";
 import { CATEGORY_LABEL, DECLINE_KINDS, type DeclineKind } from "../core/initiatives.ts";
 import { verdictOf } from "../core/initiative-loop.ts";
-import { accessRules, refusal, tailscaleInfo } from "./access.ts";
+import { accessRules, cameFromAfar, refusal, tailscaleInfo } from "./access.ts";
 import type { Message } from "../core/conversation.ts";
 import { launchAutomation } from "../scheduler/automation-run.ts";
 import { TEAM_LABEL } from "../core/team.ts";
@@ -248,6 +249,9 @@ const prView = (s: PrStatus) => ({
 const short = (text: string, n: number) => (text.length > n ? `${text.slice(0, n)}…` : text);
 
 /** Ce que l'interface affiche, reconstruit depuis la base et le hub à chaque changement. */
+/** Les variables que déclarent les outils externes ajoutés : réglables aussi depuis l'interface. */
+const mcpVarNames = (store: Store) => store.mcp.list().flatMap((m) => [...m.envVars, ...(m.tokenVar ? [m.tokenVar] : [])]);
+
 export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => HealthReport; demo?: boolean; voice?: WebVoice; voices?: string[]; browser?: BrowserService; messages?: MessagesService; plugins?: Plugins; settings?: Settings; preview?: PreviewService; engineLogin?: EngineLogin; terminal?: Terminal; obsidian?: ObsidianLink } = {}) {
   const { config, store, journal, conversation } = hub.deps;
   const loginView = (name: LoginEngine, ready: boolean | null) => {
@@ -549,6 +553,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       enabled: m.enabled,
       check: m.check,
     })),
+    // Variables réglables depuis l'interface (Connexions, Moteurs) : renseignées ou non, jamais un secret.
+    env: envView(mcpVarNames(store)),
     // Mail et agenda : la connexion Google, et les mails qui attendent ton accord, en entier.
     google: (() => {
       const g = hub.google();
@@ -832,6 +838,8 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
   const origins = access.origins;
   // Une session de l'interface reste soumise aux contrôles d'accès locaux et Tailscale.
   const browserSession = `clark_browser=${randomBytes(24).toString("hex")}`;
+  // Connexion Google lancée depuis l'interface : Google revient sur /oauth/google de ce Mac.
+  let googleLogin: { state: string; verifier: string; redirect: string; at: number } | null = null;
   // Tailscale lu une fois (puis à la demande) : pour la carte « Accès depuis le téléphone ».
   let tailscale = tailscaleInfo();
   const streams = new Set<ServerResponse>();
@@ -892,6 +900,27 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         }
         res.writeHead(200, headers);
         res.end(readFileSync(resolve(PUBLIC, file[0])));
+        return;
+      }
+      // Retour de Google après « Connecter Google » : le jeton est gardé dans data/google/, puis une page simple.
+      if (path === "/oauth/google") {
+        const page = (title: string, text: string) =>
+          `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:16px -apple-system,system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 16px"><h1 style="font-size:20px">${title}</h1><p>${text}</p>`;
+        const pending = googleLogin;
+        const code = url.searchParams.get("code");
+        res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": "text/html; charset=utf-8" });
+        if (!pending || Date.now() - pending.at > 10 * 60_000 || url.searchParams.get("state") !== pending.state || !code) {
+          res.end(page("Connexion annulée", "Clark n'est pas connecté à Google. Ferme cet onglet et relance « Connecter Google » dans Réglages › Connexions."));
+          return;
+        }
+        googleLogin = null;
+        try {
+          const email = await finishLogin(code, pending.verifier, pending.redirect);
+          hub.touch();
+          res.end(page("Clark est connecté", `Gmail et Google Agenda${email ? ` (${email.replace(/[<>&"]/g, "")})` : ""} sont branchés. Tu peux fermer cet onglet.`));
+        } catch (err) {
+          res.end(page("Connexion refusée", (err instanceof Error ? err.message : String(err)).replace(/[<>&"]/g, "")));
+        }
         return;
       }
       // Une conversation passée, pour la relire avant de la reprendre.
@@ -1355,6 +1384,34 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       if ("error" in r) throw new HttpError(400, r.error);
       hub.touch();
       return json(res, 200, r);
+    }
+
+    // Identifiants et adresses de .env, réglés depuis l'interface : sur ce Mac seulement, jamais depuis le téléphone.
+    if (path === "/api/env" || path.startsWith("/api/google/")) {
+      if (cameFromAfar(req.headers, access)) throw new HttpError(403, "À faire depuis le Mac où tourne Clark.");
+      if (path === "/api/env") {
+        const values = body.values && typeof body.values === "object" ? (body.values as Record<string, unknown>) : {};
+        const r = setEnvVars(values, mcpVarNames(store));
+        if ("error" in r) throw new HttpError(400, r.error);
+        hub.touch();
+        return json(res, 200, r);
+      }
+      if (path === "/api/google/login") {
+        const redirect = `http://127.0.0.1:${opts.port}/oauth/google`;
+        try {
+          const l = startLogin(redirect);
+          googleLogin = { state: l.state, verifier: l.verifier, redirect, at: Date.now() };
+          return json(res, 200, { url: l.url });
+        } catch (err) {
+          throw new HttpError(409, err instanceof Error ? err.message : String(err));
+        }
+      }
+      if (path === "/api/google/disconnect") {
+        disconnectGoogle();
+        hub.touch();
+        return json(res, 200, { ok: true });
+      }
+      throw new HttpError(404, "Introuvable");
     }
 
     if (path === "/api/notify") {

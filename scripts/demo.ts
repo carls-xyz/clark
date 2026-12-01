@@ -65,6 +65,8 @@ const DEMO_LOGIN = process.env.CLARK_DEMO_LOGIN === "1";
 const DEMO_SITE_PORT = port + 2;
 // CLARK_DEMO_DB : une deuxième démo à côté de la première, sans partager sa base.
 const dbPath = process.env.CLARK_DEMO_DB || join(paths.root, "data/demo.db");
+// La démo n'écrit jamais dans le vrai .env : ce qu'on y règle va dans un fichier à côté de sa base.
+process.env.CLARK_ENV_FILE ||= `${dbPath}.env`;
 if (process.argv.includes("--reset")) for (const f of ["", "-wal", "-shm"]) rmSync(dbPath + f, { force: true });
 const fresh = !existsSync(dbPath);
 const store = new Store(dbPath);

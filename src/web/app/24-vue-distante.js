@@ -84,8 +84,13 @@ function renderBrowserGuard(data) {
   });
   $("#browser-journal").innerHTML = rows.length ? `<ul class="health-list">${rows.join("")}</ul>` : `<p class="quiet">Rien encore.</p>`;
   $("#browser-rules").innerHTML = (data.rules ?? [])
-    .map((g) => `<details class="health-history"><summary>${esc(g.name)} · ${g.domains.length} · ${g.source === "defaut" ? "défaut Clark" : "CLARK_BROWSER_BLOCK"}</summary>${g.domains.length ? `<p class="health-error">${g.domains.map(esc).join(", ")}</p>` : `<p class="quiet">Aucun ajout.</p>`}</details>`)
+    .map((g) => `<details class="health-history"><summary>${esc(g.name)} · ${g.domains.length} · ${g.source === "defaut" ? "défaut Clark" : "tes ajouts"}</summary>${g.domains.length ? `<p class="health-error">${g.domains.map(esc).join(", ")}</p>` : `<p class="quiet">Aucun ajout.</p>`}</details>`)
     .join("");
+  // Le formulaire des ajouts : reconstruit seulement quand on n'est pas en train d'y écrire.
+  const box = $("#browser-block-form");
+  const form = box.querySelector("[data-env-form]");
+  if (!form || (!form.dataset.dirty && !form.contains(document.activeElement)))
+    box.innerHTML = envForm("browser-block", [["CLARK_BROWSER_BLOCK", "Sites à bloquer en plus", { placeholder: "exemple.com, autre-site.fr", hint: "Séparés par des virgules ; leurs sous-domaines aussi. Vide : seulement ceux de Clark." }]]);
 }
 
 $("#remote-url").addEventListener("submit", (e) => {

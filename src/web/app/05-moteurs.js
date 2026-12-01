@@ -134,7 +134,8 @@ function renderLogin(e) {
       ${e.canRestart ? `<div class="card-actions"><button type="button" class="btn primary" data-restart>Redémarrer Clark</button></div>` : `<p class="quiet">Redémarre Clark : <code>scripts/service.sh restart</code></p>`}
     </div>`;
   }
-  if (e.ready) return "";
+  // Connecté : la clé d'API, si elle est enregistrée, reste visible pour pouvoir la retirer.
+  if (e.ready) return state.env?.[API_KEYS[e.name]?.[0]]?.set ? `<div class="engine-login" data-engine-login-box>${apiKeyHelp(e.name)}</div>` : "";
   if (!l || l.status === "failed") {
     return `<div class="engine-login" data-engine-login-box>
       ${l?.error ? `<p class="inline-error" role="alert">${esc(l.error)}</p>` : `<p class="quiet">Pas connecté.${e.problem && !cmd && e.problem !== "not_checked" ? ` ${esc(e.problem)}` : ""}</p>`}
@@ -160,13 +161,15 @@ function renderLogin(e) {
   </div>`;
 }
 
-/** Autre façon de connecter : une clé d'API dans .env (elle ne passe jamais par l'interface). */
+/** Autre façon de connecter : une clé d'API, enregistrée par Clark sur ce Mac et jamais réaffichée. */
 const API_KEYS = { claude: ["ANTHROPIC_API_KEY", "console.anthropic.com", "facturée à l'usage, à la place de ton abonnement"], codex: ["OPENAI_API_KEY", "platform.openai.com", "facturée à l'usage, à la place de ton compte ChatGPT"] };
 function apiKeyHelp(name) {
   const k = API_KEYS[name];
   if (!k) return "";
-  return `<details class="engine-terminal"><summary>Ou avec une clé d'API</summary>
-    <p class="quiet">Crée une clé sur ${k[1]} (${k[2]}), mets la ligne <code>${k[0]}=ta-clé</code> dans le fichier <code>.env</code> de Clark, puis redémarre-le. La clé reste dans .env : elle ne passe jamais par cette page.</p>
+  const set = state.env?.[k[0]]?.set;
+  return `<details class="engine-terminal" data-env-more="key-${name}" data-env-box="key-${name}"${envMoreOpen.has(`key-${name}`) || envNotes.has(`key-${name}`) ? " open" : ""}><summary>${set ? "Clé d'API enregistrée" : "Ou avec une clé d'API"}</summary>
+    ${envForm(`key-${name}`, [[k[0], "Clé d'API", { hint: `Crée-la sur ${k[1]} : ${k[2]}. Clark redémarre pour l'utiliser.` }]], { submit: set ? "Remplacer la clé" : "Enregistrer la clé" })}
+    ${set ? `<div class="card-actions">${envClearButton([k[0]], "Retirer la clé", "Clark n'utilisera plus cette clé. Il redémarre.")}</div>` : ""}
   </details>`;
 }
 
