@@ -933,4 +933,10 @@ test("relecture croisée : un « approuvé » avec un point important ou bloquan
   assert.equal(verdict("important").approve, false);
   assert.equal(verdict("mineur").approve, true);
   assert.equal(parseReview(JSON.stringify({ approve: true, summary: "Ok", issues: [] }))!.approve, true);
+  // 15 remarques mineures puis un point bloquant : la gravité se juge sur toute la liste, et le bloquant reste affiché.
+  const many = [...Array.from({ length: 15 }, (_, k) => ({ problem: `détail ${k}`, severity: "mineur" })), { problem: "faille", severity: "bloquant" }];
+  const v = parseReview(JSON.stringify({ approve: true, summary: "Ok", issues: many }))!;
+  assert.equal(v.approve, false);
+  assert.equal(v.issues.length, 15);
+  assert.equal(v.issues[0].problem, "faille");
 });
