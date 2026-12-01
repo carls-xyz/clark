@@ -9016,3 +9016,83 @@ ui-menu-separator {
 .dev-tab-panel > :first-child {
   margin-top: 0;
 }
+
+/* ── Couleur du fond ASCII : une teinte au choix ; plus forte qu'en neutre pour qu'on la voie ── */
+
+:root {
+  --fond-ink: var(--text);
+}
+
+:root[data-fond-couleur="accent"] { --fond-ink: var(--accent); }
+:root[data-fond-couleur="ambre"] { --fond-ink: #d08a2c; }
+:root[data-fond-couleur="corail"] { --fond-ink: #d9694f; }
+:root[data-fond-couleur="mousse"] { --fond-ink: #6f9a52; }
+:root[data-fond-couleur="sarcelle"] { --fond-ink: #2f9a95; }
+:root[data-fond-couleur="cobalt"] { --fond-ink: #4a72d6; }
+:root[data-fond-couleur="lilas"] { --fond-ink: #9a7bd1; }
+
+:root[data-fond-couleur] .ascii-bg {
+  color: color-mix(in srgb, var(--fond-ink) 18%, transparent);
+}
+
+:root[data-fond-couleur][data-fond-intensite="marque"] .ascii-bg {
+  color: color-mix(in srgb, var(--fond-ink) 30%, transparent);
+}
+
+:root[data-fond-couleur] .fond-thumb pre {
+  color: color-mix(in srgb, var(--fond-ink) 70%, transparent);
+}
+
+.fond-color-row {
+  padding: 0;
+}
+
+.fond-color-row[hidden] {
+  display: none;
+}
+
+.fond-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fond-swatch {
+  position: relative;
+  cursor: pointer;
+}
+
+.fond-swatch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fond-dot {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+}
+
+.fond-swatch input:checked + .fond-dot {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text);
+}
+
+.fond-swatch input:focus-visible + .fond-dot {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.fond-dot[data-couleur="neutre"] { background: var(--text-3); }
+.fond-dot[data-couleur="accent"] { background: var(--accent); }
+.fond-dot[data-couleur="ambre"] { background: #d08a2c; }
+.fond-dot[data-couleur="corail"] { background: #d9694f; }
+.fond-dot[data-couleur="mousse"] { background: #6f9a52; }
+.fond-dot[data-couleur="sarcelle"] { background: #2f9a95; }
+.fond-dot[data-couleur="cobalt"] { background: #4a72d6; }
+.fond-dot[data-couleur="lilas"] { background: #9a7bd1; }

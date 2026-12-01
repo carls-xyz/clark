@@ -207,6 +207,12 @@ function buildGeneral() {
         <fieldset class="fond-grid" aria-labelledby="lbl-fond">${BG_CHOICES.map(
           ([k, l]) => `<label class="fond-thumb"><input type="radio" name="fond" value="${k}" data-fond-choice${bgRead(BG_KEY, "uni") === k ? " checked" : ""} /><pre aria-hidden="true">${esc(fondThumb(k))}</pre><span>${l}</span></label>`,
         ).join("")}</fieldset>
+        <div class="set-line fond-color-row"${bgRead(BG_KEY, "uni") === "uni" ? " hidden" : ""} data-fond-color-row>
+          <span class="set-label" id="lbl-fond-couleur">Couleur du dessin</span>
+          <fieldset class="fond-colors" aria-labelledby="lbl-fond-couleur">${BG_COLORS.map(
+            ([k, l]) => `<label class="fond-swatch" title="${l}"><input type="radio" name="fond-couleur" value="${k}" data-fond-color${bgRead(BG_COLOR_KEY, "neutre") === k ? " checked" : ""} /><span class="fond-dot" data-couleur="${k}" aria-hidden="true"></span><span class="visually-hidden">${l}</span></label>`,
+          ).join("")}</fieldset>
+        </div>
         <div class="fond-image"${bgRead(BG_KEY, "uni") === "image" ? "" : " hidden"}>
           <label class="btn secondary fond-pick">Choisir une image<input type="file" accept="image/*" data-fond-file class="visually-hidden" /></label>
           <span class="quiet" data-fond-image-note>${bgRead(BG_IMAGE_KEY, "") ? "Image gardée sur cet appareil." : "Aucune image pour l'instant."}</span>
@@ -292,6 +298,12 @@ side.addEventListener("change", (e) => {
     const card = t.closest("[data-setting-row]");
     card.querySelector(".fond-image").hidden = t.value !== "image";
     card.querySelector("[data-fond-level-row]").hidden = t.value === "uni";
+    card.querySelector("[data-fond-color-row]").hidden = t.value === "uni";
+    void renderBackground();
+    return;
+  }
+  if (t.matches("[data-fond-color]")) {
+    bgWrite(BG_COLOR_KEY, t.value === "neutre" ? null : t.value);
     void renderBackground();
     return;
   }

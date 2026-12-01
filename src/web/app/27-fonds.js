@@ -4,6 +4,18 @@
 const BG_KEY = "clark.fond";
 const BG_LEVEL_KEY = "clark.fond.intensite";
 const BG_IMAGE_KEY = "clark.fond.image";
+const BG_COLOR_KEY = "clark.fond.couleur";
+// La couleur du dessin : « neutre » suit le texte ; les autres sont des teintes douces, lisibles en clair comme en sombre.
+const BG_COLORS = [
+  ["neutre", "Neutre"],
+  ["accent", "Accent"],
+  ["ambre", "Ambre"],
+  ["corail", "Corail"],
+  ["mousse", "Mousse"],
+  ["sarcelle", "Sarcelle"],
+  ["cobalt", "Cobalt"],
+  ["lilas", "Lilas"],
+];
 const BG_CHOICES = [
   ["uni", "Uni"],
   ["montagnes", "Montagnes"],
@@ -244,6 +256,9 @@ async function renderBackground() {
   const root = document.documentElement;
   root.dataset.fond = choice;
   root.dataset.fondIntensite = bgRead(BG_LEVEL_KEY, "discret");
+  const color = bgRead(BG_COLOR_KEY, "neutre");
+  if (color === "neutre") delete root.dataset.fondCouleur;
+  else root.dataset.fondCouleur = color;
   const pre = bgLayer();
   if (choice === "uni") {
     pre.textContent = "";
