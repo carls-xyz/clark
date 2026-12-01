@@ -27,6 +27,7 @@ function renderDetailView() {
     if (f) Object.assign(f, { title: form.elements.title.value, body: form.elements.body.value });
   }
   const keep = [
+    ...[...root.querySelectorAll("[data-dev-note]")].filter((f) => f.elements.text.value || f.contains(document.activeElement)).map((f) => `[data-dev="${f.closest("[data-dev]").dataset.dev}"] [data-dev-note]`),
     ...[...root.querySelectorAll("[data-dev-retouch]")].filter((f) => f.elements.instruction.value || f.contains(document.activeElement)).map((f) => `[data-dev="${f.closest("[data-dev]").dataset.dev}"] [data-dev-retouch]`),
     ...[...root.querySelectorAll("[data-dev-arbiter]")].filter((f) => f.contains(document.activeElement)).map((f) => `[data-dev="${f.closest("[data-dev]").dataset.dev}"] [data-dev-arbiter]`),
     ...[...root.querySelectorAll("[data-goal-answer]")].filter((f) => f.elements.note.value || f.contains(document.activeElement)).map((f) => `[data-goal="${f.closest("[data-goal]").dataset.goal}"] [data-goal-answer]`),

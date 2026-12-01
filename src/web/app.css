@@ -9347,3 +9347,61 @@ ui-menu-separator {
     will-change: auto;
   }
 }
+
+/* ── Fil d'une tâche de code : la discussion avec l'agent ou le binôme ── */
+.dev-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dev-thread-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dev-thread-item {
+  max-width: 92%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.dev-thread-item.is-me {
+  align-self: flex-end;
+  background: var(--surface-2);
+}
+
+.dev-thread-who {
+  margin: 0 0 4px;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.dev-thread-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dev-thread-form textarea {
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.dev-thread-form .card-actions,
+.dev-thread-form .field-hint {
+  margin: 0;
+}

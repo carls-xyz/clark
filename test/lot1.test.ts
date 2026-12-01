@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+
+test("dev : seul un refus d'accès limité à la suite de tests est différé", async () => {
+  const { isDeferredDevTestBlock } = await import("../src/dev/runner.ts");
+  assert.equal(isDeferredDevTestBlock("suite complète non vérifiée, accès au dossier refusé par l’environnement"), true);
+  assert.equal(isDeferredDevTestBlock("accès au dossier refusé par l’environnement"), false);
+  assert.equal(isDeferredDevTestBlock("il faut l'accord de Camille pour modifier le fichier"), false);
+  assert.equal(isDeferredDevTestBlock("tests en échec : accès au dossier refusé par l’environnement"), false);
+});
 import type { Config } from "../src/config.ts";
 import type { executeTask } from "../src/core/agent.ts";
 import { Conversation } from "../src/core/conversation.ts";
