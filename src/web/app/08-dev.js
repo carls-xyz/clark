@@ -236,12 +236,12 @@ function waitingFor(t) {
   const deps = t.dependsOn
     .map((id) => g.tasks.find((x) => x.id === id))
     .filter((d) => d && d.status !== "accepted")
-    .map((d) => `#${d.id} « ${esc(d.title)} » (${devStatus[d.status] ?? d.status})`);
+    .map((d) => `#${d.id} « ${d.title} » (${devStatus[d.status] ?? d.status})`);
   const gates = (g.gates ?? []).filter((x) => x.resolution === null && x.tasks.includes(t.id));
   const parts = [];
   if (deps.length) parts.push(`d'avoir accepté ${deps.join(", ")}`);
-  if (gates.length) parts.push(`ta décision : « ${esc(gates[0].question)} »`);
-  return parts.length ? `<p class="quiet dev-wait">Attend ${parts.join(", et ")}.</p>` : "";
+  if (gates.length) parts.push(`ta décision : « ${gates[0].question} »`);
+  return parts.length ? `Attend ${parts.join(", et ")}.` : "";
 }
 
 /** Une décision demandée par le plan : options en un clic, ou ta réponse à toi. */
@@ -565,9 +565,55 @@ const devTabs = new Map();
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-dev-tab]");
   if (!b) return;
-  devTabs.set(Number(b.closest("[data-dev]").dataset.dev), b.dataset.devTab);
+  const id = Number(b.closest("[data-dev]").dataset.dev);
+  devTabs.set(id, b.dataset.devTab);
   renderView();
 });
+
+/** État à lire d'un coup d'œil, partagé par la liste et la fiche de la tâche. */
+function devProgress(t) {
+  let title;
+  let detail;
+  if (t.blockedOn) {
+    title = "À toi · Accord nécessaire";
+    detail = "Lis la demande ci-dessous pour décider si Clark peut reprendre.";
+  } else if (t.status === "failed") {
+    title = "À toi · Tâche interrompue";
+    detail = t.error ? "Lis la raison ci-dessous avant de reprendre ou de retoucher." : "Ouvre le détail pour décider de la suite.";
+  } else if (t.tests?.running) {
+    title = "En cours · Vérification";
+    detail = "Les tests tournent. Tu n'as rien à faire pour l'instant.";
+  } else if (t.status === "review") {
+    title = "À toi · Modifications à relire";
+    detail = t.tests?.ok === false ? "Les tests ont échoué. Consulte leur résultat avant de décider." : "Vérifie les fichiers modifiés avant de décider.";
+  } else if (t.status === "waiting" || t.waiting) {
+    title = "En attente";
+    detail = t.waiting
+      ? `Clark attend qu'un agent se libère (${state.dev?.parallel ?? 2} en même temps au plus).`
+      : waitingFor(t) || "Clark attend les étapes précédentes ou leur validation.";
+  } else if (t.stalledSince) {
+    title = "À surveiller · Agent silencieux";
+    detail = `L'agent est silencieux depuis ${minutesSince(t.stalledSince)} min. Tu peux attendre ou l'arrêter depuis cette carte.`;
+  } else if (t.reviewing) {
+    title = "En cours · Relecture";
+    detail = "Un autre agent relit les changements.";
+  } else if (t.status === "working" || t.status === "preparing") {
+    title = t.status === "preparing" ? "En cours · Préparation" : "En cours · Travail sur le projet";
+    detail = t.checkpoint || "Tu n'as rien à faire pour l'instant.";
+  } else {
+    return null;
+  }
+  return { title, detail };
+}
+
+function renderDevProgress(t) {
+  // Accord demandé, ou arrêt avec sa raison : l'encadré « À trancher » le dit déjà, pas de second encadré.
+  if (t.blockedOn || (t.status === "failed" && t.error)) return "";
+  const progress = devProgress(t);
+  if (!progress) return "";
+  const { title, detail } = progress;
+  return `<div class="dev-decide" data-dev-progress><p class="dev-decision-label">${esc(title)}</p><p>${esc(detail)}</p></div>`;
+}
 
 /**
  * Tâche à trancher (prête ou arrêtée) : en haut, ce qu'il faut pour décider (ce que l'agent a fait,
@@ -627,6 +673,7 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
       ${t.autopilot ? `<span class="tag" title="Clark accepte seul si les tests sont verts, puis ouvre la PR">pilote auto</span>` : ""}
       <span class="tag dev-${t.status}">${devStatus[t.status] ?? t.status}</span>
     </div>
+    ${renderDevProgress(t)}
     <p class="dev-context">${context}</p>
     ${devOriginNotes(t)}
     <section class="card dev-decision" aria-label="Décision">
@@ -679,19 +726,18 @@ function renderDevTask(t, nested = false) {
       <span class="tag dev-${t.status}">${t.status === "working" ? `${sprite("clark", { walking: true, size: 14 })}` : ""}${devStatus[t.status] ?? t.status}</span>
     </div>
     ${nested ? `<p class="card-title">${esc(t.title)}</p>` : ""}
+    ${renderDevProgress(t)}
     ${devSetupBlock(t)}
     ${devOriginNotes(t)}
-    ${t.status === "waiting" ? waitingFor(t) : t.dependsOn?.length ? `<p class="quiet">Part du travail de ${t.dependsOn.map((d) => `#${d}`).join(", ")}.</p>` : ""}
+    ${t.status !== "waiting" && t.dependsOn?.length ? `<p class="quiet">Part du travail de ${t.dependsOn.map((d) => `#${d}`).join(", ")}.</p>` : ""}
     ${t.reviewer ? renderCrossReview(t) : ""}
     ${
-      t.stalledSince
-        ? `<p class="dev-stalled" role="status">Silencieux depuis ${minutesSince(t.stalledSince)} min : l'agent est peut-être bloqué.</p>`
-        : t.sleptMinutes
+      !t.stalledSince && t.sleptMinutes
           ? `<p class="quiet" role="status">Le Mac était en veille (${t.sleptMinutes} min) : l'agent reprend à son réveil, rien à faire.</p>`
           : ""
     }
     ${t.status === "working" && t.stoppable ? `<div class="card-actions"><button type="button" class="btn secondary" data-dev-action="stop"${t.waiting ? " data-waiting" : ""}>${t.waiting ? "Annuler" : "Arrêter l'agent"}</button></div>` : ""}
-    ${t.status === "working" ? (t.waiting ? `<p class="quiet">En attente d'un agent libre (${state.dev?.parallel ?? 2} en même temps au plus).</p>` : `${t.checkpoint ? `<p class="checkpoint solo">${esc(t.checkpoint)}</p>` : ""}${t.steps.length ? renderSteps(t.steps) : `<p class="quiet">L'agent lit le projet.</p>`}`) : ""}
+    ${t.status === "working" && !t.waiting && t.steps.length ? renderSteps(t.steps) : ""}
     ${
       t.blockedOn
         ? `<div class="dev-blocked" role="status"><p><strong>L'agent attend ton accord</strong> : ${esc(t.blockedOn)}</p><div class="card-actions"><button type="button" class="btn primary" data-dev-action="unblock">Autoriser et reprendre</button><button type="button" class="btn ghost" data-dev-action="discard">Jeter</button></div><p class="quiet">Ou écris une autre consigne dans le champ Retouche.</p></div>`

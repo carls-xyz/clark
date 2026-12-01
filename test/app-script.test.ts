@@ -6,6 +6,20 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { appScript } from "../src/gateway/web.ts";
 
+test("interface : la tâche indique si les tests tournent ou si c'est à l'utilisateur de décider", () => {
+  const s = appScript();
+  const helper = s.slice(s.indexOf("function devProgress("), s.indexOf("function renderDevOpen("));
+  const render = new Function("esc", `${helper}\nreturn renderDevProgress;`)(String);
+  assert.match(render({ status: "working", tests: { running: true } }), /En cours · Vérification/);
+  assert.equal(render({ status: "review", blockedOn: "accord" }), "", "la carte Décision affiche déjà l'accord");
+  assert.match(render({ status: "review", tests: { ok: false } }), /Les tests ont échoué/);
+  assert.match(render({ status: "working", checkpoint: "Correction en cours" }), /Correction en cours/);
+  assert.equal(render({ status: "failed", error: "Quota atteint" }), "", "l'encadré « À trancher » affiche déjà la raison");
+  assert.match(render({ status: "failed" }), /Tâche interrompue/, "sans raison : le résumé reste");
+  const withState = new Function("esc", "state", `${helper}\nreturn renderDevProgress;`)(String, { dev: { parallel: 3 } });
+  assert.match(withState({ status: "working", waiting: true }), /3 en même temps au plus/);
+});
+
 test("interface : les zones de src/web/app/ s'assemblent dans l'ordre, en un script valide", () => {
   const files = readdirSync(join(import.meta.dirname, "../src/web/app")).filter((f) => f.endsWith(".js"));
   assert.ok(files.length >= 10);
