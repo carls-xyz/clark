@@ -1,3 +1,4 @@
+import { doneAccepting, startAccepting } from "./accepting.ts";
 import { announceDev, crossReview } from "./binome.ts";
 import { autopilotReady, isAutopilot } from "./autopilot.ts";
 import { integrateGroup, openPullRequest, prDraft } from "./groups.ts";
@@ -780,6 +781,17 @@ export async function acceptDevTask(hub: Hub, id: number): Promise<DevOutcome> {
   }
   const t = store.dev.get(id)!;
   if (!store.dev.transition(id, ["review"], "accepted")) return "already";
+  // « Acceptée » avant d'avoir son commit : le groupe attend la fin (voir accepting.ts).
+  startAccepting(id);
+  try {
+    return await acceptNow(hub, id, t);
+  } finally {
+    doneAccepting(id);
+  }
+}
+
+async function acceptNow(hub: Hub, id: number, t: DevTask): Promise<DevOutcome> {
+  const { store } = hub.deps;
   const p = store.dev.project(t.project_id)!;
   await closePreviewFor(id);
   dropDesignShots(id);
