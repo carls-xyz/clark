@@ -33,6 +33,9 @@ export const NEW_CONVERSATION_NOTE = "Nouvelle conversation. Ma mémoire longue 
 const HAS_CONTENT = "EXISTS (SELECT 1 FROM messages hc WHERE hc.conversation_id = c.id AND hc.role != 'system')";
 
 /** Titre d'une conversation sans message de l'utilisateur : sa date. */
+/** Un nom de dossier propre : espaces réduits, 60 caractères au plus. Vide : null. */
+const folderName = (name: string) => name.replace(/\s+/g, " ").trim().slice(0, 60) || null;
+
 function untitled(createdAt: string): string {
   const d = new Date(`${createdAt.replace(" ", "T")}Z`);
   return `Conversation du ${d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "Europe/Paris" })}`;
@@ -95,6 +98,8 @@ export class Conversation {
     if (!convCols.some((c) => c.name === "folder")) db.exec("ALTER TABLE conversations ADD COLUMN folder TEXT");
     // Sous-conversation : le message d'où elle part (sa conversation se retrouve par lui).
     if (!convCols.some((c) => c.name === "branch_message_id")) db.exec("ALTER TABLE conversations ADD COLUMN branch_message_id INTEGER");
+    // Dossiers créés par l'utilisateur : gardés même vides (une conversation y entre ensuite).
+    db.exec("CREATE TABLE IF NOT EXISTS conversation_folders (chat_id INTEGER NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (chat_id, name))");
     // L'agent à qui l'utilisateur parle (null : Clark), et le dernier message qu'il a vu (non-lus).
     if (!convCols.some((c) => c.name === "agent")) db.exec("ALTER TABLE conversations ADD COLUMN agent TEXT");
     // Épinglée par l'utilisateur : en tête de la liste, quoi qu'il arrive.
@@ -350,7 +355,32 @@ export class Conversation {
   }
 
   setFolder(id: number, name: string): void {
-    this.db.prepare("UPDATE conversations SET folder = ? WHERE id = ?").run(name.replace(/\s+/g, " ").trim().slice(0, 60) || null, id);
+    const folder = folderName(name);
+    this.db.prepare("UPDATE conversations SET folder = ? WHERE id = ?").run(folder, id);
+    const c = this.conversation(id);
+    if (folder && c) this.db.prepare("INSERT OR IGNORE INTO conversation_folders (chat_id, name) VALUES (?, ?)").run(c.chat_id, folder);
+  }
+
+  /** Les dossiers du canal : ceux créés (même vides) et ceux qu'une conversation porte, par ordre alphabétique. */
+  folders(chatId: number): string[] {
+    const rows = this.db
+      .prepare("SELECT name FROM conversation_folders WHERE chat_id = ? UNION SELECT folder AS name FROM conversations WHERE chat_id = ? AND folder IS NOT NULL")
+      .all(chatId, chatId) as { name: string }[];
+    return rows.map((r) => r.name).sort((a, b) => a.localeCompare(b, "fr"));
+  }
+
+  /** Crée un dossier vide. null : nom vide. */
+  addFolder(chatId: number, name: string): string | null {
+    const folder = folderName(name);
+    if (!folder) return null;
+    this.db.prepare("INSERT OR IGNORE INTO conversation_folders (chat_id, name) VALUES (?, ?)").run(chatId, folder);
+    return folder;
+  }
+
+  /** Supprime un dossier : ses conversations en sortent (elles ne sont pas effacées). */
+  removeFolder(chatId: number, name: string) {
+    this.db.prepare("DELETE FROM conversation_folders WHERE chat_id = ? AND name = ?").run(chatId, name);
+    this.db.prepare("UPDATE conversations SET folder = NULL WHERE chat_id = ? AND folder = ?").run(chatId, name);
   }
 
   /** Efface une conversation et ses messages, pour de bon (les tâches restent dans Activité). */

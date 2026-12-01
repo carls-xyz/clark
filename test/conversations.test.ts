@@ -305,3 +305,17 @@ test("réponse arrêtée par l'utilisateur : ce que l'agent avait déjà écrit 
   const last = conversation.messagesOf(conversation.current(OWNER_CHAT)).filter((m) => m.role === "clark").at(-1)!;
   assert.match(last.text, /^Arrêté à ta demande\. Ce que j'avais commencé :\n\nVoici le début de l'analyse : trois pistes\.$/);
 });
+
+test("dossiers : créé vide, gardé, rempli par un déplacement ; supprimé, ses conversations en sortent", () => {
+  const { conversation } = setup();
+  assert.equal(conversation.addFolder(OWNER_CHAT, "   "), null, "nom vide refusé");
+  assert.equal(conversation.addFolder(OWNER_CHAT, "  Clients   2026 "), "Clients 2026");
+  assert.deepEqual(conversation.folders(OWNER_CHAT), ["Clients 2026"], "vide, mais là");
+  const id = conversation.current(OWNER_CHAT);
+  conversation.add({ chatId: OWNER_CHAT, role: "user", text: "Relance Studio Pixel" });
+  conversation.setFolder(id, "Agence");
+  assert.deepEqual(conversation.folders(OWNER_CHAT), ["Agence", "Clients 2026"]);
+  conversation.removeFolder(OWNER_CHAT, "Agence");
+  assert.deepEqual(conversation.folders(OWNER_CHAT), ["Clients 2026"]);
+  assert.equal(conversation.list(OWNER_CHAT)[0].folder, null, "la conversation reste, hors dossier");
+});

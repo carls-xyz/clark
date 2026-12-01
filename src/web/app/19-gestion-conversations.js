@@ -8,7 +8,7 @@ function paintConvMenu() {
   const c = (state?.conversations ?? []).find((x) => x.id === menuConvId);
   const menu = $("#conv-menu");
   if (!c) return menu.hidePopover?.();
-  const folders = [...new Set((state?.conversations ?? []).map((x) => x.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  const folders = state?.folders ?? [...new Set((state?.conversations ?? []).map((x) => x.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
   if (menuMove) {
     menu.innerHTML = `<form class="conv-move" data-conv-move>
         <label class="conv-menu-note" for="conv-folder-name">Dossier pour « ${esc(c.title)} »</label>
