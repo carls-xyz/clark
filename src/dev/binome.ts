@@ -124,8 +124,8 @@ export function parseReview(text: string | null | undefined): ReviewVerdict | nu
       fix: short(String(i.fix ?? "").trim(), 600),
       severity: ["bloquant", "important", "mineur"].includes(i.severity) ? i.severity : "important",
     }));
-  // Un « approuvé » avec un problème bloquant n'en est pas un.
-  const approve = d.approve && !issues.some((i) => i.severity === "bloquant");
+  // Un « approuvé » avec un problème bloquant ou important n'en est pas un (la consigne au relecteur exige l'absence des deux).
+  const approve = d.approve && !issues.some((i) => i.severity === "bloquant" || i.severity === "important");
   return { approve, summary: short(String(d.summary ?? "").trim(), 800), issues };
 }
 

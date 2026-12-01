@@ -59,3 +59,35 @@ test("anciennes critiques (5 000 000 + id) : déplacées une fois, la session su
   assert.equal(store.getSession(devCritiqueChat(4)), "session-4", "sans automatisation n° 4 : la session suit");
   assert.equal(moveCritiqueChats(store.db), 0, "déjà fait : rien à refaire");
 });
+
+test("anciennes critiques : leurs conversations suivent ; une conversation partagée avec l'automatisation est coupée", () => {
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const db = store.db;
+  const conv = (chat: number) => Number(db.prepare("INSERT INTO conversations (chat_id, title) VALUES (?, 'fil')").run(chat).lastInsertRowid);
+  const msg = (chat: number, c: number, task: number | null) => db.prepare("INSERT INTO messages (chat_id, role, text, task_id, conversation_id) VALUES (?, 'clark', 'x', ?, ?)").run(chat, task, c);
+  // Critique n° 4 seule dans sa conversation ; critique n° 3 mêlée à l'automatisation n° 3.
+  const c4 = conv(5_000_004);
+  db.prepare("INSERT INTO conversation_current (chat_id, conversation_id) VALUES (?, ?)").run(5_000_004, c4);
+  msg(5_000_004, c4, journal.create(5_000_004, "devcrit:4", "critique"));
+  const c3 = conv(5_000_003);
+  msg(5_000_003, c3, journal.create(5_000_003, "devcrit:3", "critique"));
+  msg(5_000_003, c3, journal.create(5_000_003, "chat", "Fais le point"));
+  for (let i = 0; i < 3; i++) store.automations.create({ name: `Auto ${i + 1}`, prompt: "Fais le point", frequency: "daily", time: "09:00" });
+
+  moveCritiqueChats(db);
+  const chatOf = (c: number) => (db.prepare("SELECT chat_id FROM conversations WHERE id = ?").get(c) as { chat_id: number }).chat_id;
+  assert.equal(chatOf(c4), devCritiqueChat(4), "seule dans l'ancien fil : la conversation part entière");
+  assert.equal((db.prepare("SELECT conversation_id FROM conversation_current WHERE chat_id = ?").get(devCritiqueChat(4)) as { conversation_id: number }).conversation_id, c4);
+  assert.equal(db.prepare("SELECT 1 FROM conversation_current WHERE chat_id = ?").get(5_000_004), undefined);
+  assert.equal(chatOf(c3), 5_000_003, "partagée : elle reste à l'automatisation");
+  const moved = db.prepare("SELECT conversation_id FROM messages WHERE chat_id = ?").get(devCritiqueChat(3)) as { conversation_id: number };
+  assert.notEqual(moved.conversation_id, c3);
+  assert.equal(chatOf(moved.conversation_id), devCritiqueChat(3), "la critique a sa conversation dans le nouveau fil");
+  // Rejouée : plus rien de décalé.
+  moveCritiqueChats(db);
+  const stale = db.prepare("SELECT COUNT(*) AS n FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.chat_id != c.chat_id").get() as { n: number };
+  assert.equal(stale.n, 0);
+  void conversation;
+});

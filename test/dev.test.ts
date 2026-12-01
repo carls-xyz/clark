@@ -925,3 +925,12 @@ test("agent silencieux : un tour de fond est noté sans notification, une demand
   assert.equal(await kindFor(OWNER_CHAT, "web"), "stalled", "ta demande : tu es prévenu");
   delete process.env.CLARK_STALL_MINUTES;
 });
+
+test("relecture croisée : un « approuvé » avec un point important ou bloquant n'est pas une approbation", async () => {
+  const { parseReview } = await import("../src/dev/binome.ts");
+  const verdict = (severity: string) => parseReview(JSON.stringify({ approve: true, summary: "Ok", issues: [{ file: "a.ts", problem: "souci", fix: "corrige", severity }] }))!;
+  assert.equal(verdict("bloquant").approve, false);
+  assert.equal(verdict("important").approve, false);
+  assert.equal(verdict("mineur").approve, true);
+  assert.equal(parseReview(JSON.stringify({ approve: true, summary: "Ok", issues: [] }))!.approve, true);
+});
