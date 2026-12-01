@@ -424,7 +424,7 @@ function renderInbox() {
       "review",
       "Tâches dev à relire",
       review.length,
-      `<ul class="link-list">${review.map((t) => `<li><a href="#dev/${t.id}"><span class="dot" data-s="review"></span><span class="ll-label">${esc(t.title)}</span><span class="quiet">${esc(t.project)}</span></a></li>`).join("")}</ul>`,
+      `<ul class="link-list">${review.map((t) => `<li><a href="#dev/${t.id}"><span class="dot" data-s="review"></span><span class="ll-label">${esc(t.title)}</span><span class="quiet">${esc(t.project)}${!t.tests?.running && t.tests?.ok === false ? " · tests en échec" : ""}</span></a></li>`).join("")}</ul>`,
     );
   const allStopped = dev.tasks.filter((t) => t.status === "failed");
   const stopped = allStopped.filter((t) => matches(t.title, t.project));
@@ -433,7 +433,7 @@ function renderInbox() {
       "dev-stopped",
       "Tâches dev arrêtées",
       stopped.length,
-      `<ul class="link-list">${stopped.map((t) => `<li><a href="#dev/${t.id}"><span class="dot" data-s="wait"></span><span class="ll-label">${esc(t.title)}</span><span class="quiet">${esc(t.project)} · à relancer ou jeter</span></a></li>`).join("")}</ul>`,
+      `<ul class="link-list">${stopped.map((t) => `<li><a href="#dev/${t.id}"><span class="dot" data-s="wait"></span><span class="ll-label">${esc(t.title)}</span><span class="quiet">${esc(t.project)} · ${t.blockedOn ? "accord nécessaire" : "à relancer ou jeter"}</span></a></li>`).join("")}</ul>`,
     );
   if (goals.length) html += sub("goals-wait", "Objectifs qui t'attendent", goals.length, goals.map(renderGoal).join(""));
   if (checks.length) html += sub("checks", "Coupées en pleine écriture", checks.length, renderChecks(checks));
@@ -514,7 +514,7 @@ function liveRows() {
   for (const g of dev.groups ?? [])
     if (g.status === "planning" || g.status === "running") rows.push({ href: `#groupe/${g.id}`, label: g.title, meta: `groupe · ${g.project}`, s: "running", at: g.at });
   for (const t of dev.tasks)
-    if (["preparing", "working", "review", "failed"].includes(t.status)) rows.push({ href: `#dev/${t.id}`, label: t.title, meta: `${t.project} · ${devStatus[t.status] ?? t.status}`, s: statusGlyph[t.status] ?? "idle", at: t.at });
+    if (["preparing", "working", "review", "failed"].includes(t.status)) rows.push({ href: `#dev/${t.id}`, label: t.title, meta: `${t.project} · ${devProgress(t)?.title ?? devStatus[t.status] ?? t.status}`, s: statusGlyph[t.status] ?? "idle", at: t.at });
   return rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 
