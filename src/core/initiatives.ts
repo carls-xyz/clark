@@ -62,7 +62,24 @@ export type Initiative = {
 };
 
 /** Le bilan d'une catégorie sur une période. */
-export type CategoryStats = { category: InitiativeCategory; proposed: number; accepted: number; declined: number; notUseful: number; finished: number; reached: number; feedback: number; useful: number };
+export type CategoryStats = {
+  category: InitiativeCategory;
+  proposed: number;
+  accepted: number;
+  declined: number;
+  notUseful: number;
+  /** Tranchées sur le fond : acceptées, ou refusées pour une autre raison que « pas maintenant » ou « déjà fait ». */
+  decided: number;
+  /** Encore en attente de ta décision : ne comptent ni pour ni contre. */
+  pending: number;
+  finished: number;
+  reached: number;
+  feedback: number;
+  useful: number;
+};
+
+/** Évaluation d'une proposition : au plus tant d'essais (délai doublé à chaque échec), puis « non évaluée ». */
+export const MEASURE_MAX_TRIES = 5;
 
 /** Pas plus de propositions en attente que ça : au-delà, Clark attend que tu tranches. */
 export const MAX_PENDING = 3;
@@ -137,6 +154,8 @@ export class Initiatives {
     add("feedback", "TEXT");
     add("feedback_at", "TEXT");
     add("auto", "INTEGER NOT NULL DEFAULT 0");
+    add("measure_tries", "INTEGER NOT NULL DEFAULT 0");
+    add("measure_next_at", "TEXT");
     for (const i of this.pending()) this.announced.add(i.id);
   }
 
@@ -219,8 +238,27 @@ export class Initiatives {
   }
 
   /** Acceptées, lancées, pas encore mesurées. */
-  toMeasure(): Initiative[] {
-    return this.db.prepare("SELECT * FROM initiatives WHERE status = 'accepted' AND outcome IS NULL AND (exec_task_id IS NOT NULL OR exec_goal_id IS NOT NULL) ORDER BY id").all() as Initiative[];
+  toMeasure(now = new Date()): Initiative[] {
+    const at = now.toISOString().slice(0, 19).replace("T", " ");
+    return this.db
+      .prepare("SELECT * FROM initiatives WHERE status = 'accepted' AND outcome IS NULL AND (exec_task_id IS NOT NULL OR exec_goal_id IS NOT NULL) AND (measure_next_at IS NULL OR measure_next_at <= ?) ORDER BY id")
+      .all(at) as Initiative[];
+  }
+
+  /**
+   * L'évaluation a échoué (modèle indisponible) : réessai plus tard, délai doublé (2, 4, 8, 16 min).
+   * Au bout de MEASURE_MAX_TRIES essais : « non évaluée », pour que tu puisses quand même donner ton avis.
+   */
+  measureFailed(id: number, now = new Date()): "retry" | "given_up" {
+    const tries = ((this.db.prepare("SELECT measure_tries FROM initiatives WHERE id = ?").get(id) as { measure_tries: number } | undefined)?.measure_tries ?? 0) + 1;
+    if (tries >= MEASURE_MAX_TRIES) {
+      this.db.prepare("UPDATE initiatives SET measure_tries = ?, measure_next_at = NULL WHERE id = ?").run(tries, id);
+      this.setOutcome(id, "termine", `non évaluée : le modèle d'évaluation n'a pas répondu (${tries} essais)`);
+      return "given_up";
+    }
+    const next = new Date(now.getTime() + 2 ** tries * 60_000).toISOString().slice(0, 19).replace("T", " ");
+    this.db.prepare("UPDATE initiatives SET measure_tries = ?, measure_next_at = ? WHERE id = ?").run(tries, next, id);
+    return "retry";
   }
 
   byExecution(ref: { type: "task" | "goal"; id: number }): Initiative | undefined {
@@ -261,10 +299,12 @@ export class Initiatives {
     const by = new Map<InitiativeCategory, CategoryStats>();
     for (const i of rows) {
       const c = (INITIATIVE_CATEGORIES as readonly string[]).includes(i.category) ? i.category : "autre";
-      const s = by.get(c) ?? { category: c, proposed: 0, accepted: 0, declined: 0, notUseful: 0, finished: 0, reached: 0, feedback: 0, useful: 0 };
+      const s = by.get(c) ?? { category: c, proposed: 0, accepted: 0, declined: 0, notUseful: 0, decided: 0, pending: 0, finished: 0, reached: 0, feedback: 0, useful: 0 };
       s.proposed++;
+      if (i.status === "pending") s.pending++;
       if (i.status === "accepted") s.accepted++;
       if (i.status === "declined") s.declined++;
+      if (i.status === "accepted" || (i.status === "declined" && i.decline_kind !== "pas_maintenant" && i.decline_kind !== "deja_fait")) s.decided++;
       if (i.decline_kind === "pas_utile") s.notUseful++;
       if (i.outcome && i.outcome !== "termine") s.finished++;
       if (i.outcome === "atteint") s.reached++;

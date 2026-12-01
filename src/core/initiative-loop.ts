@@ -49,10 +49,10 @@ export function parseVerdict(raw: string): { outcome: Exclude<Outcome, "termine"
 }
 
 /** Un passage de mesure : les propositions lancées et finies reçoivent leur résultat. Renvoie combien. */
-export async function measureInitiatives(hub: Hub, judge?: (prompt: string) => Promise<string>): Promise<number> {
+export async function measureInitiatives(hub: Hub, judge?: (prompt: string) => Promise<string>, now = new Date()): Promise<number> {
   const { store, journal } = hub.deps;
   let done = 0;
-  for (const i of store.initiatives.toMeasure()) {
+  for (const i of store.initiatives.toMeasure(now)) {
     let result: string | null = null;
     let fail: string | null = null;
     if (i.exec_task_id !== null) {
@@ -83,7 +83,8 @@ export async function measureInitiatives(hub: Hub, judge?: (prompt: string) => P
       store.initiatives.setOutcome(i.id, v?.outcome ?? "termine", v?.note ?? "réponse du juge illisible");
     } catch (err) {
       console.warn("[clark] proposition non évaluée :", err instanceof Error ? err.message : err);
-      continue; // retentée au passage suivant
+      // Retentée plus tard, délai doublé ; au bout de quelques essais, « non évaluée » (ton avis reste possible).
+      if (store.initiatives.measureFailed(i.id, now) === "retry") continue;
     }
     done++;
   }
@@ -96,7 +97,8 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : null);
 export function verdictOf(s: CategoryStats): "eviter" | "marche" | null {
   if (s.notUseful >= RULES.notUseful) return "eviter";
   if (s.feedback >= RULES.minFeedback && s.useful / s.feedback < RULES.avoidRate) return "eviter";
-  if (s.proposed >= RULES.minProposed && s.accepted / s.proposed < RULES.avoidRate) return "eviter";
+  // Sur les propositions tranchées sur le fond : une proposition en attente, « pas maintenant » ou « déjà fait » ne dit rien de la catégorie.
+  if (s.decided >= RULES.minProposed && s.accepted / s.decided < RULES.avoidRate) return "eviter";
   if (s.feedback >= RULES.minFeedback && s.useful / s.feedback >= RULES.goodRate) return "marche";
   return null;
 }
@@ -105,6 +107,7 @@ export function verdictOf(s: CategoryStats): "eviter" | "marche" | null {
 export function statsLines(stats: CategoryStats[]): string[] {
   return stats.map((s) => {
     const parts = [`${s.proposed} proposée${s.proposed > 1 ? "s" : ""}`, `${s.accepted} acceptée${s.accepted > 1 ? "s" : ""}`];
+    if (s.pending) parts.push(`${s.pending} en attente`);
     if (s.finished) parts.push(`${s.reached}/${s.finished} critère atteint`);
     if (s.feedback) parts.push(`${s.useful}/${s.feedback} jugée${s.useful > 1 ? "s" : ""} utile${s.useful > 1 ? "s" : ""}`);
     if (s.notUseful) parts.push(`${s.notUseful} refusée${s.notUseful > 1 ? "s" : ""} comme pas utile${s.notUseful > 1 ? "s" : ""}`);
