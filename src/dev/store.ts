@@ -289,9 +289,66 @@ export type DevTask = {
   compare_with: number | null;
   /** Tour demandé qui attend une place d'agent (JSON { prompt, images }) : repris après un redémarrage. */
   pending_turn: string | null;
+  /** Dernière transition qui compte (ISO, avec Z) ; null : tâche d'avant la colonne, ou jamais changée. */
+  changed_at: string | null;
+  /** Genre de cette transition (DevChange) ; null avec changed_at. */
+  change_kind: DevChange | null;
   created_at: string;
   updated_at: string;
 };
+
+/**
+ * Ce qui fait remonter une tâche dans « À traiter » : un vrai changement d'état (le nom de l'état),
+ * ou le début et la fin des tests. Le reste (logs, diff, étapes, tour en attente) ne compte pas.
+ */
+export type DevChange = DevStatus | "tests_started" | "tests_ok" | "tests_failed";
+
+const testsRunning = (tests: string | null | undefined): boolean | null => {
+  if (!tests) return null;
+  try {
+    const r = JSON.parse(tests) as { running?: boolean; ok?: boolean };
+    return r.running === true;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * La transition qu'apporte une écriture, ou null. Un nouvel état l'emporte sur la fin des tests
+ * (le libellé dit l'état ; l'échec des tests reste lisible dans tests). Réécrire le même état : null.
+ * Tests : un nouveau lancement (« en cours », avec sa propre date ; runDevTests n'en écrit qu'un par
+ * lancement réel), ou le passage d'« en cours » à un résultat (fin). Un lancement coupé par un
+ * redémarrage laisse « en cours » dans la base : le lancement suivant compte quand même.
+ * Réécrire les mêmes tests, ou les effacer (tests: null, retouche ou réessai), ne compte pas.
+ */
+export function changeOf(prev: Pick<DevTask, "status" | "tests">, fields: { status?: DevStatus | null; tests?: string | null }): DevChange | null {
+  if (fields.status && fields.status !== prev.status) return fields.status;
+  if (fields.tests !== undefined && fields.tests !== null) {
+    const was = testsRunning(prev.tests) === true;
+    const now = testsRunning(fields.tests);
+    if (now === true && fields.tests !== prev.tests) return "tests_started";
+    if (now === false && was) {
+      try {
+        return (JSON.parse(fields.tests) as { ok?: boolean }).ok === true ? "tests_ok" : "tests_failed";
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+/** Date SQLite (« AAAA-MM-JJ HH:MM:SS », en UTC) ou ISO : toujours de l'ISO avec Z, triable comme du texte. */
+export function isoUtc(at: string): string {
+  const sqlite = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(at) ? `${at.replace(" ", "T")}Z` : at;
+  const d = new Date(sqlite);
+  return Number.isNaN(d.getTime()) ? at : d.toISOString();
+}
+
+/** Date de la dernière transition qui compte ; pour une tâche ancienne, sa création. */
+export function lastChangeAt(t: Pick<DevTask, "changed_at" | "created_at">): string {
+  return isoUtc(t.changed_at ?? t.created_at);
+}
 
 export class DevStore {
   private readonly db: DatabaseSync;
@@ -420,6 +477,10 @@ export class DevStore {
       ["autopilot", "INTEGER NOT NULL DEFAULT 0"],
       // Binôme en relais : Claude et Codex co-auteurs dans une seule copie (src/dev/duo.ts).
       ["duo", "TEXT"],
+      // Dernière transition qui compte pour l'utilisateur (état, début ou fin des tests) : date ISO et genre.
+      // Un log, un diff, une étape de l'agent ne la touchent pas : « À traiter » trie sur elle.
+      ["changed_at", "TEXT"],
+      ["change_kind", "TEXT"],
       // Le fil de la tâche : la discussion avec l'agent ou le binôme (src/dev/thread.ts).
       ["thread", "TEXT"],
     ]) {
@@ -468,8 +529,15 @@ export class DevStore {
     return this.db.prepare("SELECT * FROM dev_groups WHERE id = ?").get(id) as DevGroup | undefined;
   }
 
-  groups(limit = 20): DevGroup[] {
-    return this.db.prepare("SELECT * FROM dev_groups ORDER BY CASE WHEN status IN ('planning','running') THEN 0 ELSE 1 END, id DESC LIMIT ?").all(limit) as DevGroup[];
+  groups(limit = 20, changedSince: string | null = null): DevGroup[] {
+    return this.db.prepare(
+      `WITH listed AS (
+        SELECT id FROM dev_groups ORDER BY CASE WHEN status IN ('planning','running') THEN 0 ELSE 1 END, id DESC LIMIT ?
+      )
+      SELECT * FROM dev_groups
+      WHERE id IN (SELECT id FROM listed) OR id IN (SELECT group_id FROM dev_tasks WHERE changed_at >= ?)
+      ORDER BY CASE WHEN status IN ('planning','running') THEN 0 ELSE 1 END, id DESC`,
+    ).all(limit, changedSince) as DevGroup[];
   }
 
   groupTasks(groupId: number): DevTask[] {
@@ -693,10 +761,17 @@ export class DevStore {
   }
 
   /** Tâches seules (hors groupes), les ouvertes d'abord. */
-  list(limit = 30): DevTask[] {
+  list(limit = 30, changedSince: string | null = null): DevTask[] {
     return this.db
-      .prepare("SELECT * FROM dev_tasks WHERE group_id IS NULL ORDER BY CASE WHEN status IN ('preparing','working','review') THEN 0 ELSE 1 END, id DESC LIMIT ?")
-      .all(limit) as DevTask[];
+      .prepare(
+        `WITH listed AS (
+          SELECT id FROM dev_tasks WHERE group_id IS NULL
+          ORDER BY CASE WHEN status IN ('preparing','working','review') THEN 0 ELSE 1 END, id DESC LIMIT ?
+        )
+        SELECT * FROM dev_tasks WHERE group_id IS NULL AND (id IN (SELECT id FROM listed) OR changed_at >= ?)
+        ORDER BY CASE WHEN status IN ('preparing','working','review') THEN 0 ELSE 1 END, id DESC`,
+      )
+      .all(limit, changedSince) as DevTask[];
   }
 
   open(): DevTask[] {
@@ -716,9 +791,13 @@ export class DevStore {
   ) {
     const keys = Object.keys(fields) as (keyof typeof fields)[];
     if (!keys.length) return;
+    // Un état ou des tests dans l'écriture : la transition (s'il y en a une) part dans la même requête.
+    const prev = "status" in fields || "tests" in fields ? (this.db.prepare("SELECT status, tests FROM dev_tasks WHERE id = ?").get(id) as Pick<DevTask, "status" | "tests"> | undefined) : undefined;
+    const change = prev ? changeOf(prev, fields) : null;
+    const extra = change ? `, changed_at = ?, change_kind = ?` : "";
     this.db
-      .prepare(`UPDATE dev_tasks SET ${keys.map((k) => `"${k}" = ?`).join(", ")}, updated_at = datetime('now') WHERE id = ?`)
-      .run(...keys.map((k) => (fields[k] ?? null) as any), id);
+      .prepare(`UPDATE dev_tasks SET ${keys.map((k) => `"${k}" = ?`).join(", ")}${extra}, updated_at = datetime('now') WHERE id = ?`)
+      .run(...keys.map((k) => (fields[k] ?? null) as any), ...(change ? [new Date().toISOString(), change] : []), id);
     this.changed();
   }
 
@@ -726,8 +805,12 @@ export class DevStore {
   transition(id: number, from: DevStatus[], to: DevStatus): boolean {
     const ok =
       this.db
-        .prepare(`UPDATE dev_tasks SET status = ?, updated_at = datetime('now') WHERE id = ? AND status IN (${from.map(() => "?").join(",")})`)
-        .run(to, id, ...from).changes > 0;
+        .prepare(
+          // Même requête conditionnelle : refusée, rien ne bouge ; même état (to dans from), la date reste.
+          `UPDATE dev_tasks SET changed_at = CASE WHEN status = ? THEN changed_at ELSE ? END, change_kind = CASE WHEN status = ? THEN change_kind ELSE ? END,
+             status = ?, updated_at = datetime('now') WHERE id = ? AND status IN (${from.map(() => "?").join(",")})`,
+        )
+        .run(to, new Date().toISOString(), to, to, to, id, ...from).changes > 0;
     if (ok) this.changed();
     return ok;
   }

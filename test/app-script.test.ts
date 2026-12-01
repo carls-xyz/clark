@@ -4,7 +4,84 @@ import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { appScript } from "../src/gateway/web.ts";
+import type { Config } from "../src/config.ts";
+import { Conversation } from "../src/core/conversation.ts";
+import { createHub } from "../src/core/hub.ts";
+import { appScript, snapshot } from "../src/gateway/web.ts";
+import { Store } from "../src/memory/store.ts";
+import { TaskJournal } from "../src/tasks/journal.ts";
+
+test("À traiter : la transition remonte, le journal et le rafraîchissement gardent l'ordre", (ctx) => {
+  const now = new Date("2026-12-01T12:00:00Z");
+  ctx.mock.timers.enable({ apis: ["Date"], now: now.getTime() });
+  const skillsDir = process.env.CLARK_CLAUDE_SKILLS_DIR;
+  process.env.CLARK_CLAUDE_SKILLS_DIR = join(import.meta.dirname, "fixtures", "no-claude-skills");
+  ctx.after(() => {
+    if (skillsDir === undefined) delete process.env.CLARK_CLAUDE_SKILLS_DIR;
+    else process.env.CLARK_CLAUDE_SKILLS_DIR = skillsDir;
+  });
+  const store = new Store(":memory:");
+  ctx.after(() => store.db.close());
+  const journal = new TaskJournal(store.db);
+  const hub = createHub({ config: { telegram: null, roleEngines: {} } as Config, store, journal, conversation: new Conversation(store.db) });
+  const projectId = Number(store.db.prepare("INSERT INTO projects (name, path, base_branch) VALUES ('Démo', '/tmp/demo', 'main')").run().lastInsertRowid);
+  const add = (title: string, status: "working" | "review", at: string) => {
+    const id = store.dev.create({ projectId, title, instruction: title, status, engine: "claude", branch: title, worktree: "/tmp/demo" });
+    store.db.prepare("UPDATE dev_tasks SET created_at = ? WHERE id = ?").run(at, id);
+    return id;
+  };
+  const morning = add("matin", "working", "2026-12-01 07:00:00");
+  const newer = add("midi", "review", "2026-12-01 11:00:00");
+  const tie = add("autre", "review", "2026-12-01 11:00:00");
+  const legacy = add("ancienne", "review", "2026-11-20 11:00:00");
+
+  const script = appScript();
+  const inbox = script.slice(script.indexOf('let inboxMode = "waiting"'), script.indexOf("function finishInbox("));
+  const count = script.slice(script.indexOf("function waitingCount("), script.indexOf("const DECISION_KINDS"));
+  const render = new Function("state", `
+    const $ = () => null;
+    const statusGlyph = {};
+    const matches = () => true;
+    const esc = String;
+    const sub = (_id, title, _count, body) => title + body;
+    const renderApproval = () => "";
+    const renderQuestion = () => "";
+    const renderMailCard = () => "";
+    const renderPost = () => "";
+    const renderGoal = () => "";
+    const renderProposal = () => "";
+    const activityFilter = "";
+    const liveRows = () => [];
+    const newNotesCount = () => 0;
+    const finishInbox = (html) => html;
+    ${count}
+    ${inbox}
+    return { html: renderInbox(), waiting: waitingCount(), label: devChangeLabel };
+  `);
+  const order = (html: string) => [...html.matchAll(/href="#dev\/(\d+)"/g)].map((m) => Number(m[1]));
+  assert.deepEqual(order(render(snapshot(hub)).html), [tie, newer, legacy]);
+
+  store.dev.update(morning, { tests: JSON.stringify({ running: true, at: Date.now() }) });
+  ctx.mock.timers.tick(2 * 60000);
+  const after = render(snapshot(hub));
+  assert.deepEqual(order(after.html), [morning, tie, newer, legacy]);
+  assert.match(after.html, /Démo · Tests lancés il y a 2 min/);
+  assert.match(after.html, /ancienne<\/span><span class="quiet">Démo · Prête à relire<\/span>/);
+  assert.equal(after.waiting, 3);
+  assert.equal(after.label({ change: "review", changedAt: "2026-12-01T12:10:00Z" }, Date.now()), "Prête à relire à l'instant");
+
+  const run = journal.create(0, `dev:${morning}`, "Tests");
+  journal.recordStep({ taskId: run, toolUseId: "test-log", tool: "log", input: {}, tier: "auto", status: "done" });
+  store.dev.update(morning, { setup_log: JSON.stringify({ ok: true }) });
+  assert.deepEqual(order(render(snapshot(hub)).html), order(after.html));
+
+  store.dev.update(morning, { status: "review", tests: JSON.stringify({ running: false, ok: false }) });
+  assert.match(render(snapshot(hub)).html, /Démo · Prête à relire à l'instant · tests en échec/);
+  store.dev.transition(morning, ["review"], "accepted");
+  assert.deepEqual(order(render(snapshot(hub)).html), [morning, tie, newer, legacy]);
+  ctx.mock.timers.tick(24 * 60 * 60000 + 1);
+  assert.deepEqual(order(render(snapshot(hub)).html), [tie, newer, legacy]);
+});
 
 test("interface : l'arrêt cible seulement une réponse interruptible du fil affiché", () => {
   const script = appScript();
