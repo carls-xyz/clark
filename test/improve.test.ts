@@ -109,7 +109,9 @@ test("une fiche 'dismissed', 'done' ou 'snoozed' non expiré n'est pas recréée
 
 test("sources réelles : les tâches sont datées par updated_at, pas par le jour courant", () => {
   const db = new DatabaseSync(":memory:");
-  db.exec("CREATE TABLE tasks (id INTEGER PRIMARY KEY, label TEXT, status TEXT, updated_at TEXT)");
+  // Colonnes lues par la source : parent_id (tâches de premier niveau) et result (la cause). Résultat
+  // vide ici : une seule cause, « sans message », pour les 5 échecs.
+  db.exec("CREATE TABLE tasks (id INTEGER PRIMARY KEY, label TEXT, status TEXT, result TEXT, parent_id INTEGER, updated_at TEXT)");
   const ins = db.prepare("INSERT INTO tasks (label, status, updated_at) VALUES (?, ?, ?)");
   // 3 échecs lundi 23, 2 échecs mardi 24, tous du même label : 5 sur 2 jours.
   for (let i = 0; i < 3; i++) ins.run("brief", "failed", sqlUtc("2026-11-23T09:00:00Z"));
@@ -341,7 +343,9 @@ test("reprise par octets : une limite initiale au milieu d'un caractère multioc
 
 test("exemples de tâches : le label (texte libre) n'est jamais persisté, seulement une catégorie", () => {
   const db = new DatabaseSync(":memory:");
-  db.exec("CREATE TABLE tasks (id INTEGER PRIMARY KEY, label TEXT, status TEXT, updated_at TEXT)");
+  // Colonnes lues par la source : parent_id (tâches de premier niveau) et result (la cause). Résultat
+  // vide ici : une seule cause, « sans message », pour les 5 échecs.
+  db.exec("CREATE TABLE tasks (id INTEGER PRIMARY KEY, label TEXT, status TEXT, result TEXT, parent_id INTEGER, updated_at TEXT)");
   const ins = db.prepare("INSERT INTO tasks (label, status, updated_at) VALUES (?, ?, ?)");
   const secretLabel = "sync token sk-demo-9 vers Bonjour contenu de page";
   for (let i = 0; i < 3; i++) ins.run(secretLabel, "failed", sqlUtc("2026-11-23T09:00:00Z"));
@@ -418,4 +422,316 @@ test("remplacement avec le même inode (cas courant sous Linux) : le nouveau jou
   recordSignatures(store, sources, now);
   const trois = store.histories("2026-11-18").find((h) => h.signature === sigOf("erreur trois en place"));
   assert.equal(trois?.days.find((d) => d.day === "2026-11-24")?.count, 4);
+});
+
+// --- Tâches en échec : comptées par cause, pas par étiquette seule -----------------------------------
+
+/** Ancienne signature (étiquette seule) de la fiche « Tâches en échec à répétition » du 23 au 27 novembre. */
+const OLD_HEARTBEAT_SIG = "1312decc5c";
+
+/** Une table `tasks` avec les colonnes que lit la source (comme celle du journal). */
+function tasksDb() {
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE tasks (id INTEGER PRIMARY KEY, label TEXT, status TEXT, result TEXT, parent_id INTEGER, updated_at TEXT)");
+  const ins = db.prepare("INSERT INTO tasks (label, status, result, parent_id, updated_at) VALUES (?, ?, ?, ?, ?)");
+  const add = (label: string, status: string, result: string | null, at: string, parentId: number | null = null) => ins.run(label, status, result, parentId, sqlUtc(at));
+  const sources = improveSources({ db, logFile: "/dev/null", alerts: () => ({ seen: {}, active: {}, gone: {}, history: [] }), stalled: () => [] });
+  return { db, add, sources, store: new ImproveStore(db) };
+}
+
+// Messages réellement produits par Clark (src/core/agent.ts, hub.ts, recovery.ts, team.ts, engines/codex.ts).
+const MSG = {
+  quota: "Quota Claude atteint, je viens de le revérifier : je ne lance pas l'équipe, elle échouerait au premier agent. Remise à zéro demain à 9 h.",
+  midRun: "Je me suis arrêté sur une erreur (Claude Code process exited with code 1). Aucune écriture n'était en cours : tu peux renvoyer ta demande.",
+  turns: "J'ai atteint le nombre maximum d'étapes pour cette tâche. Dis-moi si je continue.",
+  access: "Il me manque un accès à Claude. Connecte ton compte Claude une fois, dans un terminal :\n\n`claude setup-token`\n\npuis redémarre-moi.",
+};
+
+test("reproduction : des échecs « heartbeat » de causes sans rapport ne s'additionnent plus en une fiche 1312decc5c", () => {
+  // L'étiquette qui donnait la signature de la fiche (formule d'avant : étiquette seule).
+  assert.equal(errorSignature("tâche en échec : heartbeat"), OLD_HEARTBEAT_SIG);
+  const { add, sources, store } = tasksDb();
+  add("heartbeat", "failed", MSG.quota, "2026-11-23T09:00:00Z");
+  add("heartbeat", "failed", MSG.midRun, "2026-11-23T11:00:00Z");
+  add("heartbeat", "failed", MSG.turns, "2026-11-24T09:00:00Z");
+  add("heartbeat", "failed", MSG.access, "2026-11-24T11:00:00Z");
+  add("heartbeat", "failed", "", "2026-11-24T13:00:00Z");
+  recordSignatures(store, sources, NOW);
+  const applied = refreshFiches(store, NOW);
+  const sigs = store.histories("2026-11-19").map((h) => h.signature);
+  assert.deepEqual(sigs.filter((s) => s === OLD_HEARTBEAT_SIG), [], "plus aucune ligne 1312decc5c");
+  assert.equal(store.fiche("task", OLD_HEARTBEAT_SIG), undefined, "plus de fiche 1312decc5c");
+  assert.deepEqual(applied, [], "cinq causes différentes, une fois chacune : aucune fiche");
+  assert.equal(new Set(sigs).size, 5, "une signature par cause");
+});
+
+test("écarté : le statut 'abandoned' (décision de l'utilisateur, tour coupé au redémarrage) n'est pas un échec", () => {
+  const { add, sources, store } = tasksDb();
+  for (let i = 0; i < 3; i++) add("heartbeat", "abandoned", null, "2026-11-23T09:00:00Z");
+  for (let i = 0; i < 3; i++) add("heartbeat", "abandoned", null, "2026-11-24T09:00:00Z");
+  recordSignatures(store, sources, NOW);
+  assert.deepEqual(refreshFiches(store, NOW), []);
+  assert.deepEqual(store.histories("2026-11-19"), []);
+});
+
+test("écarté : les sous-tâches d'équipe (parent_id non nul) ne comptent pas en plus de leur parente", () => {
+  const { add, sources, store } = tasksDb();
+  add("team", "done", "Synthèse rendue.", "2026-11-23T08:00:00Z");
+  for (let i = 0; i < 3; i++) add("chercheur", "failed", MSG.turns, "2026-11-23T09:00:00Z", 1);
+  for (let i = 0; i < 3; i++) add("chercheur", "failed", MSG.turns, "2026-11-24T09:00:00Z", 1);
+  recordSignatures(store, sources, NOW);
+  assert.deepEqual(refreshFiches(store, NOW), []);
+  assert.deepEqual(store.histories("2026-11-19"), []);
+});
+
+test("écarté : les arrêts voulus par l'utilisateur (« Arrêté à ta demande… », « arrêté par Charles »)", () => {
+  const { add, sources, store } = tasksDb();
+  const stopped = "Arrêté à ta demande avant la fin.";
+  const stoppedMidRun = "Je me suis arrêté sur une erreur (arrêté par Charles). Aucune écriture n'était en cours : tu peux renvoyer ta demande.";
+  for (const result of [stopped, stoppedMidRun]) {
+    for (let i = 0; i < 3; i++) add("chat", "failed", result, "2026-11-23T09:00:00Z");
+    for (let i = 0; i < 3; i++) add("chat", "failed", result, "2026-11-24T09:00:00Z");
+  }
+  recordSignatures(store, sources, NOW);
+  assert.deepEqual(refreshFiches(store, NOW), []);
+  assert.deepEqual(store.histories("2026-11-19"), []);
+});
+
+test("non-régression : une même cause répétée sur la même étiquette pose toujours une fiche, qui nomme la cause", () => {
+  const { add, sources, store } = tasksDb();
+  for (let i = 0; i < 3; i++) add("heartbeat", "failed", MSG.quota, "2026-11-23T09:00:00Z");
+  for (let i = 0; i < 2; i++) add("heartbeat", "failed", MSG.quota.replace("9 h", "14 h"), "2026-11-24T09:00:00Z");
+  recordSignatures(store, sources, NOW);
+  const applied = refreshFiches(store, NOW);
+  assert.equal(applied.length, 1);
+  assert.equal(applied[0].source, "task");
+  assert.equal(applied[0].before.total, 5);
+  assert.notEqual(applied[0].signature, OLD_HEARTBEAT_SIG);
+  assert.equal(applied[0].example, "Tâche en échec : échec (quota)");
+  assert.deepEqual(JSON.parse(store.fiche("task", applied[0].signature)!.examples), ["Tâche en échec : échec (quota)"]);
+});
+
+/** L'exemple (libellé fixe) que la source donne à un résultat de tâche, et sa signature. */
+function classify(result: string | null, label = "heartbeat", status = "failed") {
+  const { add, sources } = tasksDb();
+  add(label, status, result, "2026-11-24T09:00:00Z");
+  const [r] = sources.tasks(NOW);
+  return r;
+}
+
+test("classement : chaque message connu tombe dans sa cause, reconnue par le début du message", () => {
+  const cases: [string, string][] = [
+    [MSG.access, "accès Claude manquant"],
+    ["Je ne suis pas connecté à ChatGPT. Lance cette commande dans un terminal, puis réessaie :\n\n`codex login`", "accès Codex manquant"],
+    ["Budget du jour atteint (5 $). Je reprends demain, ou monte CLARK_MAX_USD_PER_DAY.", "budget du jour atteint"],
+    ["J'ai atteint le plafond de dépense pour cette tâche. Dis-moi si je continue.", "plafond de dépense de la tâche"],
+    [MSG.turns, "limite d'étapes"],
+    ["Je me suis arrêté avant la fin (error_during_execution).", "arrêt avant la fin"],
+    ["Je me suis arrêté avant la fin. Dis-moi si je continue.", "arrêt avant la fin"],
+    ["Erreur de l'API : overloaded", "erreur de l'API"],
+    [
+      "Je me suis arrêté sur une erreur (la conversation est devenue trop longue pour ton abonnement Claude (le mode « 1M » demande des crédits payants) ; je repars d'un fil résumé). Aucune écriture n'était en cours : tu peux renvoyer ta demande.",
+      "conversation trop longue",
+    ],
+    [MSG.midRun, "erreur en cours de route"],
+    ["Je me suis arrêté sur une erreur (socket hang up).\n\nCette écriture a peut-être déjà eu lieu :\n- Mail\n\nJe ne la refais pas sans toi.", "erreur en cours de route"],
+    [MSG.quota, "quota"],
+    ["Quota Codex atteint d'après la dernière lecture (à 10:12). Je n'ai pas pu le revérifier : Codex ne répond pas.", "quota"],
+    ["Vérification non concluante : je ne sais toujours pas si ces écritures ont eu lieu.", "vérification non concluante"],
+    ["J'ai été coupé pendant le travail de l'équipe sur « x ».\n\nAucun agent n'avait terminé.", "équipe coupée pendant une écriture"],
+    ["J'ai été coupé pendant « x ».\n\nCette écriture a peut-être déjà eu lieu :\n- Mail", "coupure pendant une écriture"],
+    ["L'équipe attend ta décision sur « x ».\n\nRédacteur — Vérification non concluante : …", "équipe en attente de décision"],
+    ["L'équipe s'est arrêtée : Chercheur n'a pas pu finir.\n\nErreur de l'API : overloaded", "agent d'équipe en échec"],
+    ["L'équipe n'a pas pu travailler.\n\nRien lu.", "équipe sans lecture possible"],
+    ["Codex a échoué : raison inconnue", "échec de Codex"],
+    ["Impossible de lancer Codex : spawn codex ENOENT", "lancement de Codex impossible"],
+    ["Codex n'a pas pu ouvrir de conversation : timeout", "conversation Codex impossible"],
+    // Une note de reprise placée en tête par le moteur ne cache pas la cause.
+    ["(Nouvelle conversation : la précédente tournait sur le moteur Claude. Ma mémoire longue est intacte.)\n\nCodex a échoué : raison inconnue", "échec de Codex"],
+    ["(Je n'ai pas pu rouvrir notre conversation précédente, j'en ai commencé une nouvelle. Ma mémoire longue est intacte.)\n\n" + MSG.turns, "limite d'étapes"],
+  ];
+  for (const [result, cause] of cases) assert.equal(classify(result).example, `Tâche en échec : échec (${cause})`, result);
+  assert.equal(classify(MSG.midRun, "heartbeat", "needs_check").example, "Tâche en échec : à vérifier (erreur en cours de route)");
+});
+
+test("classement : résultat vide, message inconnu, et « quota » au milieu d'un texte libre", () => {
+  assert.equal(classify(null).example, "Tâche en échec : échec (sans message)");
+  assert.equal(classify("").example, "Tâche en échec : échec (sans message)");
+  assert.equal(classify("   ").example, "Tâche en échec : échec (sans message)");
+  assert.equal(classify(null).signature, classify("").signature);
+
+  const a = classify("Le serveur a renvoyé une page inattendue.");
+  const b = classify("Le fichier de configuration est illisible.");
+  assert.equal(a.example, "Tâche en échec : échec (cause non classée)");
+  assert.equal(b.example, "Tâche en échec : échec (cause non classée)");
+  assert.notEqual(a.signature, b.signature, "deux causes inconnues différentes restent distinctes");
+  assert.notEqual(a.signature, classify(null).signature);
+
+  const free = classify("Voici le résumé : le quota mensuel du client est atteint, rien à faire.");
+  assert.equal(free.example, "Tâche en échec : échec (cause non classée)", "un « quota » au milieu n'est pas classé quota");
+  assert.notEqual(free.signature, classify(MSG.quota).signature);
+
+  // Même cause, étiquettes différentes : fiches distinctes.
+  assert.notEqual(classify(MSG.quota, "heartbeat").signature, classify(MSG.quota, "brief").signature);
+});
+
+test("historique : la fiche 1312decc5c existante et ses lignes restent identiques, rien ne plante", () => {
+  const { db, add, sources, store } = tasksDb();
+  // Ce qui a été rangé du 23 au 27 novembre (2, 0, 5, 7, 6) et la fiche qui en est sortie.
+  const old: [string, number][] = [["2026-11-23", 2], ["2026-11-25", 5], ["2026-11-26", 7], ["2026-11-27", 6]];
+  for (const [day, count] of old) store.record(day, "task", OLD_HEARTBEAT_SIG, count, "Tâche en échec : échec");
+  const oldBefore = store.dailyCounts("task", OLD_HEARTBEAT_SIG, 7, new Date("2026-11-27T20:00:00Z"));
+  assert.equal(oldBefore.total, 20);
+  store.upsertFiche({ signature: OLD_HEARTBEAT_SIG, source: "task", title: "Tâches en échec à répétition", examples: ["Tâche en échec : échec"], before: oldBefore });
+  const rowsOf = () => db.prepare("SELECT day, source, signature, count, example FROM improve_signatures WHERE signature = ? ORDER BY day").all(OLD_HEARTBEAT_SIG);
+  const ficheOf = () => db.prepare('SELECT signature, source, title, examples, "before", status, updated_at FROM improvements WHERE signature = ?').get(OLD_HEARTBEAT_SIG);
+  const rows0 = rowsOf();
+  const fiche0 = ficheOf();
+
+  // Le 1er décembre : de nouveaux échecs du tour de veille, de causes variées.
+  const today = new Date("2026-12-01T18:00:00Z");
+  add("heartbeat", "failed", MSG.quota, "2026-12-01T08:00:00Z");
+  add("heartbeat", "failed", MSG.midRun, "2026-12-01T10:00:00Z");
+  add("heartbeat", "failed", null, "2026-12-01T12:00:00Z");
+  add("heartbeat", "needs_check", MSG.midRun, "2026-12-01T14:00:00Z");
+  for (const at of [today, new Date("2026-12-02T10:00:00Z"), new Date("2026-12-03T10:00:00Z")]) {
+    recordSignatures(store, sources, at);
+    const applied = refreshFiches(store, at);
+    assert.ok(!applied.some((d) => d.signature === OLD_HEARTBEAT_SIG), `fiche historique rafraîchie le ${at.toISOString()}`);
+    assert.deepEqual(rowsOf(), rows0, "lignes historiques inchangées");
+    assert.deepEqual(ficheOf(), fiche0, "fiche historique inchangée (statut, mesure « avant »)");
+  }
+  assert.equal(JSON.parse(store.fiche("task", OLD_HEARTBEAT_SIG)!.before).total, 20);
+  assert.equal(store.countFromDay("task", OLD_HEARTBEAT_SIG, "2026-12-01"), 0, "aucune ligne pour le jour courant");
+});
+
+test("signature : une étiquette longue ne masque pas la cause (condensés séparés)", () => {
+  const longLabel = `veille ${"tres-longue-etiquette ".repeat(12)}`;
+  assert.ok(`tâche en échec : ${longLabel}`.length > 160);
+  assert.notEqual(classify(MSG.quota, longLabel).signature, classify(MSG.turns, longLabel).signature);
+  const { add, sources, store } = tasksDb();
+  for (const result of [MSG.quota, MSG.turns]) {
+    for (let i = 0; i < 2; i++) add(longLabel, "failed", result, "2026-11-23T09:00:00Z");
+    add(longLabel, "failed", result, "2026-11-24T09:00:00Z");
+  }
+  recordSignatures(store, sources, NOW);
+  assert.deepEqual(refreshFiches(store, NOW), [], "3 + 3 de causes différentes : sous le seuil, pas additionnés");
+});
+
+test("signature : une même erreur en cours de route, entre 'failed' et 'needs_check', donne une seule fiche", () => {
+  const reason = "Claude Code process exited with code 1";
+  const failed = `Je me suis arrêté sur une erreur (${reason}). Aucune écriture n'était en cours : tu peux renvoyer ta demande.`;
+  const check = `Je me suis arrêté sur une erreur (${reason}).\n\nCette écriture a peut-être déjà eu lieu :\n- Mail\n\nJe ne la refais pas sans toi. Si tu reprends, je vérifie d'abord son effet.`;
+  assert.equal(classify(failed).signature, classify(check, "heartbeat", "needs_check").signature);
+  // Une raison qui contient elle-même des parenthèses reste entière.
+  const nested = (r: string) => classify(`Je me suis arrêté sur une erreur (${r}). Aucune écriture n'était en cours : tu peux renvoyer ta demande.`).signature;
+  assert.notEqual(nested("délai dépassé (réseau)"), nested("délai dépassé (disque)"));
+  const { add, sources, store } = tasksDb();
+  for (let i = 0; i < 2; i++) add("heartbeat", "failed", failed, "2026-11-23T09:00:00Z");
+  add("heartbeat", "needs_check", check, "2026-11-23T10:00:00Z");
+  add("heartbeat", "failed", failed, "2026-11-24T09:00:00Z");
+  add("heartbeat", "needs_check", check, "2026-11-24T10:00:00Z");
+  recordSignatures(store, sources, NOW);
+  const applied = refreshFiches(store, NOW);
+  assert.equal(applied.length, 1);
+  assert.equal(applied[0].before.total, 5);
+  assert.match(applied[0].example, /\(erreur en cours de route\)$/);
+  // Une autre raison reste à part.
+  assert.notEqual(classify(failed).signature, nested("socket hang up"));
+});
+
+test("confidentialité : ni l'étiquette ni le résultat d'une tâche ne sont persistés", () => {
+  const { add, sources, store } = tasksDb();
+  const label = "veille sk-demo-label-77 Bonjour contenu de page";
+  const unknown = "Résultat : jeton ghp_FAUXJETON1234567890abcdef visible. Extrait : Bonjour, voici le contenu de la page client.";
+  const midRun = "Je me suis arrêté sur une erreur (token sk-demo-9 refusé : Bonjour contenu de page). Aucune écriture n'était en cours : tu peux renvoyer ta demande.";
+  for (const result of [unknown, midRun]) {
+    for (let i = 0; i < 3; i++) add(label, "failed", result, "2026-11-23T09:00:00Z");
+    for (let i = 0; i < 2; i++) add(label, "failed", result, "2026-11-24T09:00:00Z");
+  }
+  recordSignatures(store, sources, NOW);
+  const applied = refreshFiches(store, NOW);
+  assert.equal(applied.length, 2, "deux causes, une fiche chacune");
+  const forbidden = [/sk-demo/, /ghp_/, /FAUXJETON/, /jeton/, /token/, /Bonjour/, /contenu de/, /veille/, /refusé/, /Extrait/];
+  for (const h of store.histories("2026-11-19")) {
+    for (const re of forbidden) assert.doesNotMatch(h.example, re, `improve_signatures.example laisse passer ${re}`);
+  }
+  for (const d of applied) {
+    const fiche = store.fiche("task", d.signature)!;
+    for (const re of forbidden) {
+      assert.doesNotMatch(fiche.examples, re, `improvements.examples laisse passer ${re}`);
+      assert.doesNotMatch(fiche.title, re, `improvements.title laisse passer ${re}`);
+    }
+  }
+});
+
+test("proposition : la fiche historique 1312decc5c n'est jamais proposée, même hors fenêtre, ni devant une nouvelle", () => {
+  const { db, add, sources, store } = tasksDb();
+  const old: [string, number][] = [["2026-11-23", 2], ["2026-11-25", 5], ["2026-11-26", 7], ["2026-11-27", 6]];
+  for (const [day, count] of old) store.record(day, "task", OLD_HEARTBEAT_SIG, count, "Tâche en échec : échec");
+  store.upsertFiche({ signature: OLD_HEARTBEAT_SIG, source: "task", title: "Tâches en échec à répétition", examples: ["Tâche en échec : échec"], before: store.dailyCounts("task", OLD_HEARTBEAT_SIG, 7, new Date("2026-11-27T20:00:00Z")) });
+  const ficheOf = () => db.prepare('SELECT signature, source, title, examples, "before", status, decided_at, updated_at FROM improvements WHERE signature = ?').get(OLD_HEARTBEAT_SIG);
+  const fiche0 = ficheOf();
+
+  // Le 4 décembre, toutes ses occurrences sont sorties de la fenêtre : seule la fiche historique existe.
+  const dec4 = new Date("2026-12-04T10:00:00Z");
+  recordSignatures(store, sources, dec4);
+  refreshFiches(store, dec4);
+  assert.equal(store.propose(dec4), undefined, "rien à proposer : la fiche historique est écartée");
+  assert.deepEqual(ficheOf(), fiche0);
+
+  // Une nouvelle fiche (cause nommée, total 5) passe, malgré le total figé de 20 de l'historique.
+  for (let i = 0; i < 3; i++) add("heartbeat", "failed", MSG.quota, "2026-12-04T08:00:00Z");
+  for (let i = 0; i < 2; i++) add("heartbeat", "failed", MSG.quota, "2026-12-05T08:00:00Z");
+  const dec5 = new Date("2026-12-05T10:00:00Z");
+  recordSignatures(store, sources, dec5);
+  refreshFiches(store, dec5);
+  const proposed = store.propose(dec5)!;
+  assert.ok(proposed);
+  assert.notEqual(proposed.signature, OLD_HEARTBEAT_SIG);
+  assert.deepEqual(JSON.parse(proposed.examples), ["Tâche en échec : échec (quota)"]);
+  assert.deepEqual(ficheOf(), fiche0, "fiche historique intacte (statut, mesure « avant »)");
+});
+
+test("signature : deux résultats inconnus qui ne diffèrent qu'après 160 caractères restent distincts", () => {
+  const preamble = "Le service distant a répondu avec une page de maintenance générique, identique pour toutes les requêtes de la journée, avant de fermer la connexion sans autre précision utile ; diagnostic :";
+  assert.ok(preamble.length > 160);
+  const a = classify(`${preamble} certificat expiré`);
+  const b = classify(`${preamble} disque plein`);
+  assert.equal(a.example, "Tâche en échec : échec (cause non classée)");
+  assert.notEqual(a.signature, b.signature);
+  // Les normalisations d'errorSignature jouent toujours sur tout le texte : seuls des nombres diffèrent.
+  assert.equal(classify(`${preamble} code 9 à 14 h`).signature, classify(`${preamble} code 503 à 9 h`).signature);
+  // Et pour une raison variable connue (erreur en cours de route) aussi.
+  const mid = (r: string) => classify(`Je me suis arrêté sur une erreur (${preamble} ${r}). Aucune écriture n'était en cours : tu peux renvoyer ta demande.`).signature;
+  assert.notEqual(mid("certificat expiré"), mid("disque plein"));
+});
+
+test("signature : un identifiant de plus de 160 caractères ne masque pas la fin du résultat", () => {
+  const id = "AbCdEfGhIjKlMnOpQrStUvWxYz".repeat(8); // 208 caractères alphanumériques, sans espace
+  assert.ok(id.length > 160);
+  const a = classify(`${id} certificat expiré`);
+  const b = classify(`${id} disque plein`);
+  assert.equal(a.example, "Tâche en échec : échec (cause non classée)");
+  assert.notEqual(a.signature, b.signature);
+  // Même chose dans la raison d'une erreur en cours de route.
+  const mid = (r: string) => classify(`Je me suis arrêté sur une erreur (${id} ${r}). Aucune écriture n'était en cours : tu peux renvoyer ta demande.`).signature;
+  assert.notEqual(mid("certificat expiré"), mid("disque plein"));
+  // Le même résultat donne toujours la même signature.
+  assert.equal(classify(`${id} certificat expiré`).signature, a.signature);
+});
+
+test("signature : un préambule qui s'allonge à la normalisation ne masque pas le diagnostic", () => {
+  // 38 chaînes vides : 113 caractères bruts, mais chaque "" devient « <texte> » (2 → 7) à la normalisation.
+  const json = `[${Array(38).fill('""').join(",")}]`;
+  assert.ok(json.length < 120);
+  const a = classify(`${json} EIO`);
+  const b = classify(`${json} OOM`);
+  assert.equal(a.example, "Tâche en échec : échec (cause non classée)");
+  assert.notEqual(a.signature, b.signature);
+  // Même chose avec des apostrophes, et dans la raison d'une erreur en cours de route.
+  const quotes = `[${Array(38).fill("''").join(",")}]`;
+  assert.notEqual(classify(`${quotes} EIO`).signature, classify(`${quotes} OOM`).signature);
+  const mid = (r: string) => classify(`Je me suis arrêté sur une erreur (${json} ${r}). Aucune écriture n'était en cours : tu peux renvoyer ta demande.`).signature;
+  assert.notEqual(mid("EIO"), mid("OOM"));
 });
