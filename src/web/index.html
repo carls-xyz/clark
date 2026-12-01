@@ -140,7 +140,7 @@
                 <option value="dev">Tâche de code</option>
                 <option value="dev-split">Code en parallèle</option>
                 <option value="dev-compare">Comparer deux agents</option>
-                <option value="dev-binome">Claude écrit, Codex relit</option>
+                <option value="dev-binome">Claude et Codex en binôme</option>
               </select>
               <!-- Tâche de code : la façon de la mener (seul, en parallèle, comparer, binôme), choisie ici plutôt que dans le menu « + ». -->
               <label class="visually-hidden" for="dev-variant">Façon de mener la tâche de code</label>
@@ -148,13 +148,13 @@
                 <option value="dev">Un agent</option>
                 <option value="dev-split">En parallèle</option>
                 <option value="dev-compare">Comparer deux agents</option>
-                <option value="dev-binome">Claude écrit, Codex relit</option>
+                <option value="dev-binome">Claude et Codex en binôme</option>
               </select>
               <label class="visually-hidden" for="dev-project">Projet</label>
               <select id="dev-project" class="chip-select" hidden></select>
               <label class="visually-hidden" for="compare-pair">Agents à comparer</label>
               <select id="compare-pair" class="chip-select" hidden></select>
-              <label class="autopilot-chip" id="autopilot-chip" hidden title="Tests verts (et relecteur d'accord en relecture croisée) : Clark accepte seul, réunit et ouvre la PR. Tu ne fais que relire et fusionner la PR."><input type="checkbox" id="dev-autopilot" /> Pilote auto</label>
+              <label class="autopilot-chip" id="autopilot-chip" hidden title="Tests verts : Clark accepte seul, réunit et ouvre la PR. Tu ne fais que relire et fusionner la PR."><input type="checkbox" id="dev-autopilot" /> Pilote auto</label>
               <button type="button" class="chip" id="engine-chip" popovertarget="engine-pop" aria-haspopup="dialog"></button>
               <span class="bar-spacer"></span>
               <span class="mic-time" id="mic-time" aria-hidden="true" hidden></span>
