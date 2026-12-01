@@ -115,17 +115,25 @@ export function parseReview(text: string | null | undefined): ReviewVerdict | nu
     return null;
   }
   if (typeof d?.approve !== "boolean") return null;
-  const issues: ReviewIssue[] = (Array.isArray(d.issues) ? d.issues : [])
+  const all: ReviewIssue[] = (Array.isArray(d.issues) ? d.issues : [])
     .filter((i: any) => typeof i?.problem === "string" && i.problem.trim())
-    .slice(0, 15)
     .map((i: any) => ({
       file: short(String(i.file ?? "").trim(), 200),
       problem: short(String(i.problem).trim(), 600),
       fix: short(String(i.fix ?? "").trim(), 600),
       severity: ["bloquant", "important", "mineur"].includes(i.severity) ? i.severity : "important",
     }));
-  // Un « approuvé » avec un problème bloquant ou important n'en est pas un (la consigne au relecteur exige l'absence des deux).
-  const approve = d.approve && !issues.some((i) => i.severity === "bloquant" || i.severity === "important");
+  // Un « approuvé » avec un problème bloquant ou important n'en est pas un (la consigne au relecteur exige
+  // l'absence des deux) : jugé sur toute la liste, avant d'en garder 15 pour l'affichage.
+  const serious = (i: ReviewIssue) => i.severity === "bloquant" || i.severity === "important";
+  const approve = d.approve && !all.some(serious);
+  // Les 15 gardés : les plus graves d'abord, pour qu'un point bloquant ne disparaisse pas derrière des remarques mineures.
+  const rank = { bloquant: 0, important: 1, mineur: 2 } as const;
+  const issues = all
+    .map((i, k) => [i, k] as const)
+    .sort(([a, ka], [b, kb]) => rank[a.severity] - rank[b.severity] || ka - kb)
+    .slice(0, 15)
+    .map(([i]) => i);
   return { approve, summary: short(String(d.summary ?? "").trim(), 800), issues };
 }
 
