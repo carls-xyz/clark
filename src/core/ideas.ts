@@ -171,12 +171,17 @@ export class Ideas {
     return this.db.prepare("SELECT * FROM ideas WHERE id = ?").get(id) as Idea | undefined;
   }
 
-  /** Pour la page : les idées à trier et en cours d'abord, puis les plus récentes. */
+  /**
+   * Pour la page : les idées à trier d'abord, dans un ordre fixe (les plus récentes en haut). Creuser une
+   * idée ne la fait pas remonter : sinon la carte voisine glisse sous le pointeur, et un second clic
+   * creuse la mauvaise. Les autres (gardées, lancées, écartées) : les plus récemment touchées d'abord.
+   */
   list(limit = 200): Idea[] {
     return this.db
       .prepare(
         `SELECT * FROM ideas ORDER BY
-           CASE status WHEN 'digging' THEN 0 WHEN 'dug' THEN 1 WHEN 'new' THEN 2 WHEN 'kept' THEN 3 WHEN 'started' THEN 4 ELSE 5 END,
+           CASE WHEN status IN ('new','digging','dug') THEN 0 WHEN status = 'kept' THEN 1 WHEN status = 'started' THEN 2 ELSE 3 END,
+           CASE WHEN status IN ('new','digging','dug') THEN id END DESC,
            updated_at DESC, id DESC
          LIMIT ?`,
       )

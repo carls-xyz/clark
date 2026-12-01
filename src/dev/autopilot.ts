@@ -1,3 +1,4 @@
+import { isAccepting } from "./accepting.ts";
 import type { Hub } from "../core/hub.ts";
 import { OWNER_CHAT } from "../core/hub.ts";
 import type { DevTask } from "./store.ts";
@@ -71,6 +72,8 @@ export async function autopilotGroup(hub: Hub, groupId: number, deps: AutopilotD
   const tasks = store.dev.groupTasks(groupId);
   // Il reste du travail (sous-tâches en cours, en attente d'une décision ou d'une dépendance) : rien à réunir.
   if (!tasks.length || tasks.some((x) => x.status !== "accepted" && x.status !== "discarded")) return;
+  // Une sous-tâche « acceptée » dont le commit n'est pas encore fait : sa propre acceptation relancera la réunion.
+  if (tasks.some((x) => isAccepting(x.id))) return;
   const r = await deps.integrate(hub, groupId);
   if (r !== "done") {
     // Un conflit crée une tâche de résolution dans le groupe : le pilote la reprendra quand elle sera prête.

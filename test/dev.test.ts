@@ -940,3 +940,26 @@ test("relecture croisée : un « approuvé » avec un point important ou bloquan
   assert.equal(v.issues.length, 15);
   assert.equal(v.issues[0].problem, "faille");
 });
+
+test("pilote automatique : le groupe ne se réunit pas tant qu'une sous-tâche finit d'être acceptée (commit pas encore fait)", async () => {
+  const { autopilotGroup } = await import("../src/dev/autopilot.ts");
+  const { startAccepting, doneAccepting } = await import("../src/dev/accepting.ts");
+  const store = new Store(":memory:");
+  const pid = store.dev.addProject({ name: "p", path: "/tmp/p", baseBranch: "main" });
+  const gid = store.dev.createGroup({ projectId: pid, title: "G", instruction: "x", engine: null, planWorktree: "/tmp/w" });
+  store.dev.updateGroup(gid, { status: "running", autopilot: 1 });
+  const ids = ["A", "B"].map((title) => {
+    const id = store.dev.create({ projectId: pid, title, instruction: title, engine: null, branch: `b-${title}`, worktree: `/tmp/${title}`, status: "accepted" });
+    store.dev.setGroup(id, gid);
+    return id;
+  });
+  let integrated = 0;
+  const deps = { accept: async () => "done", integrate: async () => (integrated++, "already"), draft: () => null, openPr: async () => undefined };
+  const hub = { deps: { store } } as any;
+  startAccepting(ids[0]);
+  await autopilotGroup(hub, gid, deps);
+  assert.equal(integrated, 0, "A n'a pas encore son commit : pas de réunion");
+  doneAccepting(ids[0]);
+  await autopilotGroup(hub, gid, deps);
+  assert.equal(integrated, 1, "A a fini : la réunion part");
+});
