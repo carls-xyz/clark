@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { countErrors, errorSignature } from "./health.ts";
+import { countErrors, errorSignature, userStopped } from "./health.ts";
 import { redactSecrets } from "./redact.ts";
 import type { AlertState } from "./alerts.ts";
 import { OWNER_CHAT } from "./conversation.ts";
@@ -169,10 +170,166 @@ function errorExample(line: string): string {
   return hits.length ? `Erreur récurrente : ${hits.join(", ")}` : "Erreur récurrente dans le journal";
 }
 
-/** Libellé d'un échec de tâche, depuis l'ensemble FIXE des statuts (jamais le `label` libre de la tâche). */
-function taskExample(status: string): string {
-  const kind = status === "needs_check" ? "à vérifier" : status === "abandoned" ? "abandon" : "échec";
-  return `Tâche en échec : ${kind}`;
+/**
+ * Causes d'échec de tâche connues (LISTE BLANCHE FIXE), reconnues par le DÉBUT du résultat (préfixe
+ * ancré `^`) : un texte libre qui contient « quota » ou « erreur » au milieu n'est jamais classé ainsi.
+ * Chaque préfixe vient d'un message réellement écrit par Clark dans `tasks.result` :
+ *   - src/core/agent.ts : accès Claude manquant, budget du jour, `stopReason` (plafond de la tâche,
+ *     limite d'étapes, arrêt avant la fin), « Erreur de l'API », `failMidRun` (erreur en cours de route,
+ *     dont le cas « 1M context ») ;
+ *   - src/core/hub.ts : « Quota … atteint » (équipe non lancée), coupure pendant une écriture (via
+ *     `checkAlertText` de src/tasks/journal.ts) ;
+ *   - src/core/recovery.ts : « Vérification non concluante » ;
+ *   - src/core/team.ts : équipe coupée (`teamCheckText`), en attente de décision, agent en échec, sans lecture ;
+ *   - src/engines/codex.ts : pas connecté à ChatGPT, lancement impossible, conversation impossible,
+ *     « Codex a échoué », arrêt avant la fin (tour interrompu).
+ *
+ * ORDRE : la règle la plus précise d'abord, car la première qui reconnaît le début gagne. Ainsi « trop
+ * longue (1M) » passe avant la règle générale « Je me suis arrêté sur une erreur », et l'équipe coupée
+ * (« J'ai été coupé pendant le travail de l'équipe ») avant la coupure d'une tâche seule (« J'ai été
+ * coupé pendant »). Les arrêts voulus par l'utilisateur sont écartés AVANT ce classement (`userStopped`).
+ *
+ * `detail` : le message porte une raison variable (erreur brute, sous-type) ; on l'extrait (sans le
+ * texte de suivi qui dépend du statut, cf. `midRunReason`) et elle entre dans la signature — en mémoire, condensé non réversible — pour que deux erreurs différentes de la même famille
+ * ne s'additionnent pas. Elle n'est jamais persistée : l'exemple ne garde que le nom de la cause.
+ */
+const TASK_FAILURE_CAUSES: { prefix: RegExp; cause: string; detail?: (text: string) => string }[] = [
+  { prefix: /^Il me manque un accès à Claude/, cause: "accès Claude manquant" },
+  { prefix: /^Je ne suis pas connecté à ChatGPT/, cause: "accès Codex manquant" },
+  { prefix: /^Budget du jour atteint/, cause: "budget du jour atteint" },
+  { prefix: /^Quota \S+ atteint/, cause: "quota" },
+  { prefix: /^J'ai atteint le plafond de dépense pour cette tâche/, cause: "plafond de dépense de la tâche" },
+  { prefix: /^J'ai atteint le nombre maximum d'étapes/, cause: "limite d'étapes" },
+  { prefix: /^Je me suis arrêté sur une erreur \(la conversation est devenue trop longue/, cause: "conversation trop longue" },
+  { prefix: /^Je me suis arrêté sur une erreur/, cause: "erreur en cours de route", detail: (t) => midRunReason(t) },
+  { prefix: /^Je me suis arrêté avant la fin/, cause: "arrêt avant la fin", detail: firstLine },
+  { prefix: /^Erreur de l'API/, cause: "erreur de l'API", detail: firstLine },
+  { prefix: /^Vérification non concluante/, cause: "vérification non concluante" },
+  { prefix: /^J'ai été coupé pendant le travail de l'équipe/, cause: "équipe coupée pendant une écriture" },
+  { prefix: /^J'ai été coupé pendant/, cause: "coupure pendant une écriture" },
+  { prefix: /^L'équipe attend ta décision/, cause: "équipe en attente de décision" },
+  { prefix: /^L'équipe s'est arrêtée/, cause: "agent d'équipe en échec" },
+  { prefix: /^L'équipe n'a pas pu travailler/, cause: "équipe sans lecture possible" },
+  { prefix: /^Impossible de lancer Codex/, cause: "lancement de Codex impossible", detail: firstLine },
+  { prefix: /^Codex n'a pas pu ouvrir de conversation/, cause: "conversation Codex impossible", detail: firstLine },
+  { prefix: /^Codex a échoué/, cause: "échec de Codex", detail: firstLine },
+];
+
+/** Première ligne d'un message : la raison variable d'un échec à une seule ligne. */
+function firstLine(text: string): string {
+  return text.split("\n")[0];
+}
+
+/**
+ * La raison d'un `failMidRun` (src/core/agent.ts), sans son texte de suivi : « Je me suis arrêté sur une
+ * erreur (RAISON). » est suivi de « Aucune écriture n'était en cours… » (failed) ou, à la ligne, de
+ * « Cette écriture a peut-être déjà eu lieu… » (needs_check). La même erreur doit donner la même
+ * signature dans les deux cas. Gourmand jusqu'au dernier « ). » de la ligne : la raison peut contenir
+ * des parenthèses.
+ */
+function midRunReason(text: string): string {
+  const line = firstLine(text);
+  const m = /^Je me suis arrêté sur une erreur \((.*)\)\.(?: Aucune écriture n'était en cours.*)?$/.exec(line);
+  return m ? m[1] : line;
+}
+
+/** Cause fixe d'un résultat vide ou nul. */
+const NO_MESSAGE = "sans message";
+/** Libellé persisté d'une cause non reconnue (la signature, elle, garde ces causes distinctes). */
+const UNCLASSIFIED = "cause non classée";
+
+/**
+ * Notes que le moteur place EN TÊTE du résultat après une reprise de conversation (agent.ts, codex.ts) :
+ * retirées avant le classement, pour que la cause soit lue au vrai début du message.
+ */
+const RESUME_NOTE = /^\((?:Nouvelle conversation : |Je n'ai pas pu rouvrir notre conversation)[^\n]*\)\s*/;
+
+/**
+ * Classe le résultat d'une tâche en échec. `cause` vient de la liste blanche (ou null : non reconnue) ;
+ * `detail` est du texte brut qui ne sert QU'EN MÉMOIRE, pour la signature (jamais persisté ni journalisé).
+ */
+function taskFailureCause(result: string | null | undefined): { cause: string | null; detail: string } {
+  const text = (result ?? "").trim().replace(RESUME_NOTE, "");
+  if (!text) return { cause: NO_MESSAGE, detail: "" };
+  const hit = TASK_FAILURE_CAUSES.find((c) => c.prefix.test(text));
+  if (!hit) return { cause: null, detail: text }; // inconnue : le texte entier distingue les causes
+  return { cause: hit.cause, detail: hit.detail ? hit.detail(text) : "" };
+}
+
+/** Nombre de mots par bloc du détail (au plus ; un groupe trop long est recoupé, cf. boundedBlocks). */
+const DETAIL_WORDS = 12;
+/**
+ * Longueur maximale d'un bloc du détail, en caractères BRUTS, déduite de l'allongement MAXIMAL de la
+ * normalisation d'`errorSignature` (qui coupe sa clé normalisée à 160 caractères) :
+ *   - « <texte> » remplace un passage entre guillemets ou apostrophes, au plus court `""` ou `''` :
+ *     2 → 7 caractères, soit ×3,5 — le pire cas ;
+ *   - « <chemin> » remplace au moins « /a/b » : 4 → 8, ×2 ;
+ *   - la mise en minuscules allonge au plus d'un facteur 2 (« İ » → « i̇ ») ;
+ *   - le reste raccourcit (« <url> », « <id> », « # », espaces fusionnés).
+ * Les remplacements ne se recombinent pas entre eux (aucun repère ne contient de guillemet, de barre ni
+ * de chiffre). Un bloc de 45 caractères bruts donne donc au plus 45 × 3,5 = 157,5 caractères normalisés :
+ * il n'est jamais coupé, et chaque caractère du résultat contribue au condensé. On ne recopie pas la
+ * normalisation : seule sa borne d'allongement sert ici.
+ */
+const DETAIL_BLOCK_CHARS = 45;
+
+/** Un mot plus long que DETAIL_BLOCK_CHARS (identifiant, jeton, blob) coupé en morceaux de taille fixe. */
+function splitLongWord(word: string): string[] {
+  if (word.length <= DETAIL_BLOCK_CHARS) return [word];
+  const out: string[] = [];
+  for (let i = 0; i < word.length; i += DETAIL_BLOCK_CHARS) out.push(word.slice(i, i + DETAIL_BLOCK_CHARS));
+  return out;
+}
+
+/** Un groupe de mots trop long est coupé en deux (récursivement) jusqu'à tenir dans DETAIL_BLOCK_CHARS. */
+function boundedBlocks(words: string[]): string[] {
+  const joined = words.join(" ");
+  if (words.length <= 1 || joined.length <= DETAIL_BLOCK_CHARS) return [joined];
+  const mid = Math.ceil(words.length / 2);
+  return [...boundedBlocks(words.slice(0, mid)), ...boundedBlocks(words.slice(mid))];
+}
+
+/**
+ * Condensé du détail d'un échec, en mémoire : `errorSignature` borne sa clé à 160 caractères, donc deux
+ * résultats au long préambule commun (ou à long identifiant en tête) et au diagnostic final différent se
+ * confondraient. On découpe le texte entier en blocs, chacun passé par `errorSignature` (mêmes
+ * normalisations : nombres, identifiants, chemins, adresses), et on concatène ces condensés :
+ *   1. tout mot de plus de DETAIL_BLOCK_CHARS caractères est coupé en morceaux de taille fixe ;
+ *   2. les mots sont groupés par DETAIL_WORDS (découpage par MOTS : « 9 h » et « 14 h » restent alignés,
+ *      la normalisation des nombres joue toujours) ;
+ *   3. un groupe qui dépasse DETAIL_BLOCK_CHARS est coupé en deux jusqu'à tenir.
+ * Rien n'est persisté : seul le condensé final entre dans la signature.
+ */
+function detailDigest(detail: string): string {
+  const words = detail.split(/\s+/).filter(Boolean).flatMap(splitLongWord);
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i += DETAIL_WORDS) {
+    for (const block of boundedBlocks(words.slice(i, i + DETAIL_WORDS))) out.push(errorSignature(block));
+  }
+  return out.join(".");
+}
+
+/**
+ * Signature d'un échec de tâche : étiquette + cause (+ raison variable). Chaque composante est condensée
+ * SÉPARÉMENT avant d'être combinée : `errorSignature` borne sa clé à 160 caractères, et une étiquette
+ * longue placée devant la cause l'aurait fait disparaître du condensé. Pour la même raison, le détail
+ * (raison variable, ou résultat inconnu entier) est condensé par morceaux (cf. `detailDigest`). L'étiquette passe toujours par
+ * `errorSignature` (mêmes normalisations qu'avant : les `dev:N` d'une même sorte restent ensemble). Le
+ * condensé final est calculé directement (sha1, 10 caractères) : le repasser par `errorSignature`
+ * masquerait les condensés hexadécimaux des composantes.
+ */
+function taskSignature(label: string, cause: string | null, detail: string): string {
+  const parts = [errorSignature(`tâche en échec : ${label}`), cause ?? UNCLASSIFIED, detail ? detailDigest(detail) : ""];
+  return createHash("sha1").update(parts.join("\u0000")).digest("hex").slice(0, 10);
+}
+
+/**
+ * Libellé d'un échec de tâche, entièrement maîtrisé : le statut (ensemble fixe) et la cause (liste
+ * blanche ci-dessus). Jamais le `label` ni le `result` libres de la tâche.
+ */
+function taskExample(status: string, cause: string | null): string {
+  const kind = status === "needs_check" ? "à vérifier" : "échec";
+  return `Tâche en échec : ${kind} (${cause ?? UNCLASSIFIED})`;
 }
 
 /** Catégories d'alerte de santé connues (liste blanche) : un exemple n'en vient que de là, jamais du texte libre. */
@@ -411,6 +568,8 @@ export class ImproveStore {
       if (last?.value !== day && !this.fiches(["proposed", "launched", "merged", "deploying", "watching", "reverting"]).length) {
         const candidate = this.fiches(["detected", "snoozed"])
           .filter((f) => !isSnoozed(f, now))
+          // Ancienne formule des tâches : la fiche reste telle quelle (historique), jamais proposée.
+          .filter((f) => !isLegacyTaskSignature({ source: f.source, example: firstExample(f) }))
           .sort((a, b) => improvementBefore(b).total - improvementBefore(a).total || a.id - b.id)[0];
         if (candidate) {
           this.setStatus(candidate.source, candidate.signature, "proposed", now);
@@ -645,6 +804,28 @@ export function recordSignatures(store: ImproveStore, sources: ImproveSources, n
 }
 
 /**
+ * Une signature de tâche rangée avec l'ANCIENNE formule (étiquette seule, avant le classement par cause) :
+ * son exemple ne nomme pas de cause (« Tâche en échec : échec », sans parenthèses), alors que toute
+ * signature de la formule actuelle se termine par sa cause entre parenthèses (cf. taskExample). Ces
+ * signatures ne sont plus alimentées ; leurs lignes et leur fiche éventuelle restent telles quelles
+ * (historique), mais on ne les recrée ni ne les rafraîchit plus : la mesure « avant » d'une fiche
+ * existante reste celle que l'utilisateur a vue.
+ */
+function isLegacyTaskSignature(d: Pick<Detection, "source" | "example">): boolean {
+  return d.source === "task" && !/\)$/.test(d.example);
+}
+
+/** Le premier exemple persisté d'une fiche (chaîne vide s'il manque ou si le JSON est illisible). */
+function firstExample(f: Pick<Improvement, "examples">): string {
+  try {
+    const list = JSON.parse(f.examples) as unknown;
+    return Array.isArray(list) && typeof list[0] === "string" ? list[0] : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
  * Pour chaque signature récurrente, crée ou rafraîchit une fiche 'detected' — sauf si une fiche est
  * déjà en cours, écartée ('dismissed'), close ('done') ou en sommeil non écoulé ('snoozed').
  * Renvoie les détections appliquées.
@@ -654,6 +835,7 @@ export function refreshFiches(store: ImproveStore, now: Date): Detection[] {
   const detections = detect(store.histories(fromDay), { now });
   const applied: Detection[] = [];
   for (const d of detections) {
+    if (isLegacyTaskSignature(d)) continue; // ancienne formule : ni créée, ni rafraîchie
     const existing = store.fiche(d.source, d.signature);
     if (existing && !canRefresh(existing, now)) continue;
     store.upsertFiche({ signature: d.signature, source: d.source, title: d.title, examples: [d.example], before: d.before, status: "detected" });
@@ -745,8 +927,8 @@ function emitAttributed(day: string, attributed: Map<string, { count: number; ex
 
 /**
  * Les vraies sources, pour l'index. Erreurs : cumul par session attribué au jour (makeErrorSource).
- * Tâches : échecs groupés par label, datés par `updated_at`. Alertes : historique de « alerts », daté
- * par `at`. Silence : agents silencieux, datés par `since`. Pour les quatre, la signature (identité)
+ * Tâches : échecs de premier niveau groupés par étiquette ET cause (hors arrêts voulus et abandons),
+ * datés par `updated_at`. Alertes : historique de « alerts », daté par `at`. Silence : agents silencieux, datés par `since`. Pour les quatre, la signature (identité)
  * est calculée en mémoire à partir du texte brut — un hash non réversible — mais l'exemple PERSISTÉ ne
  * vient que de catégories ou de champs d'une liste blanche (jamais de texte libre : label, texte
  * d'alerte, ligne de journal), et repasse de toute façon par `clean`/`redactSecrets` au stockage.
@@ -763,28 +945,40 @@ export function improveSources(opts: {
     errors,
     tasks: (now) => {
       const win = new Set(windowOf(now, IMPROVE_WINDOW_DAYS));
-      let rows: { label: string; status: string; updated_at: string }[];
+      type Row = { label: string; status: string; result: string | null; updated_at: string };
+      let rows: Row[];
       try {
+        // Comme la page Santé : seulement les tâches de premier niveau (une sous-tâche d'équipe en échec
+        // fait déjà échouer sa parente). 'abandoned' n'est pas un échec : c'est une décision de
+        // l'utilisateur (resolveCheck) ou un tour de veille/d'idées laissé tomber au redémarrage (recover).
         rows = opts.db
           .prepare(
-            `SELECT label, status, updated_at FROM tasks
-             WHERE status IN ('failed', 'needs_check', 'abandoned') AND label IS NOT NULL AND label != ''`,
+            `SELECT label, status, result, updated_at FROM tasks
+             WHERE parent_id IS NULL AND status IN ('failed', 'needs_check') AND label IS NOT NULL AND label != ''`,
           )
-          .all() as { label: string; status: string; updated_at: string }[];
-      } catch {
-        return []; // table des tâches absente (base de test réduite)
+          .all() as Row[];
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (/no such table/i.test(msg)) return []; // table des tâches absente (base de test réduite)
+        // Colonne manquante ou autre : on le dit (message SQLite, sans texte de tâche) au lieu de se taire.
+        console.warn("[clark] auto-amélioration : tâches illisibles :", msg);
+        return [];
       }
       const agg = new Map<string, DayReading>();
       for (const r of rows) {
+        if (userStopped(r.result)) continue; // arrêt voulu par l'utilisateur : pas un échec
         const at = parseSqlUtc(r.updated_at);
         if (!at) continue;
         const day = parisDay(at);
         if (!win.has(day)) continue;
-        // Signature calculée en mémoire à partir du label brut (hash non réversible) ; l'exemple
-        // persisté, lui, ne vient que du statut (ensemble fixe), jamais du label libre.
-        const signature = errorSignature(`tâche en échec : ${r.label}`);
+        // Signature = étiquette + cause, calculée en mémoire (hash non réversible). Pour une cause qui
+        // porte une raison variable, ou une cause inconnue, le texte du résultat entre aussi dans le
+        // hash : deux causes différentes ne s'additionnent pas. L'exemple persisté, lui, ne vient que
+        // du statut et de la liste blanche des causes, jamais de l'étiquette ni du résultat libres.
+        const { cause, detail } = taskFailureCause(r.result);
+        const signature = taskSignature(r.label, cause, detail);
         const key = `${day}\u0000${signature}`;
-        const e = agg.get(key) ?? { day, source: "task" as const, signature, count: 0, example: taskExample(r.status) };
+        const e = agg.get(key) ?? { day, source: "task" as const, signature, count: 0, example: taskExample(r.status, cause) };
         e.count++;
         agg.set(key, e);
       }
