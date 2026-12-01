@@ -641,6 +641,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
           at: r.created_at,
           manual: r.manual === 1,
           status: r.status,
+          phase: r.phase,
           note: r.note,
           task: r.task_id ? (journal.get(r.task_id)?.status ?? null) : null,
           taskId: r.task_id,

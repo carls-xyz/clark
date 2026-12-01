@@ -106,7 +106,7 @@ test("automatisation : pré-vérification ratée → sautée ; tâche dev avec m
   const ownId = store.automations.create({ name: "Point du soir", prompt: "Fais le point", frequency: "daily", time: "18:00", thread: "own" });
   await launchAutomation(hub, store.automations.get(ownId)!, { manual: true });
   await until(() => conversation.recent(OWNER_CHAT).some((m) => m.role === "clark" && /^Automatisation « Point du soir » : Fait \(principal\)/.test(m.text)));
-  assert.equal(runs.at(-1)!.chat, automationChat(ownId), "dans son propre fil");
+  assert.equal(runs.at(-1)!.chat, automationChat(store.automations.get(ownId)!), "dans son propre fil");
   assert.ok(!conversation.recent(OWNER_CHAT).some((m) => m.role === "user" && m.text === "Fais le point"), "la consigne n'encombre pas ta conversation");
 });
 

@@ -406,6 +406,15 @@ const improveDeployOpts = { root: paths.root, healthBad: () => health().level ==
 hub.setImproveDeploy((id) => deployImprovement(hub, id, improveDeployOpts));
 const stopImproveDeploy = startImproveDeployLoop(hub, improveDeployOpts);
 const stopPing = pinger.start();
+// Automatisations coupées par l'arrêt de Clark avant que leur tâche existe : notées, et signalées une fois.
+const cutRuns = store.automations.recoverInterrupted();
+if (cutRuns.length)
+  void hub.post(
+    OWNER_CHAT,
+    `Clark s'est arrêté pendant le lancement de ${cutRuns.length === 1 ? "l'automatisation" : "ces automatisations"} : ${[...new Set(cutRuns.map((r) => `« ${r.name} »`))].join(", ")}. Elle${cutRuns.length > 1 ? "s" : ""} repart${cutRuns.length > 1 ? "ent" : ""} si l'heure prévue est encore proche ; sinon, lance-la depuis Automatisations.`,
+    "system",
+    "system",
+  );
 const stopAutomations = startScheduler({ config, store, enqueue: hub.enqueue, automations: store.automations, launch: (a, slot) => launchAutomation(hub, a, { slot }) });
 // Tour de veille : propositions proactives, de jour, quand un moteur est connecté.
 const stopHeartbeat = startHeartbeat(hub);
