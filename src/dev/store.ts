@@ -78,7 +78,53 @@ export function moveCritiqueChats(db: DatabaseSync): number {
       throw err;
     }
   }
+  moveCritiqueConversations(db, automationExists);
   return chats.length;
+}
+
+/**
+ * Les conversations des messages de critique déplacés suivent aussi (elles restaient dans l'ancienne
+ * plage). Une conversation qui n'a plus rien dans l'ancien fil part entière (sa session aussi, sauf si
+ * une automatisation du même numéro la rend ambiguë) ; une conversation partagée avec l'automatisation
+ * est coupée : les messages de critique partent dans une nouvelle conversation du nouveau fil. Rejouée à
+ * chaque démarrage, elle répare aussi les bases déjà migrées avant cette correction.
+ */
+function moveCritiqueConversations(db: DatabaseSync, automationExists: (id: number) => boolean) {
+  const has = (table: string) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
+  if (!has("messages") || !has("conversations")) return;
+  if (!(db.prepare("PRAGMA table_info(messages)").all() as { name: string }[]).some((c) => c.name === "conversation_id")) return;
+  const stale = db
+    .prepare(
+      `SELECT DISTINCT m.conversation_id AS conv, m.chat_id AS next, c.chat_id AS old FROM messages m JOIN conversations c ON c.id = m.conversation_id
+       WHERE m.chat_id >= ? AND m.chat_id < ? AND c.chat_id >= ? AND c.chat_id < ?`,
+    )
+    .all(DEV_CRITIQUE_CHAT_BASE, DEV_CRITIQUE_CHAT_BASE + 1_000_000, OLD_CRITIQUE_CHAT_BASE, OLD_CRITIQUE_CHAT_BASE + 1_000_000) as { conv: number; next: number; old: number }[];
+  const current = has("conversation_current");
+  for (const { conv, next, old } of stale) {
+    db.exec("BEGIN");
+    try {
+      const left = db.prepare("SELECT 1 FROM messages WHERE conversation_id = ? AND chat_id = ? LIMIT 1").get(conv, old) !== undefined;
+      if (!left) {
+        const shared = automationExists(old - OLD_CRITIQUE_CHAT_BASE);
+        db.prepare(`UPDATE conversations SET chat_id = ?${shared ? ", session_id = NULL" : ""} WHERE id = ?`).run(next, conv);
+        if (current) {
+          const cur = db.prepare("SELECT conversation_id FROM conversation_current WHERE chat_id = ?").get(old) as { conversation_id: number } | undefined;
+          if (cur?.conversation_id === conv) {
+            db.prepare("DELETE FROM conversation_current WHERE chat_id = ?").run(old);
+            db.prepare("INSERT OR REPLACE INTO conversation_current (chat_id, conversation_id) VALUES (?, ?)").run(next, conv);
+          }
+        }
+      } else {
+        const src = db.prepare("SELECT title, created_at, updated_at FROM conversations WHERE id = ?").get(conv) as { title: string | null; created_at: string; updated_at: string };
+        const id = Number(db.prepare("INSERT INTO conversations (chat_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)").run(next, src.title, src.created_at, src.updated_at).lastInsertRowid);
+        db.prepare("UPDATE messages SET conversation_id = ? WHERE conversation_id = ? AND chat_id = ?").run(id, conv, next);
+      }
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  }
 }
 export const devCritiqueChat = (id: number) => DEV_CRITIQUE_CHAT_BASE + id;
 export const DEV_CRITIQUE_PREFIX = "devcrit:";

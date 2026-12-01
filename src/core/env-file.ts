@@ -87,7 +87,10 @@ export function setEnvVars(values: Record<string, unknown>, extra: readonly stri
   }
   const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n") : [];
   for (const [d, v] of defs) {
-    const at = lines.findIndex((l) => new RegExp(`^\\s*(export\\s+)?${d.name}\\s*=`).test(l));
+    // Une variable écrite plusieurs fois : node garde la dernière. On n'en laisse qu'une, à la place de la première.
+    const re = new RegExp(`^\\s*(export\\s+)?${d.name}\\s*=`);
+    const at = lines.findIndex((l) => re.test(l));
+    for (let i = lines.length - 1; i > at && at >= 0; i--) if (re.test(lines[i])) lines.splice(i, 1);
     if (v === null) {
       if (at >= 0) lines.splice(at, 1);
     } else if (at >= 0) lines[at] = `${d.name}=${quote(v)!}`;
