@@ -60,7 +60,7 @@ import { fixPr, markPrSeen, refreshPr, type PrStatus } from "../dev/pr.ts";
 import { issueInstruction, listIssues, readIssue } from "../dev/issues.ts";
 import { validateCopyPaths } from "../dev/project-setup.ts";
 import { applyImport, exportConfig, planImport } from "../core/config-export.ts";
-import { DEV_REVIEW_PREFIX, devOfLabel, devPlanOfLabel } from "../dev/store.ts";
+import { DEV_REVIEW_PREFIX, devOfLabel, devPlanOfLabel, lastChangeAt } from "../dev/store.ts";
 import type { Store } from "../memory/store.ts";
 import type { DevTask } from "../dev/store.ts";
 import { probeMcp } from "../mcp/probe.ts";
@@ -255,6 +255,8 @@ const mcpVarNames = (store: Store) => store.mcp.list().flatMap((m) => [...m.envV
 
 export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => HealthReport; demo?: boolean; voice?: WebVoice; voices?: string[]; browser?: BrowserService; messages?: MessagesService; plugins?: Plugins; settings?: Settings; preview?: PreviewService; engineLogin?: EngineLogin; terminal?: Terminal; obsidian?: ObsidianLink } = {}) {
   const { config, store, journal, conversation } = hub.deps;
+  // Les limites de la vue Dev ne doivent pas masquer une transition récente dans « À traiter ».
+  const devChangedSince = new Date(Date.now() - 86400000).toISOString();
   const loginView = (name: LoginEngine, ready: boolean | null) => {
     const l = opts.engineLogin?.logins.list().find((x) => x.engine === name);
     if (!l) return null;
@@ -288,6 +290,10 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       rounds: t.rounds,
       pr: t.pr_url,
       at: t.created_at,
+      // Dernière transition qui compte (ISO) : « À traiter » trie dessus. Tâche ancienne : sa création ;
+      // change reste alors null (on ne devine pas une transition qu'on n'a pas vue).
+      changedAt: lastChangeAt(t),
+      change: t.change_kind,
       // En attente d'un agent libre (pas plus de maxParallel() à la fois).
       waiting: t.status === "working" && isWaitingSlot(t.id),
       // Ce que l'agent fait en ce moment (dernières étapes), pendant qu'il travaille.
@@ -496,7 +502,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       parallel: maxParallel(),
       // Mode design : l'aperçu ouvert (une tâche à la fois).
       preview: opts.preview?.state() ?? null,
-      groups: store.dev.groups().map((g) => ({
+      groups: store.dev.groups(undefined, devChangedSince).map((g) => ({
         mode: g.mode,
         planNote: g.plan_note,
         autopilot: Boolean(g.autopilot),
@@ -517,7 +523,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
         followUps: g.pr_url ? store.dev.followUps(`group:${g.id}`).map((f) => ({ id: f.id, title: f.title, status: f.status })) : [],
         gates: store.dev.gates(g.id).map((x) => ({ id: x.id, question: x.question, options: x.options, tasks: x.task_ids, resolution: x.resolution })),
       })),
-      tasks: store.dev.list().map(devTaskView),
+      tasks: store.dev.list(undefined, devChangedSince).map(devTaskView),
     },
     // Agents silencieux : à arrêter ou à laisser finir (« À toi »).
     stalled: hub.stalled().map((x) => {

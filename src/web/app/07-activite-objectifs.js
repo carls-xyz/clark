@@ -254,7 +254,6 @@ function renderHistory() {
 
 /** « À toi » : tout ce qui attend ta décision, au même endroit. */
 function waitingCount() {
-  const dev = state.dev ?? { tasks: [], groups: [] };
   return (
     state.approvals.length +
     state.questions.length +
@@ -267,8 +266,7 @@ function waitingCount() {
     (state.goals ?? []).filter((g) => g.status === "waiting").length +
     (state.gates ?? []).length +
     (state.stalled ?? []).length +
-    [...dev.tasks, ...(dev.groups ?? []).flatMap((g) => g.tasks)].filter((t) => t.status === "review").length +
-    dev.tasks.filter((t) => t.status === "failed").length
+    inboxDevTasks(state.dev).filter(devNeedsAttention).length
   );
 }
 
@@ -387,13 +385,57 @@ $("#inbox").addEventListener("click", async (e) => {
 /** « À traiter » (ce qui attend l'utilisateur) ou « Journal » (en cours, notes, décisions, historique). */
 let inboxMode = "waiting";
 
+function inboxDevTasks(dev) {
+  return [...(dev?.tasks ?? []), ...(dev?.groups ?? []).flatMap((g) => g.tasks)];
+}
+
+function devNeedsAttention(t) {
+  return t.status === "review" || t.status === "failed";
+}
+
+function byLastChange(a, b) {
+  return b.changedAt.localeCompare(a.changedAt) || b.id - a.id;
+}
+
+function devChangeLabel(t, now) {
+  const labels = {
+    waiting: "En attente",
+    preparing: "Préparation lancée",
+    working: "En cours",
+    review: "Prête à relire",
+    failed: "Arrêtée",
+    accepted: "Acceptée",
+    discarded: "Jetée",
+    tests_started: "Tests lancés",
+    tests_ok: "Tests réussis",
+    tests_failed: "Tests en échec",
+  };
+  const label = labels[t.change ?? t.status] ?? "État mis à jour";
+  const minutes = Math.floor((now - Date.parse(t.changedAt)) / 60000);
+  if (!t.change || !Number.isFinite(minutes)) return label;
+  if (minutes < 1) return `${label} à l'instant`;
+  if (minutes < 60) return `${label} il y a ${minutes} min`;
+  if (minutes < 1440) return `${label} il y a ${Math.floor(minutes / 60)} h`;
+  return `${label} il y a ${Math.floor(minutes / 1440)} j`;
+}
+
+function renderInboxDevTask(t, now) {
+  const meta = [t.project, devChangeLabel(t, now)];
+  if (!t.tests?.running && t.tests?.ok === false && t.change !== "tests_failed") meta.push("tests en échec");
+  if (t.status === "failed") meta.push(t.blockedOn ? "accord nécessaire" : "à relancer ou jeter");
+  return `<li><a href="#dev/${t.id}"><span class="dot" data-s="${statusGlyph[t.status] ?? "idle"}"></span><span class="ll-label">${esc(t.title)}</span><span class="quiet">${esc(meta.join(" · "))}</span></a></li>`;
+}
+
 function renderInbox() {
   const title = $("#t-inbox");
   if (title) title.textContent = inboxMode === "waiting" ? "À traiter" : "Journal";
   const { checks, proposals } = state;
-  const dev = state.dev ?? { tasks: [], groups: [] };
-  const allReview = [...dev.tasks, ...(dev.groups ?? []).flatMap((g) => g.tasks)].filter((t) => t.status === "review");
-  const review = allReview.filter((t) => matches(t.title, t.project));
+  const now = Date.now();
+  const devTasks = inboxDevTasks(state.dev);
+  const visibleDev = devTasks
+    .filter((t) => devNeedsAttention(t) || (t.change && Date.parse(t.changedAt) >= now - 86400000))
+    .filter((t) => matches(t.title, t.project))
+    .sort(byLastChange);
   const goals = (state.goals ?? []).filter((g) => g.status === "waiting");
   const asks = [...state.approvals.map(renderApproval), ...state.questions.map(renderQuestion), ...(state.mails ?? []).map(renderMailCard), ...state.posts.map(renderPost)];
   let html = "";
@@ -419,21 +461,12 @@ function renderInbox() {
         )
         .join("")}</div>`,
     );
-  if (review.length)
+  if (visibleDev.length)
     html += sub(
-      "review",
-      "Tâches dev à relire",
-      review.length,
-      `<ul class="link-list">${review.map((t) => `<li><a href="#dev/${t.id}"><span class="dot" data-s="review"></span><span class="ll-label">${esc(t.title)}</span><span class="quiet">${esc(t.project)}${!t.tests?.running && t.tests?.ok === false ? " · tests en échec" : ""}</span></a></li>`).join("")}</ul>`,
-    );
-  const allStopped = dev.tasks.filter((t) => t.status === "failed");
-  const stopped = allStopped.filter((t) => matches(t.title, t.project));
-  if (stopped.length)
-    html += sub(
-      "dev-stopped",
-      "Tâches dev arrêtées",
-      stopped.length,
-      `<ul class="link-list">${stopped.map((t) => `<li><a href="#dev/${t.id}"><span class="dot" data-s="wait"></span><span class="ll-label">${esc(t.title)}</span><span class="quiet">${esc(t.project)} · ${t.blockedOn ? "accord nécessaire" : "à relancer ou jeter"}</span></a></li>`).join("")}</ul>`,
+      "dev-tasks",
+      "Tâches dev",
+      visibleDev.length,
+      `<ul class="link-list">${visibleDev.map((t) => renderInboxDevTask(t, now)).join("")}</ul>`,
     );
   if (goals.length) html += sub("goals-wait", "Objectifs qui t'attendent", goals.length, goals.map(renderGoal).join(""));
   if (checks.length) html += sub("checks", "Coupées en pleine écriture", checks.length, renderChecks(checks));
@@ -445,11 +478,10 @@ function renderInbox() {
   const toRate = state.initiativeLoop?.feedback ?? [];
   if (toRate.length) html += sub("initiatives-feedback", "C'était utile ?", toRate.length, feedbackCards(toRate));
   // Le filtre écarte des tâches dev : le compte suit ce qui est affiché.
-  const shown = waitingCount() - (allReview.length - review.length) - (allStopped.length - stopped.length);
-  if (!waitingCount()) html = `<p class="empty-note">Rien ne t'attend. Les accords, questions, propositions et relectures arrivent ici.</p>${html}`;
-  else if (!shown) html = `<p class="quiet">Rien ne correspond à « ${esc(activityFilter)} ».</p>${html}`;
-  // « À traiter » ne montre que ce qui attend l'utilisateur ; le reste (en cours, notes, décisions,
-  // historique) est dans le Journal, une autre vue de la même page.
+  const waiting = waitingCount();
+  const shown = waiting - devTasks.filter(devNeedsAttention).length + visibleDev.filter(devNeedsAttention).length;
+  if (!waiting && !visibleDev.length && !activityFilter) html = `<p class="empty-note">Rien ne t'attend. Les accords, questions, propositions et relectures arrivent ici.</p>${html}`;
+  else if (!shown && !visibleDev.length && activityFilter) html = `<p class="quiet">Rien ne correspond à « ${esc(activityFilter)} ».</p>${html}`;
   if (inboxMode === "waiting") {
     const others = liveRows().filter((r) => r.s !== "review" && r.s !== "wait").length;
     const notesNew = newNotesCount();
