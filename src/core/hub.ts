@@ -18,7 +18,7 @@ import { googleStatus, type GoogleStatus } from "../google/auth.ts";
 import { checkChoice, type Catalog, type EngineChoice } from "../engines/choices.ts";
 import { setReadOnlyMcp } from "../policy/permissions.ts";
 import { goalOfChat, isGoalChat } from "./goals.ts";
-import { devCritiqueOfLabel, devOfLabel, devPlanOfLabel, devReviewOfLabel, isDevChat, moveCritiqueChats } from "../dev/store.ts";
+import { devCritiqueOfLabel, devOfLabel, devPlanOfLabel, devQuestionOfLabel, devReviewOfLabel, isDevChat, moveCritiqueChats } from "../dev/store.ts";
 import { platformName } from "../social/platforms.ts";
 import type { Initiative } from "./initiatives.ts";
 import type { Memory } from "../memory/store.ts";
@@ -183,7 +183,7 @@ export function createHub(
     const id = devOfLabel(label);
     if (id) return store.dev.get(id)?.worktree;
     // Binôme : le relecteur lit la copie de la tâche (en lecture seule).
-    const reviewed = devReviewOfLabel(label);
+    const reviewed = devReviewOfLabel(label) ?? devQuestionOfLabel(label);
     if (reviewed) return store.dev.get(reviewed)?.worktree;
     // L'agent de plan d'un groupe, et celui qui critique ce plan, lisent sa propre copie, en lecture seule.
     const group = devPlanOfLabel(label) ?? devCritiqueOfLabel(label);

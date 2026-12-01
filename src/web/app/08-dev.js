@@ -570,6 +570,82 @@ document.addEventListener("click", (e) => {
   renderView();
 });
 
+const THREAD_KIND = { question: "question", modification: "demande de modification", message: "message", reponse: "réponse", synthese: "synthèse" };
+
+/**
+ * Le fil de la tâche : la discussion avec l'agent ou le binôme. Tâche à trancher : « Poser une question »
+ * (réponse sans toucher la copie) ou « Demander une modification » (retouche). Pendant le travail : un
+ * message, pris en compte au prochain tour.
+ */
+function renderDevThread(t, open) {
+  const list = t.thread ?? [];
+  const items = list.length
+    ? `<ol class="dev-thread-list">${list
+        .map(
+          (e) => `<li class="dev-thread-item${e.who === "toi" ? " is-me" : ""}"><p class="dev-thread-who"><strong>${esc(e.name)}</strong> · ${THREAD_KIND[e.kind] ?? e.kind}${e.pending ? ` · ${e.kind === "message" ? "partira au prochain tour" : "réponse en cours…"}` : ""}<span class="quiet"> · ${time(new Date(e.at))}</span></p><div class="prose">${md(e.text)}</div></li>`,
+        )
+        .join("")}</ol>`
+    : `<p class="quiet">${open ? "Pas encore de message. Demande pourquoi un choix a été fait, ou ce qu'il faut changer." : "Une précision, une priorité qui change : écris-la ici."}</p>`;
+  const answering = t.duo?.phase === "question";
+  const form = open
+    ? `<form class="dev-thread-form" data-dev-retouch>
+        <label class="visually-hidden" for="dev-retouch-${t.id}">Ton message</label>
+        <textarea id="dev-retouch-${t.id}" name="instruction" rows="2" placeholder="${answering ? "Ta réponse à leur question" : designPick?.taskId === t.id ? "Ce qu'il faut changer sur cet élément" : "Pourquoi ce choix ? Ou : ce qu'il faut changer"}"></textarea>
+        <div class="card-actions">
+          ${answering ? "" : `<button type="button" class="btn secondary" data-dev-ask>Poser une question</button>`}
+          <button type="submit" class="btn secondary">${answering ? "Répondre au binôme" : "Demander une modification"}</button>
+        </div>
+        ${answering ? "" : `<p class="quiet field-hint">Une question ne touche pas à la copie ; une modification relance le travail sur la même copie.</p>`}
+      </form>`
+    : `<form class="dev-thread-form" data-dev-note>
+        <label class="visually-hidden" for="dev-note-${t.id}">Ton message</label>
+        <textarea id="dev-note-${t.id}" name="text" rows="2" placeholder="Une précision, une priorité qui change…"></textarea>
+        <div class="card-actions"><button type="submit" class="btn secondary">Envoyer</button></div>
+        <p class="quiet field-hint">${t.duo?.playing ? `${esc(t.duo.playing)} a la main : ton message sera pris en compte au prochain relais.` : "L'agent travaille : ton message sera pris en compte à son prochain tour."}</p>
+      </form>`;
+  return `<section class="dev-thread" aria-label="Fil de la tâche"><p class="dev-decision-label">Fil</p>${items}${form}</section>`;
+}
+
+// « Poser une question » : la réponse arrive dans le fil, la copie n'est pas touchée.
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-dev-ask]");
+  if (!b) return;
+  const form = b.closest("form");
+  const card = b.closest("[data-dev]");
+  const text = form.elements.instruction.value.trim();
+  if (!text) return form.elements.instruction.focus();
+  form.querySelectorAll("button, textarea").forEach((el) => (el.disabled = true));
+  form.querySelector(".inline-error")?.remove();
+  try {
+    await post(`/api/dev/tasks/${card.dataset.dev}`, { action: "ask", text });
+    form.elements.instruction.value = "";
+  } catch (err) {
+    form.insertAdjacentHTML("beforeend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
+  } finally {
+    form.querySelectorAll("button, textarea").forEach((el) => (el.disabled = false));
+  }
+});
+
+// Pendant le travail : le message attend le prochain tour.
+document.addEventListener("submit", async (e) => {
+  const form = e.target.closest?.("[data-dev-note]");
+  if (!form) return;
+  e.preventDefault();
+  const card = form.closest("[data-dev]");
+  const text = form.elements.text.value.trim();
+  if (!text) return form.elements.text.focus();
+  form.querySelectorAll("button, textarea").forEach((el) => (el.disabled = true));
+  form.querySelector(".inline-error")?.remove();
+  try {
+    await post(`/api/dev/tasks/${card.dataset.dev}`, { action: "note", text });
+    form.elements.text.value = "";
+  } catch (err) {
+    form.insertAdjacentHTML("beforeend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
+  } finally {
+    form.querySelectorAll("button, textarea").forEach((el) => (el.disabled = false));
+  }
+});
+
 /** Le carnet du binôme : le plan commun, puis qui a fait quoi, tour après tour. Pas dans le diff. */
 function renderDuoNotebook(t) {
   const d = t.duo;
@@ -652,7 +728,7 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
               : "",
   ].filter(Boolean);
   const decide = t.duo?.phase === "question"
-    ? `<p><strong>Le binôme te pose une question avant de coder</strong></p><div class="prose">${md(t.duo.question ?? "")}</div><p class="quiet">Réponds dans « Demander une retouche » : ta réponse part dans leur plan. Ou laisse-les choisir.</p><div class="card-actions"><button type="button" class="btn secondary" data-dev-action="unblock">Laisse-les choisir</button></div>`
+    ? `<p><strong>Le binôme te pose une question avant de coder</strong></p><div class="prose">${md(t.duo.question ?? "")}</div><p class="quiet">Réponds dans le fil ci-dessous : ta réponse part dans leur plan. Ou laisse-les choisir.</p><div class="card-actions"><button type="button" class="btn secondary" data-dev-action="unblock">Laisse-les choisir</button></div>`
     : t.blockedOn
     ? `<p><strong>L'agent attend ton accord</strong> : ${esc(t.blockedOn)}</p><div class="card-actions"><button type="button" class="btn primary" data-dev-action="unblock">Autoriser et reprendre</button></div><p class="quiet">Ou écris une autre consigne dans Retouche.</p>`
     : t.error
@@ -709,15 +785,9 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
         ${renderDevMore(t, project, false)}
       </div>
       ${designPick?.taskId === t.id ? renderDesignPick(designPick) : ""}
-      <form class="command-run dev-retouch" data-dev-retouch>
-        <label class="dev-decision-label" for="dev-retouch-${t.id}">Demander une retouche</label>
-        <div class="dev-retouch-row">
-          <input id="dev-retouch-${t.id}" name="instruction" type="text" autocomplete="off" placeholder="${designPick?.taskId === t.id ? "Ce qu'il faut changer sur cet élément" : "Ce qu'il faut changer"}" />
-          <button type="submit" class="btn secondary">Retoucher</button>
-        </div>
-      </form>
       ${devPanel?.id === t.id ? renderDevPanel(t) : ""}
     </section>
+    ${renderDevThread(t, true)}
     ${t.compareWith ? renderCompare(t) : ""}
     <div class="dev-tabs" role="tablist" aria-label="Détail de la tâche">${tabs
       .map(([k, label]) => `<button type="button" role="tab" data-dev-tab="${k}" aria-selected="${k === tab}">${esc(label)}</button>`)
@@ -751,6 +821,7 @@ function renderDevTask(t, nested = false) {
     ${devOriginNotes(t)}
     ${t.status !== "waiting" && t.dependsOn?.length ? `<p class="quiet">Part du travail de ${t.dependsOn.map((d) => `#${d}`).join(", ")}.</p>` : ""}
     ${t.reviewer ? renderCrossReview(t) : ""}
+    ${t.status === "working" && !nested ? renderDevThread(t, false) : ""}
     ${t.duo && t.status === "working" ? `<details class="goal-log"><summary>Carnet du binôme${t.duo.notebook.length ? ` (${t.duo.notebook.length})` : ""}</summary>${renderDuoNotebook(t)}</details>` : ""}
     ${
       !t.stalledSince && t.sleptMinutes

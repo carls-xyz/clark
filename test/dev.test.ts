@@ -988,7 +988,7 @@ test("binôme en relais : deux plans, plan commun validé, Claude puis Codex éc
         assert.equal(readFileSync(join(opts.cwd!, "a.txt"), "utf8"), "A\n");
         writeFileSync(join(opts.cwd!, "a.txt"), "A!\n");
         writeFileSync(join(opts.cwd!, "b.txt"), "B");
-        text = "CARNET : b.txt écrit, a.txt complété.\nBILAN : réussi";
+        text = "CARNET : b.txt écrit, a.txt complété.\nBILAN : bloqué — suite complète non vérifiée, accès au dossier refusé par l’environnement";
       } else if (kind === "vérification du travail intégré") {
         assert.match(p, /b\.txt/, "la vérification voit le diff complet");
         text = verifyAnswer;
@@ -1001,7 +1001,7 @@ test("binôme en relais : deux plans, plan commun validé, Claude puis Codex éc
       return { text, costUsd: 0, status: "done" };
     }) as unknown as typeof executeTask;
   const hub = createHub({ config, store, journal, conversation }, { execute: fake("claude"), executors: { claude: fake("claude"), codex: fake("codex") } });
-  const p = (await addProject(hub, { name: "duo", path: dir })) as any;
+  const p = (await addProject(hub, { name: "duo", path: dir, testCommand: "test -f a.txt && test -f b.txt" })) as any;
   assert.ok(p.ok, JSON.stringify(p));
 
   hub.setConnection("codex", { ready: false, account: null, problem: "pas connecté" });
@@ -1028,6 +1028,8 @@ test("binôme en relais : deux plans, plan commun validé, Claude puis Codex éc
   // Chacun reprend sa propre conversation : Codex ne reçoit jamais la session de Claude.
   assert.ok(calls.filter((c) => c.engine === "codex" && c.resume).every((c) => c.resume!.startsWith("session-codex")));
   const t = store.dev.get(r.id)!;
+  assert.equal(t.blocked_on, null);
+  assert.equal(JSON.parse(t.tests!).ok, true);
   assert.equal(readFileSync(join(t.worktree, "a.txt"), "utf8"), "A!\n");
   assert.equal(readFileSync(join(t.worktree, "b.txt"), "utf8"), "B\n");
   const view = (await import("../src/dev/duo.ts")).duoView(t)!;
@@ -1069,4 +1071,77 @@ test("binôme en relais : une question de produit arrête avant le code ; la ré
   await until(() => store.dev.get(r.id)!.status === "review", 30_000);
   assert.match(prompts.find((x) => x.startsWith("[Binôme — premier relais]"))!, /Réponse de Charles à votre question : y\.txt/);
   assert.equal(store.dev.get(r.id)!.blocked_on, null);
+});
+
+test("fil d'une tâche : une question obtient une réponse sans toucher la copie ; un message attend le prochain tour", async () => {
+  const dir = repo("fil");
+  const { hub, store, runs } = setup((cwd, prompt) => {
+    if (prompt.startsWith("[Question de Charles")) return { result: "J'ai choisi un fichier séparé pour garder app.txt court." };
+    writeFileSync(join(cwd, "hello.txt"), "hello\n");
+    return { result: "J'ai ajouté hello.txt.\nBILAN : réussi" };
+  });
+  const p = (await addProject(hub, { name: "fil", path: dir })) as any;
+  const { askDevTask, noteDevTask, takePendingMessages, readThread } = await import("../src/dev/thread.ts");
+  const r = startDevTask(hub, { projectId: p.id, instruction: "Ajoute un fichier hello.txt au projet" }) as any;
+  await until(() => store.dev.get(r.id)!.status === "review");
+  assert.deepEqual(readThread(store.dev.get(r.id)!).map((e) => [e.who, e.kind, e.text]), [["claude", "synthese", "J'ai ajouté hello.txt."]], "la synthèse de l'agent, sans la ligne BILAN");
+
+  const rounds = store.dev.get(r.id)!.rounds;
+  assert.equal(askDevTask(hub, r.id, "Pourquoi un fichier séparé ?"), "done");
+  await until(() => readThread(store.dev.get(r.id)!).some((e) => e.kind === "reponse"));
+  const t = store.dev.get(r.id)!;
+  assert.equal(t.status, "review", "une question ne relance rien");
+  assert.equal(t.rounds, rounds, "pas de nouveau tour sur la copie");
+  assert.equal(runs.at(-1)!.cwd, t.worktree, "l'agent lit la copie de la tâche");
+  const thread = readThread(t);
+  assert.deepEqual(thread.slice(1).map((e) => [e.who, e.kind, Boolean(e.pending)]), [["toi", "question", false], ["claude", "reponse", false]]);
+  assert.match(thread.at(-1)!.text, /fichier séparé/);
+
+  // Pendant le travail : le message est gardé, puis part une seule fois avec le tour suivant.
+  assert.ok("error" in (noteDevTask(hub, r.id, "Garde le style du projet") as any), "rien à attendre : la tâche ne travaille pas");
+  store.dev.update(r.id, { status: "working" });
+  assert.equal(noteDevTask(hub, r.id, "Garde le style du projet"), "done");
+  assert.match(takePendingMessages(hub, r.id)!, /Messages de Charles pendant le travail[\s\S]*- Garde le style du projet/);
+  assert.equal(takePendingMessages(hub, r.id), null, "transmis une seule fois");
+  store.dev.update(r.id, { status: "review" });
+});
+
+test("binôme en relais : « Laisse-les choisir » n'est pas une réponse, et la fin dépose une synthèse dans le fil", async () => {
+  const dir = repo("duo-choix");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const prompts: string[] = [];
+  const fake = (engine: string) =>
+    (async (deps: any, taskId: number, opts: RunOptions) => {
+      const p = opts.prompt;
+      prompts.push(p);
+      const kind = p.match(/^\[Binôme — ([^\]]+)\]/)?.[1] ?? "?";
+      let text = "CARNET : fait.\nBILAN : réussi";
+      if (kind === "plan commun") text = "PLAN COMMUN : un fichier\nPART CLAUDE : le fichier\nPART CODEX : relire\nDÉSACCORDS : aucun\nQUESTION POUR CHARLES : x.txt ou y.txt ?";
+      else if (kind === "validation du plan commun") text = "ACCORD\nQUESTION POUR CHARLES : aucune";
+      else if (kind === "vérification du travail intégré") text = "VERDICT : prêt";
+      else if (kind === "premier relais") writeFileSync(join(opts.cwd!, "x.txt"), "ok\n");
+      deps.journal.finish(taskId, "done", text, 0);
+      return { text, costUsd: 0, status: "done" };
+    }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute: fake("claude"), executors: { claude: fake("claude"), codex: fake("codex") } });
+  hub.setConnection("codex", { ready: true, account: "ChatGPT", problem: null });
+  const p = (await addProject(hub, { name: "duo-choix", path: dir })) as any;
+  assert.ok(p.ok, JSON.stringify(p));
+  const r = startDevTask(hub, { projectId: p.id, instruction: "Ajoute un fichier au projet", duo: true }) as any;
+  await until(() => store.dev.get(r.id)!.status === "failed", 30_000);
+  assert.equal(unblockDevTask(hub, r.id), "done");
+  await until(() => store.dev.get(r.id)!.status === "review", 30_000);
+  const { duoView } = await import("../src/dev/duo.ts");
+  const { readThread } = await import("../src/dev/thread.ts");
+  const t = store.dev.get(r.id)!;
+  const view = duoView(t)!;
+  assert.ok(view.notebook.some((e) => e.text === "Charles vous laisse choisir."));
+  assert.ok(!view.notebook.some((e) => /Réponse de Charles/.test(e.text)), "aucune fausse réponse dans le carnet");
+  assert.match(prompts.find((x) => x.startsWith("[Binôme — premier relais]"))!, /Pas de préférence : choisissez/);
+  assert.equal(view.phase, "done");
+  const synth = readThread(t).find((e) => e.kind === "synthese")!;
+  assert.equal(synth.who, "clark");
+  assert.match(synth.text, /Ce qui a changé : 1 fichier \(\+1 −0\) : x\.txt[\s\S]*Testé :[\s\S]*À décider :/);
 });

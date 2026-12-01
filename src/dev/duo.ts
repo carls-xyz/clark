@@ -1,4 +1,5 @@
 import type { EngineName } from "../config.ts";
+import { addThread } from "./thread.ts";
 import type { Hub } from "../core/hub.ts";
 import { OWNER_CHAT } from "../core/hub.ts";
 import type { Access } from "../policy/permissions.ts";
@@ -140,6 +141,7 @@ const writeRules = (testCommand: string | null) => `Règles :
 - Un seul agent écrit à la fois : c'est ton tour. Ne modifie que les fichiers de cette copie. N'utilise pas git : Clark garde un point de reprise à chaque tour.
 - Tes commandes tournent dans un bac à sable, sans réseau : pas d'installation de dépendances.
 - Vérifie ton travail : lance les tests${testCommand ? ` (« ${testCommand} »)` : " du projet s'il y en a"} et la vérification de types s'il y en a une.
+- Si seule la suite complète est inaccessible à cause du bac à sable, indique dans le carnet ce que tu as vérifié et ce qui reste à lancer. Clark exécute la commande de test configurée après les relais. Si ton travail est terminé, conclus « BILAN : réussi » ; un test réellement en échec doit rester signalé.
 - Termine par une section « CARNET : » en quelques lignes : ce que tu as changé (fichiers), pourquoi, ce que tu as testé, ce qui reste à faire. Si tu as modifié le travail de l'autre, dis quoi et pourquoi.
 - Dernière ligne exacte : « BILAN : réussi », « BILAN : échoué — la raison » ou « BILAN : bloqué — ce qu'il faut à Charles ».`;
 
@@ -330,11 +332,12 @@ export async function duoAfterTurn(hub: Hub, id: number, result: string, deps: D
 /** Fin du binôme : un seul diff à relire, avec les tests et les contributions de chacun. */
 async function finish(hub: Hub, id: number, d: Duo, deps: DuoDeps, retest: boolean) {
   const { store } = hub.deps;
-  d.phase = "done";
-  save(hub, id, d);
+  // Les tests d'abord : « terminé » ne s'affiche qu'une fois la fiche à jour, en même temps que « à relire ».
   if (retest) await deps.runTests(hub, id, undefined, { duringWork: true });
+  d.phase = "done";
+  store.dev.update(id, { status: "review", duo: JSON.stringify(d) });
   const t = store.dev.get(id)!;
-  store.dev.update(id, { status: "review" });
+  addThread(hub, id, { who: "clark", kind: "synthese", text: duoSynthesis(t, d) });
   const p = store.dev.project(t.project_id)!;
   const by = (e: EngineName) => d.notebook.filter((n) => n.engine === e && (n.phase === "code" || n.phase === "code2" || n.phase === "fix")).length;
   await hub.post(
@@ -345,16 +348,38 @@ async function finish(hub: Hub, id: number, d: Duo, deps: DuoDeps, retest: boole
   );
 }
 
-/** Réponse de l'utilisateur à la question du binôme : le code commence, avec sa réponse dans le plan. */
-export function duoAnswer(hub: Hub, id: number, answer: string, deps: DuoDeps): boolean {
+/** Sans réponse : l'utilisateur les laisse choisir (« Laisse-les choisir »). */
+export const LET_THEM_CHOOSE = "Pas de préférence : choisissez ce qui sert le mieux la consigne, et notez votre choix dans le carnet.";
+
+/** La synthèse du binôme pour le fil : ce qui a changé, ce qui a été testé, ce qui reste à décider. */
+export function duoSynthesis(t: Pick<DevTask, "diff_stat" | "tests">, d: Duo): string {
+  let changed = "rien dans la copie";
+  try {
+    const s = JSON.parse(t.diff_stat ?? "null") as { files: { path: string }[]; added: number; removed: number } | null;
+    if (s?.files.length) changed = `${s.files.length} fichier${s.files.length > 1 ? "s" : ""} (+${s.added} −${s.removed}) : ${s.files.slice(0, 6).map((f) => f.path).join(", ")}${s.files.length > 6 ? "…" : ""}`;
+  } catch {}
+  const tests = testsLine(t as DevTask);
+  const open = [section(d.plan ?? "", "DÉSACCORDS"), ...d.notebook.filter((e) => /^Conteste|à corriger/.test(e.text)).map((e) => e.text)].filter((x) => !none(x));
+  const relays = (e: EngineName) => d.notebook.filter((n) => n.engine === e && (n.phase === "code" || n.phase === "code2" || n.phase === "fix")).length;
+  return [
+    `Le binôme a fini : ${relays("claude")} relais de Claude, ${relays("codex")} de Codex.`,
+    `Ce qui a changé : ${changed}.`,
+    `Testé : ${tests.split("\n")[0]}.`,
+    `À décider : ${open.length ? open.map((x) => clip(x!, 300)).join(" ; ") : "rien de signalé par le binôme"}.`,
+    "Le carnet dit qui a fait quoi. Pose une question si un choix t'étonne, ou demande une modification.",
+  ].join("\n\n");
+}
+
+/** Réponse de l'utilisateur à la question du binôme (null : il les laisse choisir) : le code commence. */
+export function duoAnswer(hub: Hub, id: number, answer: string | null, deps: DuoDeps): boolean {
   const { store } = hub.deps;
   const t = store.dev.get(id);
   const d = t ? readDuo(t) : null;
   if (!t || !d || d.phase !== "question") return false;
   if (!store.dev.transition(id, ["failed"], "working")) return false;
   store.dev.update(id, { blocked_on: null, error: null });
-  d.answer = answer.trim();
-  d.notebook.push({ engine: d.first, phase: "question", round: t.rounds, text: `Réponse de Charles : ${clip(d.answer, 600)}`, at: new Date().toISOString() });
+  d.answer = answer?.trim() || LET_THEM_CHOOSE;
+  d.notebook.push({ engine: d.first, phase: "question", round: t.rounds, text: answer?.trim() ? `Réponse de Charles : ${clip(answer.trim(), 600)}` : "Charles vous laisse choisir.", at: new Date().toISOString() });
   void play(hub, id, d, "code", deps);
   return true;
 }
