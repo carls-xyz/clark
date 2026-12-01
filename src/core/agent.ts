@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { draftPart } from "./drafts.ts";
 import { extname } from "node:path";
 import { query, type EffortLevel, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { reportClaudeLimit } from "../engines/claude-probe.ts";
@@ -198,7 +199,9 @@ puis redémarre-moi. (Ou ajoute ANTHROPIC_API_KEY dans .env pour passer par l'AP
         }
 
         if (msg.type === "assistant") {
-          for (const block of msg.message.content) {
+          for (const [k, block] of msg.message.content.entries()) {
+            // Le texte déjà écrit : gardé comme brouillon si la réponse est arrêtée.
+            if (block.type === "text") draftPart(taskId, `${msg.message.id ?? "m"}:${k}`, block.text);
             if (block.type !== "tool_use") continue;
             const input = (block.input ?? {}) as Record<string, unknown>;
             journal.announceStep({ taskId, toolUseId: block.id, tool: block.name, input, tier: classify(block.name, input, ROOTS), attempt: opts.attempt });

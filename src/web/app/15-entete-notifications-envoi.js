@@ -125,6 +125,7 @@ function notifyControl() {
 
 function render() {
   renderChrome();
+  $("#stop-reply").hidden = !activeReply();
   renderMic();
   renderMascot();
   renderBrowserLive();
@@ -193,6 +194,30 @@ input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !e.defaultPrevented && !commandListOpen()) {
     e.preventDefault();
     $("#composer").requestSubmit();
+  }
+});
+
+function activeReply() {
+  const id = pastId ?? state?.conversationId;
+  return view === "chat" && id != null
+    ? state?.running?.find((task) => task.conversationId === id && task.stoppable)
+    : undefined;
+}
+
+$("#stop-reply").addEventListener("click", async (event) => {
+  const task = activeReply();
+  if (!task) return;
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    await post(`/api/tasks/${task.id}/stop`, {});
+    button.hidden = true;
+    input.focus();
+  } catch (err) {
+    sendError.textContent = err.message;
+    sendError.hidden = false;
+  } finally {
+    button.disabled = false;
   }
 });
 

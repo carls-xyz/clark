@@ -6,6 +6,17 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { appScript } from "../src/gateway/web.ts";
 
+test("interface : l'arrêt cible seulement une réponse interruptible du fil affiché", () => {
+  const script = appScript();
+  const helper = script.slice(script.indexOf("function activeReply()"), script.indexOf('$("#stop-reply").addEventListener'));
+  const select = new Function("state", "pastId", "view", `${helper}\nreturn activeReply();`);
+  const running = [{ id: 1, conversationId: 7, stoppable: true }, { id: 2, conversationId: 8, stoppable: false }];
+  const state = { conversationId: 7, running };
+  assert.equal(select(state, null, "chat")?.id, 1);
+  assert.equal(select(state, 8, "chat"), undefined);
+  assert.equal(select(state, null, "inbox"), undefined);
+});
+
 test("interface : la tâche indique si les tests tournent ou si c'est à l'utilisateur de décider", () => {
   const s = appScript();
   const helper = s.slice(s.indexOf("function devProgress("), s.indexOf("function renderDevOpen("));

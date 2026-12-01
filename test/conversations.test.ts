@@ -8,6 +8,22 @@ import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
 
+test("conversations : le dossier persiste dans la liste et peut être retiré", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    let conversation = new Conversation(db);
+    const id = conversation.current(OWNER_CHAT);
+    conversation.add({ chatId: OWNER_CHAT, role: "user", text: "Un projet à ranger" });
+    conversation.setFolder(id, "  Projet   Clark ");
+    conversation = new Conversation(db);
+    assert.equal(conversation.list(OWNER_CHAT)[0]?.folder, "Projet Clark");
+    conversation.setFolder(id, "");
+    assert.equal(conversation.list(OWNER_CHAT)[0]?.folder, null);
+  } finally {
+    db.close();
+  }
+});
+
 const config: Config = {
   telegram: null,
   hasApiKey: true,
@@ -227,4 +243,65 @@ test("conversations : renommer, épingler, supprimer (et retomber sur la bonne s
   assert.deepEqual(conversation.messagesOf(second), [], "ses messages partent avec elle");
   assert.equal(conversation.current(OWNER_CHAT), first, "on retombe sur la dernière avec Clark");
   assert.equal(hub.editConversation(999, "delete"), "unknown");
+});
+
+test("sous-conversation : ouverte depuis un message, l'agent reçoit ce message avec la première demande, une seule fois", async () => {
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const prompts: string[] = [];
+  const execute = (async (deps: any, taskId: number, opts: any) => {
+    prompts.push(opts.prompt);
+    deps.journal.finish(taskId, "done", "Réponse.", 0);
+    return { text: "Réponse.", costUsd: 0, status: "done" };
+  }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute });
+  await hub.enqueue(OWNER_CHAT, "Compare trois offres d'hébergement", "chat", "web");
+  const parent = conversation.current(OWNER_CHAT);
+  const answer = conversation.messagesOf(parent).find((m) => m.role === "clark")!;
+  store.setSession(OWNER_CHAT, "session-parent");
+
+  const r = hub.branchConversation(answer.id);
+  assert.equal(r.result, "ok");
+  assert.notEqual(r.id, parent);
+  assert.equal(conversation.current(OWNER_CHAT), r.id, "ouverte tout de suite");
+  assert.equal(store.getSession(OWNER_CHAT), null, "session neuve");
+  assert.equal(conversation.conversation(parent)!.session_id, "session-parent", "la conversation d'origine garde la sienne");
+  assert.equal(conversation.branchSource(r.id!)?.messageId, answer.id);
+
+  await hub.enqueue(OWNER_CHAT, "Détaille la deuxième", "chat", "web");
+  assert.match(prompts.at(-1)!, /^\[Sous-conversation ouverte depuis ce message de la conversation « .+ » \(ta réponse\) :\]\nRéponse\./);
+  assert.match(prompts.at(-1)!, /Message de Charles : Détaille la deuxième$/);
+  const shown = conversation.messagesOf(r.id!).find((m) => m.role === "user")!;
+  assert.equal(shown.text, "Détaille la deuxième", "le fil montre ton message, pas le contexte");
+  await hub.enqueue(OWNER_CHAT, "Et la troisième ?", "chat", "web");
+  assert.equal(prompts.at(-1), "Et la troisième ?", "le contexte ne part qu'une fois");
+  assert.equal(conversation.list(OWNER_CHAT).find((c) => c.id === r.id)?.branch_of, parent);
+
+  assert.equal(hub.branchConversation(999_999).result, "unknown");
+});
+
+test("réponse arrêtée par l'utilisateur : ce que l'agent avait déjà écrit est rendu", async () => {
+  const { draftPart } = await import("../src/core/drafts.ts");
+  const { onStop } = await import("../src/core/stops.ts");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  let hub: ReturnType<typeof createHub>;
+  const execute = (async (deps: any, taskId: number) => {
+    draftPart(taskId, "a", "Voici le début de l'analyse : trois pistes.");
+    await new Promise<void>((done) => {
+      const off = onStop(taskId, () => {
+        off();
+        done();
+      });
+      setTimeout(() => hub.stopTask(taskId), 10);
+    });
+    deps.journal.finish(taskId, "failed", "Arrêté à ta demande avant la fin.", 0);
+    return { text: "Arrêté à ta demande avant la fin.", costUsd: 0, status: "failed" };
+  }) as unknown as typeof executeTask;
+  hub = createHub({ config, store, journal, conversation }, { execute });
+  await hub.enqueue(OWNER_CHAT, "Analyse ce marché", "chat", "web");
+  const last = conversation.messagesOf(conversation.current(OWNER_CHAT)).filter((m) => m.role === "clark").at(-1)!;
+  assert.match(last.text, /^Arrêté à ta demande\. Ce que j'avais commencé :\n\nVoici le début de l'analyse : trois pistes\.$/);
 });
