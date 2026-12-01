@@ -166,6 +166,12 @@ function renderThread() {
   const empty = !messages.length && !approvals.length && !running.length && !state.posts.length && !state.questions.length && !(state.mails ?? []).length;
   // Conversation vide : le champ au milieu, comme une page blanche ; il descend au premier message.
   $("#view-chat").toggleAttribute("data-empty", empty);
+  // Sous-conversation encore vide : son point de départ, puis le champ.
+  if (empty && state.branch) {
+    thread.innerHTML = branchOrigin();
+    $("#empty-chips").hidden = true;
+    return;
+  }
   if (empty && welcomeNeeded()) {
     thread.innerHTML = renderWelcome();
     for (const bar of thread.querySelectorAll("[data-pct]")) bar.style.width = `${bar.dataset.pct}%`;
@@ -187,7 +193,7 @@ function renderThread() {
   }
   $("#empty-chips").hidden = true;
 
-  const html = messagesHtml(messages);
+  const html = branchOrigin() + messagesHtml(messages);
   return finishThread(html, messages, nearBottom, running, approvals);
 }
 

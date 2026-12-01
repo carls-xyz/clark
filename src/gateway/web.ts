@@ -339,6 +339,11 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
     // « Nouvelle conversation » : l'écran repart de zéro (les demandes passées restent dans Activité).
     // La conversation ouverte (sans la note qui l'a commencée), et la liste de toutes pour la barre de gauche.
     conversationId: conversation.current(OWNER_CHAT),
+    // Sous-conversation ouverte : le message d'où elle part, rappelé en tête du fil.
+    branch: (() => {
+      const b = conversation.branchSource(conversation.current(OWNER_CHAT));
+      return b ? { conversationId: b.conversationId, title: b.title, role: b.role, text: short(b.text, 280) } : null;
+    })(),
     conversationAgent: conversation.conversation(conversation.current(OWNER_CHAT))?.agent ?? null,
     conversations: conversation.list(OWNER_CHAT, 50).map((c) => ({ ...c, preview: c.preview ? short(plainPreview(c.preview), 120) : null })),
     obsidian: opts.obsidian?.status() ?? { vault: null, lastSync: null, error: null, notes: 0 },
@@ -380,6 +385,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       parentId: t.parent_id,
       // La conversation où la demande a été faite : « écrit… » ne s'affiche que sur celle-là.
       conversationId: conversation.conversationOfTask(t.parent_id ?? t.id),
+      stoppable: t.parent_id === null && t.label === "chat" && canStop(t.id),
       label: t.label,
       prompt: short(t.prompt, 160),
       status: t.status,
@@ -2084,12 +2090,21 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     const edit = path.match(/^\/api\/conversations\/(\d+)$/);
     if (edit) {
       const action = String(body.action ?? "");
-      if (!["rename", "pin", "unpin", "delete"].includes(action)) throw new HttpError(400, "Action inconnue");
-      const r = hub.editConversation(Number(edit[1]), action as "rename" | "pin" | "unpin" | "delete", typeof body.title === "string" ? body.title : "");
+      if (!["rename", "pin", "unpin", "delete", "move"].includes(action)) throw new HttpError(400, "Action inconnue");
+      if (action === "move" && typeof body.title !== "string") throw new HttpError(400, "Nom de dossier attendu.");
+      const r = hub.editConversation(Number(edit[1]), action as "rename" | "pin" | "unpin" | "delete" | "move", typeof body.title === "string" ? body.title : "");
       if (r === "unknown") throw new HttpError(404, "Conversation introuvable");
       if (r === "invalid") throw new HttpError(400, "Donne un nom (80 caractères au plus).");
       if (r === "busy") throw new HttpError(409, "Clark est en train de répondre dans cette conversation : attends qu'il ait fini pour la supprimer.");
       return json(res, 200, { ok: true });
+    }
+
+    // Sous-conversation depuis un message : ouverte tout de suite, avec le message d'origine en contexte.
+    if (path === "/api/conversations/branch") {
+      const r = hub.branchConversation(Number(body.messageId));
+      if (r.result === "unknown") throw new HttpError(404, "Message introuvable");
+      if (r.result === "busy") throw new HttpError(409, "Clark est en train de répondre ici : attends qu'il ait fini pour ouvrir une sous-conversation.");
+      return json(res, 200, { ok: true, id: r.id });
     }
 
     const reopen = path.match(/^\/api\/conversations\/(\d+)\/open$/);

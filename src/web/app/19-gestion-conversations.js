@@ -2,11 +2,27 @@
 
 let menuConvId = null;
 let menuConfirm = false;
+let menuMove = false; // le menu montre le petit formulaire « Déplacer vers un dossier »
 
 function paintConvMenu() {
   const c = (state?.conversations ?? []).find((x) => x.id === menuConvId);
   const menu = $("#conv-menu");
   if (!c) return menu.hidePopover?.();
+  const folders = [...new Set((state?.conversations ?? []).map((x) => x.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  if (menuMove) {
+    menu.innerHTML = `<form class="conv-move" data-conv-move>
+        <label class="conv-menu-note" for="conv-folder-name">Dossier pour « ${esc(c.title)} »</label>
+        <input id="conv-folder-name" name="folder" type="text" maxlength="60" autocomplete="off" list="conv-folder-list" value="${esc(c.folder ?? "")}" placeholder="Nom d'un dossier, nouveau ou existant" />
+        <datalist id="conv-folder-list">${folders.map((f) => `<option value="${esc(f)}"></option>`).join("")}</datalist>
+        <div class="conv-menu-actions">
+          <button type="submit" class="btn primary">Ranger</button>
+          ${c.folder ? `<button type="button" class="btn ghost" data-conv-act="unfile" role="menuitem">Sortir du dossier</button>` : ""}
+          <button type="button" class="btn ghost" data-conv-act="move-no" role="menuitem">Annuler</button>
+        </div>
+      </form>`;
+    menu.querySelector("input")?.focus();
+    return;
+  }
   menu.innerHTML = menuConfirm
     ? `<p class="conv-menu-note">Supprimer « ${esc(c.title)} » ? Ses messages seront effacés pour de bon (les tâches restent dans À traiter).</p>
        <div class="conv-menu-actions">
@@ -15,6 +31,7 @@ function paintConvMenu() {
        </div>`
     : `<button type="button" class="conv-menu-item" data-conv-act="rename" role="menuitem">Renommer</button>
        <button type="button" class="conv-menu-item" data-conv-act="${c.pinned ? "unpin" : "pin"}" role="menuitem">${c.pinned ? "Désépingler" : "Épingler en haut"}</button>
+       <button type="button" class="conv-menu-item" data-conv-act="move" role="menuitem">Déplacer vers un dossier…</button>
        <button type="button" class="conv-menu-item is-danger" data-conv-act="delete" role="menuitem">Supprimer…</button>`;
   menu.querySelector("button")?.focus();
 }
@@ -22,6 +39,7 @@ function paintConvMenu() {
 function openConvMenu(btn) {
   menuConvId = Number(btn.dataset.convMenu);
   menuConfirm = false;
+  menuMove = false;
   const menu = $("#conv-menu");
   paintConvMenu();
   menu.showPopover?.();
@@ -61,6 +79,10 @@ $("#conv-menu").addEventListener("click", async (e) => {
     menuConfirm = false;
     return paintConvMenu();
   }
+  if (act === "move" || act === "move-no") {
+    menuMove = act === "move";
+    return paintConvMenu();
+  }
   if (act === "rename") {
     menu.hidePopover?.();
     renamingId = id;
@@ -72,7 +94,10 @@ $("#conv-menu").addEventListener("click", async (e) => {
   }
   btn.disabled = true;
   try {
-    await convAction(id, act === "delete-yes" ? "delete" : act);
+    if (act === "unfile") {
+      await convAction(id, "move", "");
+      menuMove = false;
+    } else await convAction(id, act === "delete-yes" ? "delete" : act);
     menu.hidePopover?.();
     // La conversation supprimée était affichée : on revient à l'ouverte.
     if (act === "delete-yes" && (pastId === id || location.hash === `#conversation/${id}`)) location.hash = "#conversation";
@@ -124,4 +149,22 @@ $("#threads").addEventListener("change", (e) => {
   } catch {}
   renderThreads();
   $("#conv-sort")?.focus();
+});
+
+// « Ranger » : le dossier choisi (un nom nouveau le crée).
+$("#conv-menu").addEventListener("submit", async (e) => {
+  const form = e.target.closest("[data-conv-move]");
+  if (!form) return;
+  e.preventDefault();
+  const btn = form.querySelector('button[type="submit"]');
+  btn.disabled = true;
+  try {
+    await convAction(menuConvId, "move", form.elements.folder.value);
+    menuMove = false;
+    $("#conv-menu").hidePopover?.();
+  } catch (err) {
+    btn.disabled = false;
+    form.querySelector(".inline-error")?.remove();
+    form.insertAdjacentHTML("beforeend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
+  }
 });

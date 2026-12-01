@@ -39,7 +39,9 @@ function untitled(createdAt: string): string {
 }
 
 export type ConversationRow = { id: number; chat_id: number; title: string | null; session_id: string | null; agent: string | null; seen_id: number; pinned: number; created_at: string; updated_at: string };
-export type ConversationSummary = { id: number; title: string; agent: string | null; at: string; created_at: string; preview: string | null; preview_role: string | null; unread: number; pinned: number };
+export type ConversationSummary = { id: number; title: string; agent: string | null; at: string; created_at: string; preview: string | null; preview_role: string | null; unread: number; pinned: number; folder: string | null; branch_of: number | null };
+/** Le message d'où part une sous-conversation, et la conversation qui le contient. */
+export type BranchSource = { conversationId: number; title: string; messageId: number; role: string; text: string };
 
 export class Conversation {
   private readonly db: DatabaseSync;
@@ -90,6 +92,9 @@ export class Conversation {
     }
     db.exec("CREATE INDEX IF NOT EXISTS messages_conv ON messages(conversation_id, id)");
     const convCols = db.prepare("PRAGMA table_info(conversations)").all() as { name: string }[];
+    if (!convCols.some((c) => c.name === "folder")) db.exec("ALTER TABLE conversations ADD COLUMN folder TEXT");
+    // Sous-conversation : le message d'où elle part (sa conversation se retrouve par lui).
+    if (!convCols.some((c) => c.name === "branch_message_id")) db.exec("ALTER TABLE conversations ADD COLUMN branch_message_id INTEGER");
     // L'agent à qui l'utilisateur parle (null : Clark), et le dernier message qu'il a vu (non-lus).
     if (!convCols.some((c) => c.name === "agent")) db.exec("ALTER TABLE conversations ADD COLUMN agent TEXT");
     // Épinglée par l'utilisateur : en tête de la liste, quoi qu'il arrive.
@@ -291,7 +296,8 @@ export class Conversation {
   list(chatId: number, limit = 50): ConversationSummary[] {
     const rows = this.db
       .prepare(
-        `SELECT c.id, c.title, c.agent, c.pinned, c.updated_at AS at, c.created_at,
+        `SELECT c.id, c.title, c.agent, c.pinned, c.folder, c.updated_at AS at, c.created_at,
+           (SELECT bm.conversation_id FROM messages bm WHERE bm.id = c.branch_message_id) AS branch_of,
            (SELECT m.text FROM messages m WHERE m.conversation_id = c.id AND m.role != 'system' ORDER BY m.id DESC LIMIT 1) AS preview,
            (SELECT m.role FROM messages m WHERE m.conversation_id = c.id AND m.role != 'system' ORDER BY m.id DESC LIMIT 1) AS preview_role,
            (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.role = 'clark' AND m.id > c.seen_id) AS unread
@@ -313,6 +319,38 @@ export class Conversation {
 
   setPinned(id: number, pinned: boolean): boolean {
     return this.db.prepare("UPDATE conversations SET pinned = ? WHERE id = ?").run(pinned ? 1 : 0, id).changes > 0;
+  }
+
+  /**
+   * Ouvre une sous-conversation à partir d'un message (de l'utilisateur ou d'un agent) d'une conversation
+   * de ce canal : une conversation neuve, avec le même agent, qui se souvient du message d'origine.
+   */
+  branchFrom(chatId: number, messageId: number): number | null {
+    const m = this.db.prepare("SELECT m.conversation_id AS conv FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ? AND m.chat_id = ? AND c.chat_id = ? AND m.role != 'system'").get(messageId, chatId, chatId) as { conv: number } | undefined;
+    if (!m) return null;
+    const id = this.create(chatId, undefined, this.conversation(m.conv)?.agent ?? null);
+    this.db.prepare("UPDATE conversations SET branch_message_id = ? WHERE id = ?").run(messageId, id);
+    this.setCurrent(chatId, id);
+    return id;
+  }
+
+  /** D'où part cette sous-conversation (null : ce n'en est pas une, ou le message a été effacé). */
+  branchSource(id: number): BranchSource | null {
+    const r = this.db
+      .prepare(`SELECT m.id AS messageId, m.role, m.text, m.conversation_id AS conversationId, p.title, p.created_at
+        FROM conversations c JOIN messages m ON m.id = c.branch_message_id JOIN conversations p ON p.id = m.conversation_id WHERE c.id = ?`)
+      .get(id) as { messageId: number; role: string; text: string; conversationId: number; title: string | null; created_at: string } | undefined;
+    if (!r) return null;
+    return { conversationId: r.conversationId, title: r.title ?? untitled(r.created_at), messageId: r.messageId, role: r.role, text: r.text };
+  }
+
+  /** Une conversation où l'utilisateur n'a encore rien écrit. */
+  isFresh(id: number): boolean {
+    return !this.db.prepare("SELECT 1 FROM messages WHERE conversation_id = ? AND role = 'user' LIMIT 1").get(id);
+  }
+
+  setFolder(id: number, name: string): void {
+    this.db.prepare("UPDATE conversations SET folder = ? WHERE id = ?").run(name.replace(/\s+/g, " ").trim().slice(0, 60) || null, id);
   }
 
   /** Efface une conversation et ses messages, pour de bon (les tâches restent dans Activité). */
