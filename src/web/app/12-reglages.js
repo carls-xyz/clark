@@ -22,6 +22,8 @@ function renderSettingsPage() {
   $("#settings-tabs").innerHTML = SETTINGS_TABS.map(
     ([key, label, hint]) => `<a href="#reglages/${key}"${key === tab[0] ? ' aria-current="page"' : ""}><span class="settings-tab-label">${label}</span><span class="settings-tab-hint">${hint}</span></a>`,
   ).join("");
+  // La lentille de verre qui suit la souris le long des rubriques (31-lentille.js).
+  mountSettingsLens($("#settings-tabs"));
   const root = $("#settings");
   const typing = [...root.querySelectorAll("[data-command-run]")].filter((f) => f.elements.args.value || f.contains(document.activeElement));
   const editing = document.activeElement?.closest?.("[data-setting-row], [data-project-settings]");
