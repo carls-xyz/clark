@@ -1,4 +1,5 @@
 import type { LoginEngine, Logins } from "../engines/login.ts";
+import { duoView } from "../dev/duo.ts";
 import type { Terminal } from "../terminal/terminal.ts";
 import { attachmentContext, pickPath } from "../core/attachments.ts";
 import { arbiterOf, arbitrate, reviewNotes } from "../dev/binome.ts";
@@ -307,6 +308,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       compareWith: t.compare_with,
       // Binôme : qui relit, combien de tours, où ça en est (et si le relecteur lit en ce moment).
       reviewer: t.reviewer,
+      // Binôme en relais : l'étape, qui joue, le plan commun et le carnet.
+      duo: duoView(t),
       reviewRounds: t.review_rounds,
       reviewState: t.review_state,
       reviewing: Boolean(t.reviewer) && t.status === "working" && journal.unfinished().some((x) => x.label === `${DEV_REVIEW_PREFIX}${t.id}`),
@@ -1760,9 +1763,9 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         const r = startDevCompare(hub, { ...input, sides: sides as [CompareSide, CompareSide] });
         return r.ok ? json(res, 201, r) : json(res, 400, { ...r, field: "instruction" });
       }
-      // « Binôme » : Claude et Codex, l'un écrit, l'autre relit (toujours découpé en sous-tâches).
-      const grouped = body.binome === true || body.split === true;
-      const r = body.binome === true ? startDevGroup(hub, { ...input, binome: true }) : body.split === true ? startDevGroup(hub, input) : startDevTask(hub, input);
+      // « Binôme » : Claude et Codex co-auteurs, en relais dans une seule copie (src/dev/duo.ts).
+      const grouped = body.split === true;
+      const r = body.binome === true ? startDevTask(hub, { ...input, duo: true }) : body.split === true ? startDevGroup(hub, input) : startDevTask(hub, input);
       // Pilote automatique, choisi par l'utilisateur au lancement : noté tout de suite, avant la première version.
       if (r.ok && body.autopilot === true) grouped ? store.dev.updateGroup(r.id, { autopilot: 1 }) : store.dev.update(r.id, { autopilot: 1 });
       return r.ok ? json(res, 201, r) : json(res, 400, { ...r, field: "instruction" });

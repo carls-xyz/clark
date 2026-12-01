@@ -570,6 +570,18 @@ document.addEventListener("click", (e) => {
   renderView();
 });
 
+/** Le carnet du binôme : le plan commun, puis qui a fait quoi, tour après tour. Pas dans le diff. */
+function renderDuoNotebook(t) {
+  const d = t.duo;
+  if (!d) return "";
+  const entries = d.notebook.length
+    ? `<ol class="duo-notebook">${d.notebook
+        .map((e) => `<li><p class="duo-who"><strong>${esc(e.who)}</strong> · ${esc(e.step)}${e.round ? ` · tour ${e.round}` : ""}</p><div class="prose">${md(e.text)}</div></li>`)
+        .join("")}</ol>`
+    : `<p class="quiet">Rien encore : le carnet se remplit à chaque relais.</p>`;
+  return `${d.plan ? `<details class="goal-log duo-plan"><summary>Plan commun</summary><div class="prose">${md(d.plan)}</div></details>` : ""}${entries}`;
+}
+
 /** État à lire d'un coup d'œil, partagé par la liste et la fiche de la tâche. */
 function devProgress(t) {
   let title;
@@ -597,6 +609,9 @@ function devProgress(t) {
   } else if (t.reviewing) {
     title = "En cours · Relecture";
     detail = "Un autre agent relit les changements.";
+  } else if (t.duo && t.status === "working") {
+    title = `En cours · Binôme : ${t.duo.label}`;
+    detail = t.duo.playing ? `${t.duo.playing} a la main ; l'autre reprendra la copie après lui.` : "Le binôme travaille.";
   } else if (t.status === "working" || t.status === "preparing") {
     title = t.status === "preparing" ? "En cours · Préparation" : "En cours · Travail sur le projet";
     detail = t.checkpoint || "Tu n'as rien à faire pour l'instant.";
@@ -636,7 +651,9 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
               ? `<span>Relecture de ${esc(reviewer)} non aboutie</span>`
               : "",
   ].filter(Boolean);
-  const decide = t.blockedOn
+  const decide = t.duo?.phase === "question"
+    ? `<p><strong>Le binôme te pose une question avant de coder</strong></p><div class="prose">${md(t.duo.question ?? "")}</div><p class="quiet">Réponds dans « Demander une retouche » : ta réponse part dans leur plan. Ou laisse-les choisir.</p><div class="card-actions"><button type="button" class="btn secondary" data-dev-action="unblock">Laisse-les choisir</button></div>`
+    : t.blockedOn
     ? `<p><strong>L'agent attend ton accord</strong> : ${esc(t.blockedOn)}</p><div class="card-actions"><button type="button" class="btn primary" data-dev-action="unblock">Autoriser et reprendre</button></div><p class="quiet">Ou écris une autre consigne dans Retouche.</p>`
     : t.error
       ? `<p class="goal-reason">${esc(t.error)}</p>`
@@ -645,6 +662,7 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
         : "";
   const tabs = [
     ["fichiers", files.length ? `Fichiers (${files.length})` : "Fichiers"],
+    t.duo ? ["carnet", `Carnet du binôme${t.duo.notebook.length ? ` (${t.duo.notebook.length})` : ""}`] : null,
     t.reviewer ? ["relectures", `Relectures${t.reviewNotes?.length ? ` (${t.reviewNotes.length})` : ""}`] : null,
     (t.checkpoints ?? []).length >= 2 ? ["tours", `Tours (${t.checkpoints.length})`] : null,
     t.summary && !(t.error && t.error.includes(t.summary.trim())) ? ["resume", "Résumé complet"] : null,
@@ -656,7 +674,9 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
       ? renderCrossReview(t)
       : tab === "tours"
         ? renderCheckpoints(t).replace("<details ", "<details open ")
-        : tab === "resume"
+        : tab === "carnet"
+          ? renderDuoNotebook(t)
+          : tab === "resume"
           ? `<div class="prose dev-summary">${md(t.summary)}</div>`
           : tab === "journal"
             ? renderSteps(t.steps)
@@ -731,6 +751,7 @@ function renderDevTask(t, nested = false) {
     ${devOriginNotes(t)}
     ${t.status !== "waiting" && t.dependsOn?.length ? `<p class="quiet">Part du travail de ${t.dependsOn.map((d) => `#${d}`).join(", ")}.</p>` : ""}
     ${t.reviewer ? renderCrossReview(t) : ""}
+    ${t.duo && t.status === "working" ? `<details class="goal-log"><summary>Carnet du binôme${t.duo.notebook.length ? ` (${t.duo.notebook.length})` : ""}</summary>${renderDuoNotebook(t)}</details>` : ""}
     ${
       !t.stalledSince && t.sleptMinutes
           ? `<p class="quiet" role="status">Le Mac était en veille (${t.sleptMinutes} min) : l'agent reprend à son réveil, rien à faire.</p>`
