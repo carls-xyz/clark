@@ -588,7 +588,9 @@ function devProgress(t) {
     detail = t.tests?.ok === false ? "Les tests ont échoué. Consulte leur résultat avant de décider." : "Vérifie les fichiers modifiés avant de décider.";
   } else if (t.status === "waiting" || t.waiting) {
     title = "En attente";
-    detail = t.waiting ? "Clark attend qu'un agent se libère." : waitingFor(t) || "Clark attend les étapes précédentes ou leur validation.";
+    detail = t.waiting
+      ? `Clark attend qu'un agent se libère (${state.dev?.parallel ?? 2} en même temps au plus).`
+      : waitingFor(t) || "Clark attend les étapes précédentes ou leur validation.";
   } else if (t.stalledSince) {
     title = "À surveiller · Agent silencieux";
     detail = `L'agent est silencieux depuis ${minutesSince(t.stalledSince)} min. Tu peux attendre ou l'arrêter depuis cette carte.`;
@@ -605,7 +607,8 @@ function devProgress(t) {
 }
 
 function renderDevProgress(t) {
-  if (t.blockedOn) return "";
+  // Accord demandé, ou arrêt avec sa raison : l'encadré « À trancher » le dit déjà, pas de second encadré.
+  if (t.blockedOn || (t.status === "failed" && t.error)) return "";
   const progress = devProgress(t);
   if (!progress) return "";
   const { title, detail } = progress;

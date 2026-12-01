@@ -14,6 +14,10 @@ test("interface : la tâche indique si les tests tournent ou si c'est à l'utili
   assert.equal(render({ status: "review", blockedOn: "accord" }), "", "la carte Décision affiche déjà l'accord");
   assert.match(render({ status: "review", tests: { ok: false } }), /Les tests ont échoué/);
   assert.match(render({ status: "working", checkpoint: "Correction en cours" }), /Correction en cours/);
+  assert.equal(render({ status: "failed", error: "Quota atteint" }), "", "l'encadré « À trancher » affiche déjà la raison");
+  assert.match(render({ status: "failed" }), /Tâche interrompue/, "sans raison : le résumé reste");
+  const withState = new Function("esc", "state", `${helper}\nreturn renderDevProgress;`)(String, { dev: { parallel: 3 } });
+  assert.match(withState({ status: "working", waiting: true }), /3 en même temps au plus/);
 });
 
 test("interface : les zones de src/web/app/ s'assemblent dans l'ordre, en un script valide", () => {
