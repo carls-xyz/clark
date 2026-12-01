@@ -1145,3 +1145,30 @@ test("binôme en relais : « Laisse-les choisir » n'est pas une réponse, et la
   assert.equal(synth.who, "clark");
   assert.match(synth.text, /Ce qui a changé : 1 fichier \(\+1 −0\) : x\.txt[\s\S]*Testé :[\s\S]*À décider :/);
 });
+
+test("binôme fini : une retouche est un tour ordinaire et la tâche revient « à relire »", async () => {
+  const dir = repo("duo-retouche");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const fake = (engine: string) =>
+    (async (deps: any, taskId: number, opts: RunOptions) => {
+      const kind = opts.prompt.match(/^\[Binôme — ([^\]]+)\]/)?.[1] ?? "retouche";
+      let text = "CARNET : fait.\nBILAN : réussi";
+      if (kind === "plan commun") text = "PLAN COMMUN : un fichier\nPART CLAUDE : le fichier\nPART CODEX : relire\nDÉSACCORDS : aucun\nQUESTION POUR CAMILLE : aucune";
+      else if (kind === "validation du plan commun") text = "ACCORD\nQUESTION POUR CAMILLE : aucune";
+      else if (kind === "vérification du travail intégré") text = "VERDICT : prêt";
+      else if (kind === "premier relais") writeFileSync(join(opts.cwd!, "x.txt"), "ok\n");
+      else if (kind === "retouche") text = "Rien à changer.\nBILAN : réussi";
+      deps.journal.finish(taskId, "done", text, 0);
+      return { text, costUsd: 0, status: "done" };
+    }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute: fake("claude"), executors: { claude: fake("claude"), codex: fake("codex") } });
+  hub.setConnection("codex", { ready: true, account: "ChatGPT", problem: null });
+  const p = (await addProject(hub, { name: "duo-retouche", path: dir })) as any;
+  assert.ok(p.ok, JSON.stringify(p));
+  const r = startDevTask(hub, { projectId: p.id, instruction: "Ajoute un fichier au projet", duo: true }) as any;
+  await until(() => store.dev.get(r.id)!.status === "review", 30_000);
+  assert.equal(retouchDevTask(hub, r.id, "j'accepte, rien à retoucher"), "done");
+  await until(() => store.dev.get(r.id)!.status === "review", 30_000);
+});
