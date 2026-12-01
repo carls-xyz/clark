@@ -26,7 +26,8 @@ import { HEARTBEAT_LABEL } from "../scheduler/heartbeat.ts";
 import { isIdeaLabel } from "./ideas.ts";
 import { formatReset, isStale, NEAR_LIMIT_PERCENT, tightest, type Quota } from "../engines/quota.ts";
 import { ENGINE_ROLES, type EngineName, type EngineRole } from "../config.ts";
-import { canStop, stopRunning } from "./stops.ts";
+import { canStop, stopRunning, wasStopped } from "./stops.ts";
+import { takeDraft } from "./drafts.ts";
 import { notifyAllowed, type NotifyKind } from "./notify.ts";
 import { isAutomationChat } from "../scheduler/automations.ts";
 import { DECLINE_LABEL, SNOOZE_DAYS, type DeclineKind } from "./initiatives.ts";
@@ -368,13 +369,16 @@ export function createHub(
       try {
         const result = await job();
         const task = journal.get(taskId);
+        // Réponse arrêtée par l'utilisateur : ce que l'agent avait déjà écrit est rendu, pas perdu.
+        const draft = takeDraft(taskId);
+        const shown = draft && result.status !== "done" && wasStopped(taskId) ? `Arrêté à ta demande. Ce que j'avais commencé :\n\n${draft}` : result.text;
         // L'agent a dit « rien de neuf » ou « pas abouti » (tâche planifiée) : pas de réponse ordinaire.
         const said = journal.outcome(taskId);
         if (result.status === "needs_check" && task) await raiseCheck(task, result.text);
         else if (said.outcome === "quiet") await say(chatId, result.text, "system", taskId, "quiet");
         else if (said.outcome === "failed") await say(chatId, `Pas abouti : ${said.note ?? "raison non donnée"}.${result.text ? `\n\n${result.text}` : ""}`, "system", taskId);
         // Avis d'un membre du groupe : signé de son nom.
-        else await say(chatId, result.text, "clark", taskId, undefined, task?.label.startsWith("avis:") ? task.label.slice(5) : null);
+        else await say(chatId, shown, "clark", taskId, undefined, task?.label.startsWith("avis:") ? task.label.slice(5) : null);
         if (task) await afterTurn(task, result);
         if (task && result.status === "done") void nameConversation(task);
       } catch (err) {
@@ -537,10 +541,16 @@ export function createHub(
     // donné avec son message, sinon l'agent ne sait pas à quoi il répond (« ton rappel »).
     // (Conversation de Clark seulement : un agent en discussion directe garde sa consigne telle quelle.)
     if ((label === "chat" || label === TEAM_LABEL) && chatId === OWNER_CHAT && CAMILLE_SOURCES.has(source) && opts.parentId === undefined && !prompt.startsWith("[Discussion directe")) {
-      const shown = unseenNotes(conversation, conversation.current(chatId));
-      if (shown) {
+      const current = conversation.current(chatId);
+      const notes: string[] = [];
+      // Premier message d'une sous-conversation : l'agent reçoit le message d'où elle part (session neuve, il ne l'a pas).
+      const from = conversation.isFresh(current) ? conversation.branchSource(current) : null;
+      if (from) notes.push(`[Sous-conversation ouverte depuis ce message de la conversation « ${from.title} » (${from.role === "user" ? "écrit par Camille" : "ta réponse"}) :]\n${short(from.text, 4000)}`);
+      const shown = unseenNotes(conversation, current);
+      if (shown) notes.push(shown);
+      if (notes.length) {
         opts = { ...opts, display: opts.display ?? prompt };
-        prompt = `${shown}${MESSAGE_MARK}${prompt}`;
+        prompt = `${notes.join("\n\n")}${MESSAGE_MARK}${prompt}`;
       }
     }
     const taskId = journal.create(chatId, label, prompt, opts.parentId);
@@ -1183,12 +1193,13 @@ export function createHub(
     },
 
     /** Renommer, épingler, supprimer une conversation de l'utilisateur (depuis l'interface). */
-    editConversation(id: number, action: "rename" | "pin" | "unpin" | "delete", title = "", chatId = OWNER_CHAT): "ok" | "unknown" | "busy" | "invalid" {
+    editConversation(id: number, action: "rename" | "pin" | "unpin" | "delete" | "move", title = "", chatId = OWNER_CHAT): "ok" | "unknown" | "busy" | "invalid" {
       const c = conversation.conversation(id);
       if (!c || c.chat_id !== chatId) return "unknown";
       if (action === "rename") {
         if (!conversation.rename(id, title)) return "invalid";
-      } else if (action === "pin" || action === "unpin") conversation.setPinned(id, action === "pin");
+      } else if (action === "move") conversation.setFolder(id, title);
+      else if (action === "pin" || action === "unpin") conversation.setPinned(id, action === "pin");
       else {
         // Une demande qui tourne dans cette conversation y écrira sa réponse : on attend qu'elle finisse.
         const busy = journal.unfinished().some((t) => t.chat_id === chatId && t.parent_id === null && t.label !== HEARTBEAT_LABEL && conversation.conversationOfTask(t.id) === id);
@@ -1208,6 +1219,22 @@ export function createHub(
       }
       changed();
       return "ok";
+    },
+
+    /**
+     * Sous-conversation depuis un message : une conversation neuve, sur une session neuve, ouverte tout de
+     * suite. Le message d'origine part avec le premier message de l'utilisateur (voir enqueue).
+     */
+    branchConversation(messageId: number, chatId = OWNER_CHAT): { result: "ok" | "busy" | "unknown"; id: number | null } {
+      if (journal.unfinished().some((t) => t.chat_id === chatId && t.parent_id === null && t.label !== HEARTBEAT_LABEL)) return { result: "busy", id: null };
+      const before = conversation.current(chatId);
+      const session = store.getSession(chatId);
+      const id = conversation.branchFrom(chatId, messageId);
+      if (id === null) return { result: "unknown", id: null };
+      conversation.saveSession(before, session);
+      store.clearSession(chatId);
+      changed();
+      return { result: "ok", id };
     },
 
     switchConversation(id: number, chatId = OWNER_CHAT): "ok" | "busy" | "unknown" {

@@ -1,4 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { draftAppend, draftPart } from "../core/drafts.ts";
 import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -480,6 +481,7 @@ export function createCodexEngine(
           items.set(item.id, item);
           if (item.type === "agentMessage") {
             lastText = item.text ?? lastText;
+            if (item.text) draftPart(taskId, item.id, item.text);
             if (item.phase === "final_answer") finalText = item.text ?? finalText;
             return;
           }
@@ -493,6 +495,9 @@ export function createCodexEngine(
             journal.completeStep(item.id, outputOf(item), item.status === "failed");
           }
           if (item.type === "mcpToolCall" && item.server === "memory") store.syncExternal();
+        } else if (n.method === "item/agentMessage/delta" && typeof p.delta === "string" && p.itemId) {
+          // Le message s'écrit par petits bouts : gardé comme brouillon si la réponse est arrêtée.
+          draftAppend(taskId, p.itemId, p.delta);
         } else if (n.method === "error" && !p.willRetry) {
           lastError = p.error?.message ?? null;
         } else if (n.method === "turn/completed") {

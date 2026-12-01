@@ -589,7 +589,7 @@ export function describeStep(s: Step): string {
  */
 export const MESSAGE_MARK = "\n\nMessage de Camille : ";
 export function askedText(prompt: string): string {
-  const at = prompt.startsWith("[Affiché à ") ? prompt.lastIndexOf(MESSAGE_MARK) : -1;
+  const at = prompt.startsWith("[Affiché à ") || prompt.startsWith("[Sous-conversation ") ? prompt.lastIndexOf(MESSAGE_MARK) : -1;
   return at >= 0 ? prompt.slice(at + MESSAGE_MARK.length) : prompt;
 }
 

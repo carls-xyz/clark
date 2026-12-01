@@ -9142,3 +9142,70 @@ ui-menu-separator {
   font-size: var(--fs-small);
   cursor: pointer;
 }
+
+/* Sous-conversation : le bouton sur chaque message (au survol, comme « Écouter »), et son point de départ. */
+.msg.user:hover .msg-branch,
+.msg-branch:focus-visible {
+  opacity: 1;
+}
+
+.msg.user .meta .msg-branch {
+  margin-left: 8px;
+}
+
+.msg.clark .meta .listen + .msg-branch {
+  margin-left: 6px;
+}
+
+.branch-origin blockquote {
+  margin: 4px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.msg.clark .meta .msg-branch {
+  margin-left: auto;
+}
+
+.conv-move {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px;
+}
+
+.conv-move input {
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+}
+
+/* Une puce masquée reste masquée (« Arrêter la réponse » n'apparaît que pendant une réponse). */
+.chip[hidden] {
+  display: none;
+}
+
+/* Un badge long (agent, sous-conversation, dossier) ne mange plus le titre : il se coupe le premier. */
+.conv-top .conv-badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conv-top .conv-title {
+  min-width: 4em;
+}
+
+.conv-move .conv-menu-actions {
+  flex-wrap: wrap;
+}

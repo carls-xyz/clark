@@ -145,8 +145,12 @@ function listRow({ href, agent, title, badge, preview, previewRole, at, unread, 
 const matchesList = (...texts) => !listQuery.trim() || texts.some((t) => t && matchesQuery(t, listQuery));
 
 /** Les conversations : épinglées, non lues, puis toutes les autres. */
+let convFolder = "";
 function renderConversationList() {
-  const list = state.conversations ?? [];
+  const all = state.conversations ?? [];
+  const folders = [...new Set(all.map((c) => c.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  if (convFolder && !folders.includes(convFolder)) convFolder = "";
+  const list = convFolder ? all.filter((c) => c.folder === convFolder) : all;
   // Affichée en ce moment (l'ouverte, ou une passée qu'on relit) : sa ligne est mise en avant, sans non-lus.
   const isCurrent = (c) => view === "chat" && (pastId ? pastId === c.id : c.id === state.conversationId);
   const row = (c) =>
@@ -154,7 +158,7 @@ function renderConversationList() {
       href: c.id === state.conversationId ? "#conversation" : `#conversation/${c.id}`,
       agent: c.agent,
       title: c.title,
-      badge: c.agent ? contactOf(c.agent).name : "",
+      badge: [c.agent ? contactOf(c.agent).name : "", c.branch_of ? "sous-conversation" : "", c.folder].filter(Boolean).join(" · "),
       preview: c.preview,
       previewRole: c.preview_role,
       at: c.at,
@@ -167,7 +171,7 @@ function renderConversationList() {
   // Épinglées : en tête, triées comme le reste ; elles ne se répètent pas plus bas.
   const pinned = sortConvs(list.filter((c) => c.pinned && matchesList(c.title, c.preview, contactOf(c.agent).name)));
   const pinnedIds = new Set(pinned.map((c) => c.id));
-  const unread = list.filter((c) => !pinnedIds.has(c.id) && (c.unread || (isCurrent(c) && keptUnread.has(c.id))) && matchesList(c.title, c.preview));
+  const unread = sortConvs(list.filter((c) => !pinnedIds.has(c.id) && (c.unread || (isCurrent(c) && keptUnread.has(c.id))) && matchesList(c.title, c.preview)));
   keptUnread = new Set(unread.map((c) => c.id));
   const unreadIds = new Set(unread.map((c) => c.id));
   // Plus de section « Équipe » : les conversations avec un agent sont rangées avec les autres (son nom en badge).
@@ -175,10 +179,19 @@ function renderConversationList() {
   const sorter = `<label class="visually-hidden" for="conv-sort">Trier les conversations</label><select class="conv-sort" id="conv-sort">${Object.entries(SORTS)
     .map(([k, v]) => `<option value="${k}"${k === convSort ? " selected" : ""}>${v}</option>`)
     .join("")}</select>`;
-  return `${pinned.length ? `<p class="threads-title">Épinglées</p>${pinned.map(row).join("")}` : ""}
+  const filter = folders.length ? `<select class="conv-sort" id="conv-folder" aria-label="Dossier de conversations"><option value="">Tous les dossiers</option>${folders.map((name) => `<option value="${esc(name)}"${name === convFolder ? " selected" : ""}>${esc(name)}</option>`).join("")}</select>` : "";
+  return `${all.length ? `<div class="threads-title threads-title-row">${filter || "<span>Conversations</span>"}${sorter}</div>` : ""}
+    ${pinned.length ? `<p class="threads-title">Épinglées</p>${pinned.map(row).join("")}` : ""}
     ${unread.length ? `<p class="threads-title">Non lues <span class="threads-count">${unread.length}</span></p>${unread.map(row).join("")}` : ""}
-    ${rest.length ? `<div class="threads-title threads-title-row"><span>Plus anciennes</span>${sorter}</div>${rest.map(row).join("")}` : listQuery.trim() ? `<p class="threads-empty">Rien ne correspond.</p>` : ""}`;
+    ${rest.length ? rest.map(row).join("") : listQuery.trim() && !pinned.length && !unread.length ? `<p class="threads-empty">Rien ne correspond.</p>` : ""}`;
 }
+
+$("#threads").addEventListener("change", (e) => {
+  if (e.target.id !== "conv-folder") return;
+  convFolder = e.target.value;
+  renderThreads();
+  $("#conv-folder")?.focus();
+});
 
 function renderThreads() {
   const dev = state.dev ?? { tasks: [], groups: [] };
