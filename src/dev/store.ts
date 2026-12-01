@@ -265,6 +265,8 @@ export type DevTask = {
   test_fixes: number;
   /** Pilote automatique : Clark accepte seul une version prête, aux tests verts (1), ou attend l'utilisateur (0). */
   autopilot: number;
+  /** Binôme en relais (src/dev/duo.ts) : étape, plans, plan commun, carnet, sessions de chacun (JSON). */
+  duo: string | null;
   /** Tâche de suivi d'une PR : « task:5 » ou « group:2 ». Accepter pousse sur la PR. */
   pr_of: string | null;
   /** Issue GitHub d'origine (« Closes #n » dans la PR). */
@@ -411,6 +413,8 @@ export class DevStore {
       ["test_fixes", "INTEGER NOT NULL DEFAULT 0"],
       // Pilote automatique : accepter seul une version prête et verte (src/dev/autopilot.ts).
       ["autopilot", "INTEGER NOT NULL DEFAULT 0"],
+      // Binôme en relais : Claude et Codex co-auteurs dans une seule copie (src/dev/duo.ts).
+      ["duo", "TEXT"],
     ]) {
       const cols = db.prepare("PRAGMA table_info(dev_tasks)").all() as { name: string }[];
       if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE dev_tasks ADD COLUMN ${col} ${def}`);
@@ -699,7 +703,7 @@ export class DevStore {
         DevTask,
         | "status" | "error" | "summary" | "diff_stat" | "commit" | "tests" | "base_commit" | "rounds" | "pr_url" | "instruction" | "branch" | "worktree"
         | "engine" | "model" | "effort" | "attempts" | "depends_on" | "existing_branch" | "pr_of" | "issue_number" | "issue_url" | "pr_status" | "setup_log" | "at_round" | "agent_note" | "compare_with" | "pending_turn" | "merge_branch"
-        | "reviewer" | "review_rounds" | "review_state" | "review_notes" | "auto_continues" | "test_fixes" | "autopilot" | "blocked_on" | "arbiter"
+        | "reviewer" | "review_rounds" | "review_state" | "review_notes" | "auto_continues" | "test_fixes" | "autopilot" | "blocked_on" | "arbiter" | "duo"
       >
     >,
   ) {

@@ -238,7 +238,7 @@ $("#composer").addEventListener("submit", async (e) => {
       if (mode === "dev-compare" && !compare) throw new Error("Choisis les deux agents à comparer.");
       const autopilot = mode !== "dev-compare" && $("#dev-autopilot").checked;
       const r = await post("/api/dev/tasks", { projectId, instruction: text, engine: "", split: mode === "dev-split", binome: mode === "dev-binome", autopilot, ...(compare ? { compare } : {}) });
-      location.hash = mode === "dev-split" || mode === "dev-binome" ? `#groupe/${r.id}` : `#dev/${r.id}`;
+      location.hash = mode === "dev-split" ? `#groupe/${r.id}` : `#dev/${r.id}`;
     } else {
       // Écrire dans une conversation passée la reprend : elle redevient l'ouverte, avec son fil.
       if (pastId) {
@@ -322,7 +322,7 @@ function setMode(mode) {
   $("#autopilot-chip").hidden = !mode.startsWith("dev") || mode === "dev-compare";
   $("#mode-chip").hidden = mode === "chat";
   $("#mode-chip-label").textContent = MODE_NAMES[mode] ?? "";
-  input.placeholder = mode === "dev-binome" ? "Une longue tâche : Claude planifie, Codex relit le plan ; chacun écrit et relit l'autre" : mode.startsWith("dev") ? "Consigne pour l'agent de code, ou #12 pour une issue GitHub" : mode === "goal" ? "L'objectif à atteindre" : `Écrire à ${state ? contactOf(threadAgent).name : "Clark"}`;
+  input.placeholder = mode === "dev-binome" ? "Une tâche à deux : Claude et Codex font un plan commun, puis codent chacun leur tour dans la même copie" : mode.startsWith("dev") ? "Consigne pour l'agent de code, ou #12 pour une issue GitHub" : mode === "goal" ? "L'objectif à atteindre" : `Écrire à ${state ? contactOf(threadAgent).name : "Clark"}`;
 }
 $("#dev-variant").addEventListener("change", (e) => setMode(e.target.value));
 $("#mode-menu").addEventListener("action", (e) => {

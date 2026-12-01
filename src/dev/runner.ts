@@ -1,3 +1,5 @@
+import { duoAfterTurn, duoAnswer, newDuo, readDuo, startDuo, type DuoDeps } from "./duo.ts";
+import type { Access } from "../policy/permissions.ts";
 import { doneAccepting, startAccepting } from "./accepting.ts";
 import { announceDev, crossReview } from "./binome.ts";
 import { autopilotReady, isAutopilot } from "./autopilot.ts";
@@ -125,6 +127,8 @@ export function startDevTask(
     compareWith?: number;
     /** Résolution de conflit : branche à fusionner dans la copie (onBranch) avant le premier tour. */
     mergeBranch?: string;
+    /** Binôme en relais : Claude et Codex co-auteurs, dans cette seule copie (src/dev/duo.ts). */
+    duo?: boolean;
   },
 ): { ok: true; id: number } | { ok: false; error: string } {
   const { store } = hub.deps;
@@ -132,6 +136,8 @@ export function startDevTask(
   if (!p) return { ok: false, error: "Projet introuvable" };
   const instruction = input.instruction.trim();
   if (instruction.length < 10) return { ok: false, error: "Décris la tâche en une phrase au moins" };
+  if (input.duo && !hub.canRun("claude")) return { ok: false, error: "Binôme : Claude n'est pas connecté." };
+  if (input.duo && !hub.canRun("codex")) return { ok: false, error: "Binôme : connecte d'abord Codex (Réglages › Moteurs)." };
   const stamp = Date.now().toString(36);
   const title = short(input.title?.trim() || instruction.split("\n")[0], 80);
   const id = store.dev.create({
@@ -150,6 +156,7 @@ export function startDevTask(
   if ((!input.engine || input.engine === p.default_engine) && (p.default_model || p.default_effort)) store.dev.update(id, { model: p.default_model, effort: p.default_effort });
   if (input.onBranch) store.dev.update(id, { existing_branch: 1, pr_of: input.prOf ?? null, pr_url: input.prUrl ?? null });
   if (input.mergeBranch) store.dev.update(id, { merge_branch: input.mergeBranch });
+  if (input.duo) store.dev.update(id, { duo: JSON.stringify(newDuo("claude")), engine: "claude", model: null, effort: null });
   if (input.issue) store.dev.update(id, { issue_number: input.issue.number, issue_url: input.issue.url });
   if (input.model !== undefined || input.effort !== undefined) store.dev.update(id, { model: input.model?.trim() || null, effort: input.effort?.trim() || null });
   if (input.compareWith) {
@@ -270,6 +277,7 @@ async function prepareAndRun(hub: Hub, id: number) {
   baseNote.delete(id);
   const resolve = conflictNote.get(id);
   conflictNote.delete(id);
+  if (fresh.duo) return startDuo(hub, id, duoDeps);
   await runTurn(hub, id, devPrompt(fresh, p.name, p.base_branch, p.test_command) + from + setupNote + (startNote ? `\n\nPoint de départ : ${startNote}.` : "") + (resolve ? `\n\n${resolve}` : ""));
 }
 
@@ -418,11 +426,11 @@ const setAside = new Set<number>();
 export const setAsideDevTask = (id: number) => void setAside.add(id);
 
 /** Un tour de l'agent dans la copie, puis le diff : la tâche passe en relecture. */
-export async function runTurn(hub: Hub, id: number, prompt: string, images: string[] = []) {
+export async function runTurn(hub: Hub, id: number, prompt: string, images: string[] = [], opts: { access?: Access } = {}) {
   const { store } = hub.deps;
   // Noté avant d'attendre une place : coupé pendant l'attente, le tour est relancé au démarrage
   // au lieu de passer pour fini avec le résultat du tour d'avant.
-  store.dev.update(id, { pending_turn: JSON.stringify({ prompt, images }) });
+  store.dev.update(id, { pending_turn: JSON.stringify({ prompt, images, ...(opts.access ? { access: opts.access } : {}) }) });
   if (!(await slot(hub, id))) {
     // Arrêtée avant de commencer : une version déjà faite redevient à relire, sinon la tâche est arrêtée.
     const t = store.dev.get(id)!;
@@ -453,6 +461,8 @@ export async function runTurn(hub: Hub, id: number, prompt: string, images: stri
       ...(t.model ? { model: t.model } : {}),
       ...(t.effort ? { effort: t.effort } : {}),
       ...(images.length ? { images } : {}),
+      // Binôme : les étapes de réflexion (plans, vérification) lisent la copie sans y écrire.
+      ...(opts.access ? { access: opts.access } : {}),
     });
   } finally {
     release();
@@ -517,6 +527,12 @@ export async function collect(hub: Hub, id: number) {
     if (t.compare_with) await compareNotice(hub, id);
     else if (blocked) await hub.post(OWNER_CHAT, `Tâche dev #${id} (${p.name}) en pause : ${why}. Dans Dev, « Autoriser et reprendre » lui donne ton accord ; sinon retouche ou jette-la.`, "system", "dev");
     else await hub.post(OWNER_CHAT, `Tâche dev #${id} (${p.name}) arrêtée : ${why}. Tu peux répondre, la relancer sur l'autre moteur ou la jeter, dans Dev.`, "system", "dev");
+    return;
+  }
+  // Binôme en relais : chaque tour réussi enchaîne l'étape suivante (plan commun, relais, vérification).
+  if (run?.status === "done" && t.duo) {
+    store.dev.update(id, { summary: run.result, diff_stat: stat });
+    await duoAfterTurn(hub, id, run.result ?? "", duoDeps);
     return;
   }
   // Avant l'utilisateur (et avant le relecteur d'un binôme) : les tests du projet. Rouges, l'agent corrige
@@ -619,6 +635,8 @@ export function retouchDevTask(hub: Hub, id: number, instruction: string, design
   const t = store.dev.get(id);
   if (!t) return "missing";
   if (instruction.trim().length < 3) return { error: "Écris la retouche" };
+  // Binôme qui attend la réponse à sa question : elle part dans le plan, et le code commence.
+  if (readDuo(t)?.phase === "question") return duoAnswer(hub, id, instruction, duoDeps) ? "done" : "already";
   // Une retouche suppose une copie prête : sans point de départ, il faut la recréer (« Reprendre »).
   if (!t.base_commit) return { error: "La copie de cette tâche n'a jamais été préparée : utilise « Reprendre », qui la recrée et relance la consigne." };
   // L'agent n'a encore jamais tourné sur cette tâche : sa consigne d'origine passe avec la retouche.
@@ -980,7 +998,7 @@ export function startDev(hub: Hub) {
       const label = `${DEV_LABEL_PREFIX}${t.id}`;
       const pending = readPendingTurn(t.pending_turn);
       if (pending && !journal.unfinished().some((x) => x.label === label)) {
-        void runTurn(hub, t.id, pending.prompt, pending.images);
+        void runTurn(hub, t.id, pending.prompt, pending.images, pending.access ? { access: pending.access } : {});
         continue;
       }
       void (async () => {
@@ -991,12 +1009,12 @@ export function startDev(hub: Hub) {
   }
 }
 
-function readPendingTurn(raw: string | null): { prompt: string; images: string[] } | null {
+function readPendingTurn(raw: string | null): { prompt: string; images: string[]; access?: Access } | null {
   if (!raw) return null;
   try {
     const v = JSON.parse(raw);
     if (typeof v?.prompt !== "string") return null;
-    return { prompt: v.prompt, images: Array.isArray(v.images) ? v.images.filter((x: unknown) => typeof x === "string" && existsSync(x)) : [] };
+    return { prompt: v.prompt, images: Array.isArray(v.images) ? v.images.filter((x: unknown) => typeof x === "string" && existsSync(x)) : [], ...(v.access === "read" ? { access: "read" as Access } : {}) };
   } catch {
     return null;
   }
@@ -1029,3 +1047,6 @@ async function warnConflicts(hub: Hub, id: number) {
     console.warn(`[clark] aperçu des conflits de la tâche #${id} impossible :`, err instanceof Error ? err.message : err);
   }
 }
+
+/** Ce dont le binôme en relais a besoin du runner (passé en argument : pas d'import circulaire). */
+const duoDeps: DuoDeps = { runTurn, runTests: runDevTests, patchOf: devPatch };
