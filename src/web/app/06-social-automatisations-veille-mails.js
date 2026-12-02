@@ -476,8 +476,8 @@ function initiativeCards(list) {
         </div>
         <div class="initiative-decline refuse-panel" role="group" aria-label="Pourquoi tu refuses" hidden>
           <label class="visually-hidden" for="refuse-i${i.id}">Pourquoi, en quelques mots (facultatif)</label>
-          <input id="refuse-i${i.id}" class="refuse-why" type="text" maxlength="200" placeholder="Pourquoi ? (facultatif, Clark s'en souviendra)" autocomplete="off" />
-          <div class="card-actions">${DECLINE_KIND.map(([k, l]) => `<button type="button" class="btn ghost" data-initiative-action="decline" data-kind="${k}">${l}</button>`).join("")}</div>
+          <input id="refuse-i${i.id}" class="refuse-why" type="text" maxlength="200" placeholder="Pourquoi ? (facultatif, Entrée pour refuser)" autocomplete="off" />
+          <div class="card-actions"><span class="quiet refuse-as">Refuser comme :</span>${DECLINE_KIND.map(([k, l]) => `<button type="button" class="btn ghost" data-initiative-action="decline" data-kind="${k}">${l}</button>`).join("")}</div>
         </div>
       </div>`,
     )

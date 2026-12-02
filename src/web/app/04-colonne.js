@@ -7,8 +7,8 @@
 function refusePanel(kinds, attr, id) {
   return `<div class="refuse-panel" role="group" aria-label="Pourquoi tu refuses" hidden>
     <label class="visually-hidden" for="refuse-${id}">Pourquoi, en quelques mots (facultatif)</label>
-    <input id="refuse-${id}" class="refuse-why" type="text" maxlength="200" placeholder="Pourquoi ? (facultatif, Clark s'en souviendra)" autocomplete="off" />
-    <div class="card-actions">${kinds.map(([k, l]) => `<button type="button" class="btn ghost" ${attr} data-refuse-kind="${k}" data-refuse-label="${esc(l)}">${esc(l)}</button>`).join("")}</div>
+    <input id="refuse-${id}" class="refuse-why" type="text" maxlength="200" placeholder="Pourquoi ? (facultatif, Entrée pour refuser)" autocomplete="off" />
+    <div class="card-actions"><span class="quiet refuse-as">Refuser comme :</span>${kinds.map(([k, l]) => `<button type="button" class="btn ghost" ${attr} data-refuse-kind="${k}" data-refuse-label="${esc(l)}">${esc(l)}</button>`).join("")}</div>
   </div>`;
 }
 
@@ -18,6 +18,15 @@ function refuseReason(button) {
   const label = button.dataset.refuseLabel ?? "";
   return why ? (button.dataset.refuseKind === "autre" ? why : `${label} : ${why}`) : label;
 }
+
+// Entrée dans le champ : le refus part avec ce qui est écrit, comme « Autre raison » (les boutons restent pour une raison rapide).
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.isComposing || !e.target.classList?.contains("refuse-why") || !e.target.value.trim()) return;
+  const send = e.target.closest(".refuse-panel")?.querySelector('[data-refuse-kind="autre"], [data-kind="autre"]');
+  if (!send) return;
+  e.preventDefault();
+  send.click();
+});
 
 /** Ouvre ou ferme le panneau de refus d'une carte, focus sur le champ. */
 function toggleRefuse(card, opener) {
