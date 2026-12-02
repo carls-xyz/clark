@@ -10115,7 +10115,8 @@ ui-select-content.skin-menu {
   background: var(--surface-2);
   color: var(--text);
   outline: none;
-||||||| 439f593
+}
+
 /* ── Barre de gauche : largeur réglable en tirant sur son bord droit ───── */
 
 .nav-resize {
