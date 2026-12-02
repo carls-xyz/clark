@@ -47,6 +47,7 @@ export const SETTINGS: SettingDef[] = [
     fallback: "",
     apply: "now",
   },
+  { key: "agentModels", env: "CLARK_AGENT_MODELS", label: "Modèle des agents choisi par Clark", hint: "En déléguant, Clark donne un niveau à la mission (rapide, standard, approfondi) : l'agent prend le modèle qui va avec, et un niveau plus bas quand le quota dépasse 80 %. Coupé : chaque agent prend le modèle choisi pour son moteur.", section: "Moteurs", type: "bool", fallback: "on", apply: "now" },
   { key: "backup", env: "CLARK_BACKUP_ENGINE", label: "Moteur de secours", hint: "Quota d'un moteur atteint : l'autre prend le relais. Coupé : Claude et Codex ne servent qu'à ce que tu leur confies (relecture croisée, rôles).", section: "Moteurs", type: "bool", fallback: "off", apply: "now" },
   { key: "roles", env: "CLARK_ROLE_ENGINES", label: "Moteur par rôle", hint: "Pour un regard croisé : par exemple Codex rédige, Claude relit.", section: "Moteurs", type: "roles", fallback: "", apply: "now" },
   { key: "usdDay", env: "CLARK_MAX_USD_PER_DAY", label: "Dépense par jour ($)", hint: "Avec une clé API seulement (l'abonnement ne facture pas à l'appel).", section: "Dépense", type: "number", min: 0, max: 1000, fallback: "5", apply: "now" },
