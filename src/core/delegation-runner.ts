@@ -7,6 +7,7 @@ import { customAccess, customAgent } from "./custom-agents.ts";
 import { NICKNAMES } from "./contacts.ts";
 import { agentLabel, delegationsOf, missionPrompt, type Delegation } from "./delegation.ts";
 import { startDevTask } from "../dev/runner.ts";
+import { fixPr, prFixOfMission } from "../dev/pr.ts";
 
 /**
  * Exécute les missions que Clark confie à son équipe (outil delegate) et les tâches de code
@@ -31,6 +32,17 @@ export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
         "failed",
         projects.length ? `Précise le projet (${list}).` : "Aucun projet de code n'est ajouté dans Clark : propose à Charles d'en ajouter un dans Dev › Projets.",
       );
+    }
+    // Une PR que Clark suit (conflit, CI) : le travail se fait sur sa branche, et accepter met la PR à jour.
+    // Une tâche ordinaire partirait d'une nouvelle branche et ouvrirait une seconde PR à côté.
+    const pr = prFixOfMission(hub, match[0].id, d.mission);
+    if (pr) {
+      const f = await fixPr(hub, pr.ref, pr.what);
+      if (f === "missing" || "error" in f) return delegations.finish(d.id, "failed", `PR #${pr.number} : ${f === "missing" ? "introuvable dans Dev" : f.error}`);
+      delegations.setChild(d.id, f.id);
+      const job = pr.what === "conflict" ? "je résous le conflit" : "je corrige la CI";
+      await hub.postAs(parent.chat_id, `Je m'y mets : ${job} de la PR #${pr.number}, sur sa propre branche (tâche de code #${f.id}). Tu relis le diff ; l'accepter met la PR à jour, sans nouvelle PR.`, "code", parent.id);
+      return delegations.finish(d.id, "done", `Tâche de suivi #${f.id} lancée sur la branche de la PR #${pr.number} (${pr.what === "conflict" ? "conflit" : "CI"}). Accepter la tâche pousse le commit sur la PR ; aucune autre PR n'est ouverte.`);
     }
     const r = startDevTask(hub, { projectId: match[0].id, instruction: d.mission });
     if (!r.ok) return delegations.finish(d.id, "failed", `Tâche de code refusée : ${r.error}`);

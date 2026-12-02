@@ -20,6 +20,16 @@ const sha = (branch) => {
     return null;
   }
 };
+// Comme GitHub : la PR se fusionne-t-elle dans main ? (git merge-tree sort en erreur s'il y a un conflit.)
+const mergeable = (head) => {
+  if (!sha(head) || !sha("main")) return "UNKNOWN";
+  try {
+    execFileSync("git", ["--git-dir", origin, "merge-tree", "--write-tree", "main", head], { stdio: "ignore" });
+    return "MERGEABLE";
+  } catch {
+    return "CONFLICTING";
+  }
+};
 const out = (v) => process.stdout.write(typeof v === "string" ? v : JSON.stringify(v));
 
 const ISSUES = [
@@ -45,6 +55,8 @@ else if (a === "pr" && b === "create") {
     isDraft: false,
     number: n,
     headRefName: pr.head,
+    baseRefName: "main",
+    mergeable: mergeable(pr.head),
     reviewDecision: fixed ? "APPROVED" : "CHANGES_REQUESTED",
     statusCheckRollup: [
       { name: "lint", conclusion: fixed ? "SUCCESS" : "FAILURE", detailsUrl: "https://github.com/demo/site-demo/actions/runs/111/job/222" },

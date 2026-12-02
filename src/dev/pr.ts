@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { Hub } from "../core/hub.ts";
 import { OWNER_CHAT } from "../core/hub.ts";
+import { git } from "./git.ts";
 import { startDevTask } from "./runner.ts";
 import { once } from "./in-flight.ts";
 
@@ -25,6 +26,10 @@ export type PrStatus = {
   reviewDecision: string | null;
   checks: PrCheck[];
   comments: PrComment[];
+  /** Peut-elle se fusionner (GitHub : MERGEABLE, CONFLICTING, UNKNOWN pendant qu'il calcule) ; absent avant cette lecture. */
+  mergeable?: "MERGEABLE" | "CONFLICTING" | "UNKNOWN" | null;
+  /** La branche où elle sera fusionnée (main en général). */
+  base?: string | null;
   /** Commit de fusion de la PR (oid), quand elle est fusionnée : sert à vérifier qu'il est bien dans la version déployée. */
   mergeCommit?: string | null;
   readAt: number;
@@ -48,7 +53,7 @@ const checkState = (c: any): PrCheck["state"] => {
 
 /** L'état de la PR, lu par `gh pr view` et `gh api` (commentaires sur des lignes). */
 export async function readPr(cwd: string, url: string, previous: PrStatus | null): Promise<PrStatus> {
-  const raw = JSON.parse(await gh(cwd, ["pr", "view", url, "--json", "state,isDraft,number,headRefName,reviewDecision,statusCheckRollup,reviews,comments,mergeCommit"]));
+  const raw = JSON.parse(await gh(cwd, ["pr", "view", url, "--json", "state,isDraft,number,headRefName,baseRefName,mergeable,reviewDecision,statusCheckRollup,reviews,comments,mergeCommit"]));
   const checks: PrCheck[] = (raw.statusCheckRollup ?? []).map((c: any) => ({ name: String(c.name ?? c.context ?? "check"), state: checkState(c), url: c.detailsUrl ?? c.targetUrl ?? null }));
   const comments: PrComment[] = [
     ...(raw.reviews ?? [])
@@ -70,6 +75,8 @@ export async function readPr(cwd: string, url: string, previous: PrStatus | null
     draft: Boolean(raw.isDraft),
     number: raw.number ?? null,
     branch: raw.headRefName ?? null,
+    base: raw.baseRefName ?? null,
+    mergeable: raw.mergeable === "MERGEABLE" || raw.mergeable === "CONFLICTING" ? raw.mergeable : raw.mergeable ? "UNKNOWN" : null,
     reviewDecision: raw.reviewDecision || null,
     checks,
     comments: comments.sort((a, b) => a.at.localeCompare(b.at)),
@@ -97,6 +104,7 @@ export function prChanges(prev: PrStatus | null, next: PrStatus): string[] {
   if (prev && fresh.length) out.push(`${fresh.length} nouveau${fresh.length > 1 ? "x" : ""} commentaire${fresh.length > 1 ? "s" : ""} de review`);
   if (prev && prev.reviewDecision !== next.reviewDecision && next.reviewDecision === "CHANGES_REQUESTED") out.push("changements demandés");
   if (prev && prev.reviewDecision !== next.reviewDecision && next.reviewDecision === "APPROVED") out.push("approuvée");
+  if (prev && prev.mergeable !== "CONFLICTING" && next.mergeable === "CONFLICTING") out.push(`en conflit avec ${next.base ?? "sa base"}`);
   return out;
 }
 
@@ -164,15 +172,18 @@ export async function failedLogs(cwd: string, checks: PrCheck[], maxJobs = 3): P
   return out.join("\n\n");
 }
 
+export type PrFix = "ci" | "review" | "conflict";
+
 /**
- * Sur le clic de l'utilisateur : une tâche de suivi sur la branche de la PR, pour corriger la CI ou
- * traiter les commentaires de review. Accepter cette tâche met la PR à jour.
+ * Sur le clic de l'utilisateur (ou une mission de Clark) : une tâche de suivi sur la branche de la PR, pour
+ * corriger la CI, traiter les commentaires de review ou résoudre un conflit avec sa base. Accepter cette
+ * tâche met la PR à jour (envoi sans forcer) : jamais une autre branche ni une autre PR.
  */
-export function fixPr(hub: Hub, ref: Ref, what: "ci" | "review"): Promise<{ ok: true; id: number } | "missing" | { error: string }> {
+export function fixPr(hub: Hub, ref: Ref, what: PrFix): Promise<{ ok: true; id: number } | "missing" | { error: string }> {
   return once(`fix:${ref.kind}:${ref.id}`, { error: "Une tâche de suivi est déjà en train d'être créée pour cette PR." }, () => fixPrNow(hub, ref, what));
 }
 
-async function fixPrNow(hub: Hub, ref: Ref, what: "ci" | "review"): Promise<{ ok: true; id: number } | "missing" | { error: string }> {
+async function fixPrNow(hub: Hub, ref: Ref, what: PrFix): Promise<{ ok: true; id: number } | "missing" | { error: string }> {
   const { store } = hub.deps;
   const found = locate(hub, ref);
   if (!found) return "missing";
@@ -185,7 +196,21 @@ async function fixPrNow(hub: Hub, ref: Ref, what: "ci" | "review"): Promise<{ ok
   if (store.dev.followUps(prOf).some((t) => ["waiting", "preparing", "working", "review"].includes(t.status))) return { error: "Une tâche de suivi est déjà ouverte pour cette PR : termine-la d'abord." };
   let body: string;
   let title: string;
-  if (what === "ci") {
+  let mergeBranch: string | undefined;
+  if (what === "conflict") {
+    if (status.mergeable === "MERGEABLE") return { error: "GitHub ne voit pas de conflit sur cette PR : actualise-la si tu viens de pousser." };
+    const base = status.base ?? found.project.base_branch;
+    // La base à jour, récupérée ici (hors du bac à sable) : la copie la fusionne dans la branche de la PR, l'agent
+    // retire les marqueurs, et accepter fait un vrai commit de fusion envoyé sur la PR.
+    try {
+      await git(found.project.path, ["fetch", "--quiet", "origin", base], { timeoutMs: 60_000 });
+    } catch (err) {
+      return { error: `Base « ${base} » illisible sur GitHub : ${short(err instanceof Error ? err.message.split("\n")[0] : String(err), 160)}` };
+    }
+    mergeBranch = `origin/${base}`;
+    title = `Résous le conflit de la PR #${status.number}`;
+    body = `La PR #${status.number} (branche ${branch}) est en conflit avec ${base}. La copie contient déjà la fusion de ${base} dans cette branche : résous les conflits pour que la PR se fusionne, en gardant ce que la PR apporte et ce que ${base} a reçu depuis.`;
+  } else if (what === "ci") {
     const fails = failing(status);
     if (!fails.length) return { error: "Aucun check en échec." };
     title = `Corrige la CI de la PR #${status.number}`;
@@ -207,7 +232,7 @@ ${comments
   .join("\n\n")}`;
     markPrSeen(hub, ref);
   }
-  const r = startDevTask(hub, { projectId: found.project.id, instruction: body, title, onBranch: branch, prOf, prUrl: found.url });
+  const r = startDevTask(hub, { projectId: found.project.id, instruction: body, title, onBranch: branch, prOf, prUrl: found.url, ...(mergeBranch ? { mergeBranch } : {}) });
   if (!r.ok) return { error: r.error };
   return { ok: true, id: r.id };
 }
@@ -229,4 +254,22 @@ export function startPrWatch(hub: Hub): () => void {
   timer.unref();
   void tick();
   return () => clearInterval(timer);
+}
+
+/**
+ * Une mission de code qui vise une PR suivie par Clark (« résous le conflit de la PR #111 », « corrige la CI
+ * de la #42 ») : c'est une tâche de suivi sur la branche de cette PR, pas une nouvelle branche ni une nouvelle
+ * PR. null : la mission ne vise pas une PR suivie de ce projet, ou pas pour un conflit ou la CI.
+ */
+export function prFixOfMission(hub: Hub, projectId: number, mission: string): { ref: Ref; what: PrFix; number: number } | null {
+  const what: PrFix | null = /conflit|conflict/i.test(mission) ? "conflict" : /\bCI\b|intégration continue|checks? (?:en )?échec/i.test(mission) ? "ci" : null;
+  if (!what) return null;
+  const numbers = [...mission.matchAll(/\/pull\/(\d+)|\b(?:PR|pull request)\s*(?:n°|no\.?)?\s*#?(\d+)|#(\d+)/gi)].map((m) => Number(m[1] ?? m[2] ?? m[3]));
+  if (!numbers.length) return null;
+  for (const pr of hub.deps.store.dev.watchedPrs()) {
+    if (pr.project_id !== projectId) continue;
+    const n = Number(pr.url.match(/\/pull\/(\d+)/)?.[1]);
+    if (numbers.includes(n)) return { ref: { kind: pr.kind, id: pr.id }, what, number: n };
+  }
+  return null;
 }

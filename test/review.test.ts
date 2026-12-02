@@ -10,7 +10,7 @@ import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { openPullRequest, prDraft } from "../src/dev/groups.ts";
 import { issueInstruction, listIssues, readIssue } from "../src/dev/issues.ts";
-import { fixPr, prChanges, readPr, refreshPr, type PrStatus } from "../src/dev/pr.ts";
+import { fixPr, prChanges, prFixOfMission, readPr, refreshPr, type PrStatus } from "../src/dev/pr.ts";
 import { acceptDevTask, addProject, discardDevTask, reviewPrompt, sendReviewComments, startDevTask } from "../src/dev/runner.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
@@ -68,6 +68,12 @@ function setup() {
   const prompts: string[] = [];
   const execute = (async (deps: any, taskId: number, opts: RunOptions) => {
     prompts.push(opts.prompt);
+    // Conflit de PR : la copie contient la fusion en cours, l'agent garde les deux intentions et retire les marqueurs.
+    if (/est en conflit avec/.test(opts.prompt)) {
+      writeFileSync(join(opts.cwd!, "style.css"), ".muted {\n  color: #595959;\n  font-style: italic;\n}\n");
+      deps.journal.finish(taskId, "done", "Conflit résolu.", 0);
+      return { text: "Conflit résolu.", costUsd: 0, status: "done" };
+    }
     const css = /La CI de la PR|Relecture de Charles/.test(opts.prompt) ? ":root {\n  --muted: #595959;\n}\n\n.muted {\n  color: var(--muted);\n}\n" : ".muted {\n  color: #595959;\n}\n";
     writeFileSync(join(opts.cwd!, "style.css"), css);
     deps.journal.finish(taskId, "done", "Fait.", 0);
@@ -216,4 +222,47 @@ test("issues GitHub : liste, lecture, consigne présentée comme de la donnée, 
   await until(() => store.dev.get(t.id)!.status === "review");
   await acceptDevTask(hub, t.id);
   assert.match(prDraft(hub, "task", t.id)!.body, /\n\nCloses #12\n/);
+});
+
+test("PR en conflit : vue par la lecture, « Résoudre le conflit » fusionne la base dans la branche de la PR, accepter envoie un vrai commit de fusion", async () => {
+  const dir = repo();
+  const { store, hub, prompts } = setup();
+  const p = (await addProject(hub, { name: "conflit", path: dir })) as any;
+  const t = startDevTask(hub, { projectId: p.id, instruction: "Fonce le texte secondaire" }) as any;
+  await until(() => store.dev.get(t.id)!.status === "review");
+  await acceptDevTask(hub, t.id);
+  assert.equal(await openPullRequest(hub, "task", t.id, prDraft(hub, "task", t.id)!), "done");
+  const branch = store.dev.get(t.id)!.branch;
+  assert.equal((await refreshPr(hub, { kind: "task", id: t.id }))!.mergeable, "MERGEABLE");
+
+  // Pendant ce temps, main change la même ligne : la PR ne se fusionne plus.
+  writeFileSync(join(dir, "style.css"), ".muted {\n  color: #9a9a9a;\n  font-style: italic;\n}\n");
+  sh(dir, "commit", "-q", "-am", "italique sur main");
+  sh(dir, "push", "-q", "origin", "main");
+  const st = (await refreshPr(hub, { kind: "task", id: t.id }))!;
+  assert.equal(st.mergeable, "CONFLICTING");
+  assert.equal(st.base, "main");
+
+  // Une mission de Clark qui vise cette PR passe par ce suivi, pas par une nouvelle tâche (ni une autre PR).
+  const n = st.number!;
+  assert.deepEqual(prFixOfMission(hub, p.id, `Résoudre le conflit de la PR existante #${n} (branche x)`), { ref: { kind: "task", id: t.id }, what: "conflict", number: n });
+  assert.equal(prFixOfMission(hub, p.id, `Résoudre le conflit de la PR #${n + 40}`), null, "une PR que Clark ne suit pas");
+  assert.equal(prFixOfMission(hub, p.id, `Ajoute un pied de page à la PR #${n}`), null, "ni conflit ni CI");
+
+  const fix = (await fixPr(hub, { kind: "task", id: t.id }, "conflict")) as { ok: true; id: number };
+  assert.ok(fix.ok, JSON.stringify(fix));
+  await until(() => store.dev.get(fix.id)!.status === "review");
+  const f = store.dev.get(fix.id)!;
+  assert.equal(f.branch, branch, "sur la branche de la PR");
+  assert.equal(f.merge_branch, "origin/main");
+  assert.match(prompts.at(-1)!, /style\.css/, "les fichiers en conflit sont dans la consigne");
+
+  const before = sh(dir, "--git-dir", process.env.FAKE_GH_ORIGIN!, "rev-parse", branch);
+  assert.equal(await acceptDevTask(hub, fix.id), "done");
+  const after = sh(dir, "--git-dir", process.env.FAKE_GH_ORIGIN!, "rev-parse", branch);
+  const parents = sh(dir, "--git-dir", process.env.FAKE_GH_ORIGIN!, "rev-list", "--parents", "-n", "1", after).split(" ").slice(1);
+  assert.equal(parents.length, 2, "un vrai commit de fusion");
+  assert.ok(parents.includes(before), "la PR garde son histoire (pas de force-push)");
+  assert.equal(sh(dir, "--git-dir", process.env.FAKE_GH_ORIGIN!, "show", `${after}:style.css`), ".muted {\n  color: #595959;\n  font-style: italic;\n}");
+  assert.equal((await refreshPr(hub, { kind: "task", id: t.id }))!.mergeable, "MERGEABLE");
 });
