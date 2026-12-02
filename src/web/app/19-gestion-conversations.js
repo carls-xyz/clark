@@ -31,6 +31,7 @@ function paintConvMenu() {
        </div>`
     : `<button type="button" class="conv-menu-item" data-conv-act="rename" role="menuitem">Renommer</button>
        <button type="button" class="conv-menu-item" data-conv-act="${c.pinned ? "unpin" : "pin"}" role="menuitem">${c.pinned ? "Désépingler" : "Épingler en haut"}</button>
+       <button type="button" class="conv-menu-item" data-conv-act="branch" role="menuitem">Nouvelle sous-conversation</button>
        <button type="button" class="conv-menu-item" data-conv-act="move" role="menuitem">Déplacer vers un dossier…</button>
        <button type="button" class="conv-menu-item is-danger" data-conv-act="delete" role="menuitem">Supprimer…</button>`;
   menu.querySelector("button")?.focus();
@@ -97,6 +98,23 @@ $("#conv-menu").addEventListener("click", async (e) => {
   if (act === "move" || act === "move-no") {
     menuMove = act === "move";
     return paintConvMenu();
+  }
+  // Sous-conversation : part du dernier message de celle-ci, et s'ouvre tout de suite.
+  if (act === "branch") {
+    btn.disabled = true;
+    try {
+      await post("/api/conversations/branch", { conversationId: id });
+      foldedParents.delete(id);
+      saveFolds();
+      menu.hidePopover?.();
+      location.hash = "#conversation";
+      input.focus();
+    } catch (err) {
+      btn.disabled = false;
+      menu.querySelector(".inline-error")?.remove();
+      menu.insertAdjacentHTML("beforeend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
+    }
+    return;
   }
   if (act === "rename") {
     menu.hidePopover?.();

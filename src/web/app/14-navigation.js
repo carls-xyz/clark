@@ -95,7 +95,19 @@ const agentRole = (agent) => agent ?? "clark";
 const EXTRA_CONTACTS = { code: { role: "code", name: "Boulon", badge: "Code" }, groupe: { role: "groupe", name: "Toute l'équipe", badge: "Avis croisés" } };
 const contactOf = (agent) => (state.contacts ?? []).find((c) => c.role === (agent ?? null)) ?? EXTRA_CONTACTS[agent] ?? { role: null, name: "Clark", badge: "Chef d'orchestre" };
 let listQuery = "";
-let keptUnread = new Set();
+// Sections repliées (« Épinglées », « Toutes les conversations ») et conversations dont les sous-conversations sont repliées.
+let foldedSections = new Set();
+let foldedParents = new Set();
+try {
+  foldedSections = new Set(JSON.parse(localStorage.getItem("clark.convSections") || "[]"));
+  foldedParents = new Set(JSON.parse(localStorage.getItem("clark.convParents") || "[]"));
+} catch {}
+function saveFolds() {
+  try {
+    localStorage.setItem("clark.convSections", JSON.stringify([...foldedSections]));
+    localStorage.setItem("clark.convParents", JSON.stringify([...foldedParents]));
+  } catch {}
+}
 
 /** L'agent ouvert travaille : son bonhomme marche dans la liste. */
 const agentBusy = (agent) => (state.conversationAgent ?? null) === (agent ?? null) && state.running.some((t) => t.status === "running");
@@ -120,7 +132,7 @@ function sortConvs(list) {
 /** Une conversation travaille-t-elle ? Seulement si une tâche en cours y a été demandée (pas toutes celles du même agent). */
 const convBusy = (convId) => (state.running ?? []).some((t) => t.status === "running" && t.conversationId === convId);
 
-function listRow({ href, agent, title, badge, preview, previewRole, at, unread, current, convId = null, pinned = false, convTitle = title }) {
+function listRow({ href, agent, title, badge, preview, previewRole, at, unread, current, convId = null, pinned = false, convTitle = title, sub = false }) {
   const busy = convId !== null ? convBusy(convId) : agentBusy(agent);
   const who = previewRole === "user" ? "Toi : " : "";
   if (convId !== null && renamingId === convId) {
@@ -140,7 +152,7 @@ function listRow({ href, agent, title, badge, preview, previewRole, at, unread, 
   </a>`;
   if (convId === null) return row;
   // Le menu ⋯ est un bouton à côté du lien (un bouton ne se met pas dans un lien).
-  return `<div class="conv-item${pinned ? " is-pinned" : ""}" data-conv-item="${convId}">${row}<button type="button" class="conv-more" data-conv-menu="${convId}" aria-haspopup="menu" aria-label="Actions pour « ${esc(convTitle)} »" title="Renommer, épingler, supprimer"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="12.5" cy="8" r="1.2" fill="currentColor" /></svg></button></div>`;
+  return `<div class="conv-item${pinned ? " is-pinned" : ""}${sub ? " is-sub" : ""}" data-conv-item="${convId}">${row}<button type="button" class="conv-more" data-conv-menu="${convId}" aria-haspopup="menu" aria-label="Actions pour « ${esc(convTitle)} »" title="Renommer, épingler, supprimer"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="12.5" cy="8" r="1.2" fill="currentColor" /></svg></button></div>`;
 }
 
 const matchesList = (...texts) => !listQuery.trim() || texts.some((t) => t && matchesQuery(t, listQuery));
@@ -155,12 +167,14 @@ function renderConversationList() {
   const list = convFolder ? all.filter((c) => c.folder === convFolder) : all;
   // Affichée en ce moment (l'ouverte, ou une passée qu'on relit) : sa ligne est mise en avant, sans non-lus.
   const isCurrent = (c) => view === "chat" && (pastId ? pastId === c.id : c.id === state.conversationId);
-  const row = (c) =>
+  const row = (c, extra = {}) =>
     listRow({
+      ...extra,
       href: c.id === state.conversationId ? "#conversation" : `#conversation/${c.id}`,
       agent: c.agent,
       title: c.title,
-      badge: [c.agent ? contactOf(c.agent).name : "", c.branch_of ? "sous-conversation" : "", c.folder].filter(Boolean).join(" · "),
+      // Rangée sous sa conversation de départ, une sous-conversation n'a pas besoin de le dire ; seule, si.
+      badge: [c.agent ? contactOf(c.agent).name : "", c.branch_of && !extra.sub ? "sous-conversation" : "", c.folder].filter(Boolean).join(" · "),
       preview: c.preview,
       previewRole: c.preview_role,
       at: c.at,
@@ -169,15 +183,32 @@ function renderConversationList() {
       convId: c.id,
       pinned: Boolean(c.pinned),
     });
-  // Une conversation qu'on lit garde sa place dans « Non lues » jusqu'à ce qu'on la quitte : la liste ne saute pas sous le doigt.
-  // Épinglées : en tête, triées comme le reste ; elles ne se répètent pas plus bas.
-  const pinned = sortConvs(list.filter((c) => c.pinned && matchesList(c.title, c.preview, contactOf(c.agent).name)));
-  const pinnedIds = new Set(pinned.map((c) => c.id));
-  const unread = sortConvs(list.filter((c) => !pinnedIds.has(c.id) && (c.unread || (isCurrent(c) && keptUnread.has(c.id))) && matchesList(c.title, c.preview)));
-  keptUnread = new Set(unread.map((c) => c.id));
-  const unreadIds = new Set(unread.map((c) => c.id));
-  // Plus de section « Équipe » : les conversations avec un agent sont rangées avec les autres (son nom en badge).
-  const rest = sortConvs(list.filter((c) => !unreadIds.has(c.id) && !pinnedIds.has(c.id) && matchesList(c.title, c.preview, contactOf(c.agent).name)));
+  // Deux sections repliables : « Épinglées » et « Toutes les conversations » (une épinglée ne s'y répète pas).
+  // Une sous-conversation se range sous sa conversation de départ quand celle-ci est dans la même section.
+  const matching = list.filter((c) => matchesList(c.title, c.preview, contactOf(c.agent).name));
+  const tree = (items) => {
+    const ids = new Set(items.map((c) => c.id));
+    const kidsOf = new Map();
+    for (const c of items) if (c.branch_of && ids.has(c.branch_of) && c.branch_of !== c.id) kidsOf.set(c.branch_of, [...(kidsOf.get(c.branch_of) ?? []), c]);
+    const nested = new Set([...kidsOf.values()].flat().map((c) => c.id));
+    const draw = (c, depth) => {
+      const kids = sortConvs(kidsOf.get(c.id) ?? []);
+      const own = row(c, { sub: depth > 0 });
+      if (!kids.length) return own;
+      // Sous la conversation de départ : une ligne discrète pour montrer ou replier ses sous-conversations.
+      const open = !foldedParents.has(c.id) && depth < 5;
+      const n = `${kids.length} sous-conversation${kids.length > 1 ? "s" : ""}`;
+      const toggle = `<button type="button" class="conv-kids-toggle" data-conv-fold="${c.id}" aria-expanded="${open}"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round" /></svg>${n}</button>`;
+      return `${own}<div class="conv-kids">${toggle}${open ? kids.map((k) => draw(k, depth + 1)).join("") : ""}</div>`;
+    };
+    return sortConvs(items.filter((c) => !nested.has(c.id))).map((c) => draw(c, 0)).join("");
+  };
+  const pinned = matching.filter((c) => c.pinned);
+  const others = matching.filter((c) => !c.pinned);
+  const section = (key, label, items, empty = "") => {
+    const open = !foldedSections.has(key);
+    return `<button type="button" class="threads-title threads-section" data-conv-section="${key}" aria-expanded="${open}"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round" /></svg><span>${label}</span><span class="threads-count">${items.length}</span></button>${open ? (items.length ? tree(items) : empty) : ""}`;
+  };
   const sorter = `<label class="visually-hidden" for="conv-sort">Trier les conversations</label><select class="conv-sort" id="conv-sort">${Object.entries(SORTS)
     .map(([k, v]) => `<option value="${k}"${k === convSort ? " selected" : ""}>${v}</option>`)
     .join("")}</select>`;
@@ -196,11 +227,27 @@ function renderConversationList() {
     ? `${list.length ? "" : `<p class="threads-empty">Dossier vide. Range une conversation ici depuis son menu « … ».</p>`}<p class="threads-empty"><button type="button" class="link" data-folder-delete>Supprimer le dossier « ${esc(convFolder)} »</button></p>`
     : "";
   return `${all.length ? `<div class="threads-title threads-title-row">${filter || "<span>Conversations</span>"}<span class="threads-tools">${newFolder}${sorter}</span></div>${folderForm}` : ""}
-    ${pinned.length ? `<p class="threads-title">Épinglées</p>${pinned.map(row).join("")}` : ""}
-    ${unread.length ? `<p class="threads-title">Non lues <span class="threads-count">${unread.length}</span></p>${unread.map(row).join("")}` : ""}
-    ${rest.length ? rest.map(row).join("") : listQuery.trim() && !pinned.length && !unread.length ? `<p class="threads-empty">Rien ne correspond.</p>` : ""}
+    ${pinned.length ? section("pinned", "Épinglées", pinned) : ""}
+    ${others.length || !pinned.length ? section("all", "Toutes les conversations", others, listQuery.trim() ? `<p class="threads-empty">Rien ne correspond.</p>` : "") : ""}
     ${folderFoot}`;
 }
+
+// Replier ou montrer une section, ou les sous-conversations d'une conversation : gardé pour la prochaine fois.
+$("#threads").addEventListener("click", (e) => {
+  const sec = e.target.closest("[data-conv-section]");
+  const fold = e.target.closest("[data-conv-fold]");
+  if (!sec && !fold) return;
+  if (sec) {
+    const key = sec.dataset.convSection;
+    foldedSections.has(key) ? foldedSections.delete(key) : foldedSections.add(key);
+  } else {
+    const id = Number(fold.dataset.convFold);
+    foldedParents.has(id) ? foldedParents.delete(id) : foldedParents.add(id);
+  }
+  saveFolds();
+  renderThreads();
+  $(sec ? `[data-conv-section="${sec.dataset.convSection}"]` : `[data-conv-fold="${fold.dataset.convFold}"]`)?.focus();
+});
 
 // « Nouveau dossier » : un nom, et le dossier existe (vide) ; il est choisi tout de suite pour qu'on le voie.
 $("#threads").addEventListener("click", async (e) => {
