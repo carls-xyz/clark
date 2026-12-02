@@ -493,6 +493,7 @@ function buildSettings() {
   const { clark, budget, memory } = state;
   let html = renderPersonalityVoice() + buildPluginsSection() + renderCommands(state.commands ?? []) + renderSkills(state.skills ?? []);
   html += renderAutomations(state.automations);
+  html += renderAutomationHistory();
   html += section(
     "memory",
     "Mémoire",

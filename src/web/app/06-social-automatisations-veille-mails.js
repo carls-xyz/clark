@@ -250,6 +250,151 @@ side.addEventListener("submit", async (e) => {
   }
 });
 
+// ── Historique des automatisations : période, bandeau de synthèse, liste par pages ──
+// Lu à la demande par /api/automations/history (pas dans l'état poussé). Les comptes du bandeau
+// portent sur toute la période, pages suivantes comprises : c'est le serveur qui les fait.
+
+const autoHist = { days: 30, page: 1, data: null, loading: false, error: "", stamp: null, seq: 0 };
+const AH_LABELS = { success: "Réussie", interrupted: "Interrompue", failed: "En échec", skipped: "Sautée", running: "En cours", unknown: "Inconnue" };
+const AH_BAND = [
+  ["success", "Réussies"],
+  ["interrupted", "Interrompues"],
+  ["failed", "En échec"],
+];
+
+/** Durée lisible : « 0 s », « 42 s », « 3 min 05 s », « 1 h 02 min ». Inconnue : null. */
+function autoHistDuration(s) {
+  if (s === null || s === undefined || !Number.isFinite(s)) return null;
+  const pad2 = (n) => String(n).padStart(2, "0");
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${pad2(s % 60)} s`;
+  return `${Math.floor(s / 3600)} h ${pad2(Math.floor((s % 3600) / 60))} min`;
+}
+
+/** Ce qui change quand une exécution part ou finit : la liste est alors relue. */
+function autoHistStamp() {
+  return (state.automations ?? []).map((a) => (a.runs ?? []).map((r) => `${r.id}:${r.status}:${r.task ?? ""}:${r.dev?.status ?? ""}`).join(",")).join("|");
+}
+
+/** Relit la période et la page choisies. Depuis un rendu en cours, pas de second rendu imbriqué. */
+async function loadAutoHist({ fromRender = false } = {}) {
+  const seq = ++autoHist.seq;
+  const { days, page } = autoHist;
+  autoHist.loading = true;
+  autoHist.stamp = autoHistStamp();
+  if (!fromRender && view === "settings") renderSettingsPage();
+  try {
+    const res = await fetch(`/api/automations/history?jours=${days}&page=${page}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error ?? `Erreur ${res.status}`);
+    if (seq !== autoHist.seq) return; // une période ou une page plus récente a été demandée
+    autoHist.data = data;
+    autoHist.page = data.page;
+    autoHist.error = "";
+  } catch (err) {
+    if (seq !== autoHist.seq) return;
+    autoHist.error = err.message;
+  } finally {
+    if (seq === autoHist.seq) {
+      autoHist.loading = false;
+      if (view === "settings") renderSettingsPage();
+    }
+  }
+}
+
+function renderAutoHistBand(d, loading) {
+  const total = d ? d.total : null;
+  const cells = AH_BAND.map(
+    ([key, label]) => `<div class="ah-cell" data-outcome="${key}">
+      <span class="ah-label"><span class="ah-mark" aria-hidden="true"></span>${label}</span>
+      <span class="ah-num">${d ? d.counts[key] : "–"}</span>
+    </div>`,
+  ).join("");
+  const others = d ? [d.counts.skipped ? `${d.counts.skipped} sautée${d.counts.skipped > 1 ? "s" : ""}` : "", d.counts.running ? `${d.counts.running} en cours` : "", d.counts.unknown ? `${d.counts.unknown} inconnue${d.counts.unknown > 1 ? "s" : ""}` : ""].filter(Boolean) : [];
+  const line = loading
+    ? "Chargement…"
+    : d
+      ? `${total} exécution${total > 1 ? "s" : ""} sur ${d.days} jours${others.length ? ` · hors bandeau : ${others.join(", ")}` : ""}`
+      : "";
+  return `<div class="ah-band${loading ? " is-loading" : ""}" role="group" aria-label="Synthèse sur ${autoHist.days} jours">${cells}</div>
+    <p class="ah-sum quiet" role="status">${esc(line)}</p>`;
+}
+
+function renderAutoHistRows(d) {
+  return d.rows
+    .map((r) => {
+      const at = parseDate(r.at);
+      const dur = autoHistDuration(r.seconds);
+      const link = r.devId ? ` · <a href="#dev/${r.devId}">tâche dev #${r.devId}</a>` : "";
+      const title = r.note ? ` title="${esc(r.note)}"` : "";
+      return `<tr data-outcome="${r.outcome}">
+        <th scope="row" class="ah-name"><span>${esc(r.name)}</span>${r.manual ? `<span class="ah-sub">à la main</span>` : ""}</th>
+        <td class="ah-date"><time datetime="${esc(r.at.replace(" ", "T"))}Z">${esc(shortDate(r.at))} ${esc(time(at))}</time></td>
+        <td class="ah-status"${title}><span class="ah-mark" aria-hidden="true"></span>${AH_LABELS[r.outcome] ?? esc(r.outcome)}${link}</td>
+        <td class="ah-dur">${dur === null ? `<span aria-label="durée inconnue">—</span>` : dur}</td>
+      </tr>`;
+    })
+    .join("");
+}
+
+function renderAutomationHistory() {
+  // Une exécution vient de partir ou de finir : on relit la période affichée.
+  // Relu seulement quand la rubrique est visible (onglet « Ce qu'il fait seul », ou une recherche).
+  const shown = settingsTab === "seul" || settingsQuery.trim();
+  if (shown && !autoHist.loading && autoHist.stamp !== autoHistStamp()) void loadAutoHist({ fromRender: true });
+  const loading = autoHist.loading;
+  // Pendant un changement de période ou de page, l'ancien contenu reste en place (atténué) :
+  // la mise en page ne saute pas. Une période qui n'a pas pu être lue n'affiche pas l'ancienne.
+  const d = autoHist.data && (loading || autoHist.data.days === autoHist.days) ? autoHist.data : null;
+  const range = `<div class="dash-range ah-range" role="group" aria-label="Période de l'historique">${[7, 30, 90]
+    .map((n) => `<button type="button" data-ah-days="${n}" aria-pressed="${n === autoHist.days}" aria-label="${n} jours">${n} j</button>`)
+    .join("")}</div>`;
+  let body;
+  if (autoHist.error && !d) body = `<p class="inline-error" role="alert">Historique indisponible : ${esc(autoHist.error)}</p>`;
+  else if (!d) body = "";
+  else if (!d.total) body = `<p class="quiet ah-empty">Aucune exécution sur ${d.days} jours.</p>`;
+  else
+    body = `<div class="ah-table-wrap"><table class="ah-table">
+        <caption class="visually-hidden">Exécutions sur ${d.days} jours, page ${d.page} sur ${d.pages}</caption>
+        <thead><tr><th scope="col">Automatisation</th><th scope="col">Date</th><th scope="col">Statut</th><th scope="col" class="ah-dur">Durée</th></tr></thead>
+        <tbody>${renderAutoHistRows(d)}</tbody>
+      </table></div>
+      ${
+        d.pages > 1
+          ? `<nav class="ah-pages" aria-label="Pages de l'historique">
+          <button type="button" class="btn secondary" data-ah-page="prev"${d.page <= 1 ? " disabled" : ""}>Précédente</button>
+          <span class="quiet">Page ${d.page} sur ${d.pages}</span>
+          <button type="button" class="btn secondary" data-ah-page="next"${d.page >= d.pages ? " disabled" : ""}>Suivante</button>
+        </nav>`
+          : ""
+      }
+      ${autoHist.error ? `<p class="inline-error" role="alert">${esc(autoHist.error)}</p>` : ""}`;
+  return `<section class="block ah" aria-labelledby="h-auto-hist" aria-busy="${loading}">
+    <div class="block-head"><h2 class="block-title" id="h-auto-hist">Historique des automatisations</h2>${range}</div>
+    ${renderAutoHistBand(d, loading)}
+    <div class="ah-list${loading && d ? " is-loading" : ""}">${body}</div>
+  </section>`;
+}
+
+side.addEventListener("click", (e) => {
+  const days = e.target.closest("[data-ah-days]");
+  if (days) {
+    const n = Number(days.dataset.ahDays);
+    if (n === autoHist.days && autoHist.data?.days === n) return;
+    autoHist.days = n;
+    autoHist.page = 1;
+    void loadAutoHist();
+    return;
+  }
+  const page = e.target.closest("[data-ah-page]");
+  if (page && !page.disabled) {
+    // « prev » / « next » plutôt qu'un numéro : le bouton garde le focus d'une page à l'autre.
+    const last = autoHist.data?.pages ?? 1;
+    autoHist.page = Math.min(last, Math.max(1, autoHist.page + (page.dataset.ahPage === "next" ? 1 : -1)));
+    void loadAutoHist();
+  }
+});
+
 const teamStatus = {
   waiting: "en attente",
   queued: "en file",

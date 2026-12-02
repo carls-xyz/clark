@@ -401,6 +401,13 @@ export class Automations {
     return this.db.prepare("SELECT * FROM automation_runs WHERE automation_id = ? ORDER BY id DESC LIMIT ?").all(automationId, limit) as AutomationRun[];
   }
 
+  /** Toutes les exécutions depuis une date (UTC, « AAAA-MM-JJ HH:MM:SS »), les plus récentes d'abord : l'historique. */
+  runsSince(from: string): (AutomationRun & { name: string })[] {
+    return this.db
+      .prepare("SELECT r.*, a.name AS name FROM automation_runs r JOIN automations a ON a.id = r.automation_id WHERE r.created_at >= ? ORDER BY r.created_at DESC, r.id DESC")
+      .all(from) as (AutomationRun & { name: string })[];
+  }
+
   /**
    * Exécutions des automatisations rangées dans le calendrier, entre deux dates (UTC,
    * « AAAA-MM-JJ HH:MM:SS »), les plus anciennes d'abord. Les exécutions faites avant le

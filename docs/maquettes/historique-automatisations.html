@@ -1,0 +1,123 @@
+<!doctype html>
+<!--
+  Maquette légère : Historique des automatisations, bandeau de synthèse.
+  Un seul jeu de données, vu en mobile (375 px) et en bureau (920 px), en clair et en sombre.
+  À ouvrir directement dans un navigateur ; rien n'est chargé du serveur.
+  Les états montrés : liste normale (durées nulle, inconnue, longue), chargement, vide.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Maquette — Historique des automatisations</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --surface: #fdfcfa; --line: rgb(28 27 24 / 0.09); --line-strong: rgb(28 27 24 / 0.16);
+    --text: #1c1b18; --text-2: #57534b; --text-3: #6f6b62; --accent-text: #2448c4; --warn-text: #8a4b00;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    --fs-small: 13px; --fs-meta: 12px; --r-control: 8px; --r-tag: 6px; --r-card: 12px;
+  }
+  .dark {
+    --bg: #141412; --surface: #1b1a18; --line: rgb(240 236 228 / 0.08); --line-strong: rgb(240 236 228 / 0.15);
+    --text: #ece9e2; --text-2: #aba69c; --text-3: #8f8a80; --accent-text: #93abff; --warn-text: #f0b765;
+  }
+  body { margin: 0; padding: 24px; background: #ddd9d1; font: 15px/1.55 var(--font); color: #1c1b18; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .note { margin: 0 0 24px; color: #57534b; font-size: 13px; }
+  .row { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; margin-bottom: 32px; }
+  .frame { background: var(--bg); color: var(--text); padding: 16px; border-radius: 12px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12); }
+  .frame > p { margin: 0 0 8px; font-size: 12px; color: var(--text-3); }
+  .w375 { width: 375px; box-sizing: border-box; }
+  .w920 { width: 920px; box-sizing: border-box; }
+
+  /* ── Mêmes règles que src/web/app.css (section « Historique des automatisations ») ── */
+  .ah { --ah-band-bg: #1c1b18; --ah-band-line: rgb(246 245 242 / 0.14); --ah-band-text: #f6f5f2; --ah-band-label: #c9c4ba;
+        --ah-ok: #2f7a4b; --ah-cut: var(--warn-text); --ah-fail: #b3261e; --ah-ok-on-band: #7fd19b; --ah-cut-on-band: #f0b765; --ah-fail-on-band: #ff8f80; }
+  .dark .ah { --ah-band-bg: #0b0b0a; --ah-ok: #7fd19b; --ah-fail: #ff8f80; }
+  .block-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .block-title { margin: 0; font-size: 15px; font-weight: 600; }
+  .dash-range { display: inline-flex; margin-left: auto; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-control); background: color-mix(in srgb, var(--text) 6%, var(--bg)); }
+  .dash-range button { height: 28px; padding: 0 12px; border: 0; border-radius: var(--r-tag); background: transparent; color: var(--text-2); font: inherit; font-size: 13px; }
+  .dash-range button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
+  .ah-band { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--ah-band-line); border-radius: var(--r-card); background: var(--ah-band-bg); color: var(--ah-band-text); }
+  .ah-cell { display: grid; gap: 4px; min-width: 0; padding: 16px; }
+  .ah-cell + .ah-cell { border-left: 1px solid var(--ah-band-line); }
+  .ah-label { display: flex; align-items: center; gap: 8px; color: var(--ah-band-label); font-size: 13px; line-height: 1.4; }
+  .ah-num { font-size: 26px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .ah-mark { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--text-3); }
+  .ah-cell[data-outcome="success"] .ah-mark { background: var(--ah-ok-on-band); }
+  .ah-cell[data-outcome="interrupted"] .ah-mark { background: var(--ah-cut-on-band); }
+  .ah-cell[data-outcome="failed"] .ah-mark { background: var(--ah-fail-on-band); }
+  .ah-band.is-loading .ah-num, .ah-list.is-loading { opacity: 0.55; }
+  .ah-sum { min-height: 1.5em; margin: 8px 0 12px; font-size: 13px; color: var(--text-2); }
+  .ah-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .ah-table th, .ah-table td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: baseline; }
+  .ah-table thead th { color: var(--text-2); font-weight: 400; }
+  .ah-table tbody th { font-weight: 500; }
+  .ah-sub { display: block; color: var(--text-3); font-size: 12px; font-weight: 400; }
+  .ah-date { color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ah-status { white-space: nowrap; }
+  .ah-status .ah-mark { margin-right: 8px; vertical-align: 0.05em; }
+  .ah-table tr[data-outcome="success"] .ah-status { color: var(--ah-ok); } .ah-table tr[data-outcome="success"] .ah-mark { background: var(--ah-ok); }
+  .ah-table tr[data-outcome="interrupted"] .ah-status { color: var(--ah-cut); } .ah-table tr[data-outcome="interrupted"] .ah-mark { background: var(--ah-cut); }
+  .ah-table tr[data-outcome="failed"] .ah-status { color: var(--ah-fail); } .ah-table tr[data-outcome="failed"] .ah-mark { background: var(--ah-fail); }
+  .ah-table tr[data-outcome="running"] .ah-status { color: var(--accent-text); } .ah-table tr[data-outcome="running"] .ah-mark { background: var(--accent-text); }
+  .ah-table tr[data-outcome="skipped"] .ah-status { color: var(--text-2); }
+  .ah-table .ah-dur { text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ah-pages { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--text-2); }
+  .btn { height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-control); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+  .btn:disabled { opacity: 0.5; }
+  .quiet { color: var(--text-2); }
+  /* Écran étroit (la media query de l'application, appliquée ici au cadre mobile). */
+  .w375 .ah-band { grid-template-columns: minmax(0, 1fr); }
+  .w375 .ah-cell { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
+  .w375 .ah-cell + .ah-cell { border-left: 0; border-top: 1px solid var(--ah-band-line); }
+  .w375 .ah-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .w375 .ah-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .w375 .ah-table tbody th, .w375 .ah-table tbody td { padding: 0; border: 0; }
+  .w375 .ah-name { grid-column: 1; grid-row: 1; } .w375 .ah-dur { grid-column: 2; grid-row: 1; }
+  .w375 .ah-status { grid-column: 1; grid-row: 2; } .w375 .ah-date { grid-column: 2; grid-row: 2; text-align: right; }
+</style>
+</head>
+<body>
+<h1>Historique des automatisations — maquette</h1>
+<p class="note">Même jeu de données partout : 30 jours, 53 exécutions (46 réussies, 2 interrompues, 3 en échec, 1 sautée, 1 en cours), page 1 sur 3. Durées : nulle (0 s), inconnue (—), courte, longue.</p>
+<div id="out"></div>
+<script>
+  // Le jeu de données : la même forme que la réponse de /api/automations/history.
+  const data = {
+    days: 30, page: 1, pages: 3, total: 53,
+    counts: { success: 46, interrupted: 2, failed: 3, skipped: 1, running: 1, unknown: 0 },
+    rows: [
+      { name: "Veille du soir", at: "2 déc. 21:00", outcome: "running", seconds: null },
+      { name: "Point candidatures", at: "2 déc. 09:00", outcome: "success", seconds: 184 },
+      { name: "Brief PR ouvertes", at: "2 déc. 08:30", outcome: "skipped", seconds: null },
+      { name: "Veille du soir", at: "1 déc. 21:00", outcome: "success", seconds: 0 },
+      { name: "Relecture portfolio carls-xyz (automatisation)", at: "1 déc. 14:12", manual: true, outcome: "failed", seconds: 47 },
+      { name: "Point candidatures", at: "1 déc. 09:00", outcome: "interrupted", seconds: null },
+      { name: "Tri des mails", at: "30 nov. 18:00", outcome: "success", seconds: 3725 },
+    ],
+  };
+  const LABELS = { success: "Réussie", interrupted: "Interrompue", failed: "En échec", skipped: "Sautée", running: "En cours", unknown: "Inconnue" };
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const dur = (s) => (s === null ? null : s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${pad2(s % 60)} s` : `${Math.floor(s / 3600)} h ${pad2(Math.floor((s % 3600) / 60))} min`);
+  const band = (d, loading) => `<div class="ah-band${loading ? " is-loading" : ""}">${[["success", "Réussies"], ["interrupted", "Interrompues"], ["failed", "En échec"]]
+    .map(([k, l]) => `<div class="ah-cell" data-outcome="${k}"><span class="ah-label"><span class="ah-mark"></span>${l}</span><span class="ah-num">${d ? d.counts[k] : "–"}</span></div>`).join("")}</div>
+    <p class="ah-sum">${loading ? "Chargement…" : d ? `${d.total} exécution${d.total > 1 ? "s" : ""} sur ${d.days} jours${d.total ? " · hors bandeau : 1 sautée, 1 en cours" : ""}` : ""}</p>`;
+  const table = (d) => `<table class="ah-table"><thead><tr><th>Automatisation</th><th>Date</th><th>Statut</th><th class="ah-dur">Durée</th></tr></thead><tbody>${d.rows
+    .map((r) => `<tr data-outcome="${r.outcome}"><th class="ah-name"><span>${r.name}</span>${r.manual ? `<span class="ah-sub">à la main</span>` : ""}</th><td class="ah-date">${r.at}</td><td class="ah-status"><span class="ah-mark"></span>${LABELS[r.outcome]}</td><td class="ah-dur">${dur(r.seconds) ?? "—"}</td></tr>`).join("")}</tbody></table>
+    <nav class="ah-pages"><button class="btn" disabled>Précédente</button><span>Page 1 sur 3</span><button class="btn">Suivante</button></nav>`;
+  const view = (state, days = 30) => {
+    const d = state === "empty" ? { ...data, days: 7, total: 0, counts: { success: 0, interrupted: 0, failed: 0 }, rows: [] } : data;
+    const loading = state === "loading";
+    return `<section class="ah"><div class="block-head"><h2 class="block-title">Historique des automatisations</h2><div class="dash-range">${[7, 30, 90].map((n) => `<button aria-pressed="${n === (state === "empty" ? 7 : days)}">${n} j</button>`).join("")}</div></div>
+      ${band(d, loading)}<div class="ah-list${loading ? " is-loading" : ""}">${d.total ? table(d) : `<p class="quiet">Aucune exécution sur ${d.days} jours.</p>`}</div></section>`;
+  };
+  const frame = (cls, theme, state, title) => `<div class="frame ${cls} ${theme}"><p>${title}</p>${view(state, state === "loading" ? 90 : 30)}</div>`;
+  document.getElementById("out").innerHTML = [
+    `<div class="row">${frame("w375", "", "list", "Mobile · clair")}${frame("w920", "", "list", "Bureau · clair")}</div>`,
+    `<div class="row">${frame("w375", "dark", "list", "Mobile · sombre")}${frame("w920", "dark", "list", "Bureau · sombre")}</div>`,
+    `<div class="row">${frame("w375", "", "loading", "Mobile · passage à 90 j (chargement, l'ancien contenu reste en place)")}${frame("w920", "", "empty", "Bureau · vide sur 7 jours")}</div>`,
+  ].join("");
+</script>
+</body>
+</html>
