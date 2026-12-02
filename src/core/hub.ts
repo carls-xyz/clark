@@ -3,7 +3,7 @@ import type { Access } from "../policy/permissions.ts";
 import type { Approver } from "../policy/permissions.ts";
 import { askedText, checkAlertText, describeStep, MESSAGE_MARK, planRecovery, resumePrompt, uncertainSteps, type Task } from "../tasks/journal.ts";
 import { executeTask, type Deps, type RunResult } from "./agent.ts";
-import { cleanTitle, NEW_CONVERSATION_NOTE, newConversationHours, OWNER_CHAT, titlePrompt, type Conversation, type Message, type Role } from "./conversation.ts";
+import { cleanTitle, NEW_CONVERSATION_NOTE, newConversationHours, OWNER_CHAT, titlePrompt, type Conversation, type ConversationSetup, type Message, type Role } from "./conversation.ts";
 import { Slots } from "./slots.ts";
 import { createTeam, displayName, StaleAttempt, TEAM_LABEL, teamCheckText } from "./team.ts";
 import { resumeVerified } from "./recovery.ts";
@@ -535,6 +535,16 @@ export function createHub(
           store.clearSession(chatId);
           conversation.add({ chatId, role: "system", text: NEW_CONVERSATION_NOTE });
         }
+      }
+    }
+    // Conversation ouverte avec ses propres réglages (fenêtre « Nouvelle conversation ») : son moteur et son
+    // modèle pour chaque message, et son objectif donné avec le premier.
+    if ((label === "chat" || label === TEAM_LABEL) && chatId === OWNER_CHAT && CAMILLE_SOURCES.has(source) && opts.parentId === undefined) {
+      const conv = conversation.conversation(conversation.current(chatId));
+      if (label === "chat" && conv?.engine && !opts.engine && executors[conv.engine as EngineName]) opts = { ...opts, engine: conv.engine as EngineName, ...(conv.model ? { model: conv.model } : {}) };
+      if (conv?.goal && conversation.isFresh(conv.id)) {
+        opts = { ...opts, display: opts.display ?? prompt };
+        prompt = `[Objectif de cette conversation, fixé par Camille en l'ouvrant : garde-le en tête tout du long.]\n${short(conv.goal, 2000)}${MESSAGE_MARK}${prompt}`;
       }
     }
     // Ce que l'utilisateur a vu s'afficher sans que l'agent l'écrive (rappels, décisions seul, notes…) :
@@ -1146,10 +1156,10 @@ export function createHub(
     /** Un souvenir proposé ailleurs (Codex) : Clark peut-il le retenir seul ? */
     autoMemory: (m: Memory) => autonomy.memory?.(m) ?? false,
 
-    newConversation(chatId = OWNER_CHAT, agent: string | null = null) {
+    newConversation(chatId = OWNER_CHAT, agent: string | null = null, setup: ConversationSetup = {}) {
       // La session de la conversation qu'on quitte est gardée avec elle : on pourra la reprendre.
       const before = conversation.current(chatId);
-      const after = conversation.startNew(chatId, agent);
+      const after = conversation.startNew(chatId, agent, setup);
       if (after === before) {
         // Rien n'y a été écrit par l'utilisateur : elle resert, mais repart quand même d'un fil vierge.
         store.clearSession(chatId);

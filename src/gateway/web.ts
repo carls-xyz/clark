@@ -2083,7 +2083,13 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     if (path === "/api/conversation/new") {
       const agent = body.agent === undefined || body.agent === null || body.agent === "clark" ? null : body.agent;
       if (agent !== null && !isConversationAgent(agent)) throw new HttpError(400, "Agent inconnu");
-      await hub.newConversation(OWNER_CHAT, agent);
+      // Fenêtre « Nouvelle conversation » : titre, dossier, objectif, moteur et modèle, tous facultatifs.
+      const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+      const engine = text(body.engine, 20);
+      if (engine !== null && engine !== "claude" && engine !== "codex") throw new HttpError(400, "Moteur inconnu");
+      const model = engine ? text(body.model, 100) : null;
+      if (model !== null && !/^[\w.:\/-]+$/.test(model)) throw new HttpError(400, "Modèle invalide");
+      await hub.newConversation(OWNER_CHAT, agent, { title: text(body.title, 80), folder: text(body.folder, 60), goal: text(body.goal, 2000), engine, model });
       return json(res, 200, { ok: true });
     }
 
@@ -2139,8 +2145,11 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     }
 
     // Sous-conversation depuis un message : ouverte tout de suite, avec le message d'origine en contexte.
+    // Depuis la liste (« … › Nouvelle sous-conversation ») : elle part du dernier message de la conversation.
     if (path === "/api/conversations/branch") {
-      const r = hub.branchConversation(Number(body.messageId));
+      const from = body.conversationId !== undefined ? hub.deps.conversation.lastMessageId(Number(body.conversationId)) : Number(body.messageId);
+      if (from === null) throw new HttpError(409, "Cette conversation n'a pas encore de message d'où partir.");
+      const r = hub.branchConversation(from);
       if (r.result === "unknown") throw new HttpError(404, "Message introuvable");
       if (r.result === "busy") throw new HttpError(409, "Clark est en train de répondre ici : attends qu'il ait fini pour ouvrir une sous-conversation.");
       return json(res, 200, { ok: true, id: r.id });

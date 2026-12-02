@@ -20,4 +20,6 @@ Le code qui s'exécute au chargement (écouteurs, démarrage) doit venir après 
 - `29-agents.js` : la page Agents (tes agents perso : créer, modifier, supprimer, discuter ; puis l'équipe de Clark).
 - `30-barre.js` : la barre de gauche : le menu « Plus » (Agents, Journal, Idées, Calendrier, Terminal, Santé), sa place, la section active, et le total des nombres sur « Plus ».
 - `31-bulles.js` : les bulles de la conversation (Réglages › Toi et Clark) : couleur et opacité des tiennes et de celles de Clark, arrondi, espace entre les messages ; gardées sur l'appareil, l'encre du texte calculée pour rester lisible.
+- `32-menus.js` : tous les menus déroulants dessinés par Clark : chaque `<select>` reçoit le menu de Clark posé par-dessus, le natif reste invisible et garde sa valeur et ses événements.
 - `33-largeur-barre.js` : la largeur de la barre de gauche, réglable en tirant sur son bord droit (souris, doigt, flèches au clavier ; double-clic pour revenir), gardée sur cet appareil.
+- `34-nouvelle-conversation.js` : la fenêtre « Nouvelle conversation » du « + » : titre, interlocuteur, dossier, objectif et modèle, tous facultatifs.
