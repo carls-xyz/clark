@@ -579,62 +579,62 @@ document.addEventListener("click", (e) => {
 const THREAD_KIND = { question: "question", modification: "demande de modification", message: "message", reponse: "réponse", synthese: "synthèse" };
 
 /**
- * Le fil de la tâche : la discussion avec l'agent ou le binôme. Tâche à trancher : « Poser une question »
- * (réponse sans toucher la copie) ou « Demander une modification » (retouche). Pendant le travail : un
- * message, pris en compte au prochain tour.
+ * Le fil de la tâche, comme une conversation : les messages, et un seul champ « Envoyer », quel que soit
+ * son état (le serveur fait ce qu'il faut : prochain tour, réponse, reprise, réouverture ; voir messageDevTask).
  */
-function renderDevThread(t, open) {
+function devChatHint(t) {
+  const pr = t.prStatus?.state;
+  if (["waiting", "preparing", "working"].includes(t.status)) return t.duo?.playing ? `${esc(t.duo.playing)} a la main : ton message partira au prochain relais.` : "L'agent le lira à son prochain tour.";
+  if (t.status === "review") return t.duo?.phase === "question" ? "Ta réponse lance le code." : "Il te répond ; il ne touche à la copie que si tu demandes un changement.";
+  if (t.status === "failed") return t.blockedOn ? "Il reprend avec ta réponse." : "Il reprend où il s'était arrêté, avec ton message.";
+  if (t.status === "discarded") return "Elle repart de zéro, avec ton message en plus de la consigne.";
+  if (t.status === "accepted") return t.pr && pr && pr !== "OPEN" ? "Sa PR est fusionnée : la tâche rouvre depuis la base à jour." : t.pr ? "La tâche rouvre sur sa branche ; l'accepter mettra à jour sa PR." : "La tâche rouvre sur sa branche.";
+  return "";
+}
+
+function devChatPlaceholder(t) {
+  if (t.duo?.phase === "question" && t.status === "review") return "Ta réponse à leur question";
+  if (designPick?.taskId === t.id) return "Ce qu'il faut changer sur cet élément";
+  if (t.status === "accepted") return "Une suite, une correction, une question…";
+  if (t.status === "discarded") return "Relance-la avec une précision…";
+  return `Écrire à ${t.duo ? "Claude et Codex" : (ENGINE_NAMES[t.engine] ?? "l'agent")}`;
+}
+
+function renderDevThread(t) {
   const list = t.thread ?? [];
   const items = list.length
     ? `<ol class="dev-thread-list">${list
         .map(
-          (e) => `<li class="dev-thread-item${e.who === "toi" ? " is-me" : ""}"><p class="dev-thread-who"><strong>${esc(e.name)}</strong> · ${THREAD_KIND[e.kind] ?? e.kind}${e.pending ? ` · ${e.kind === "message" ? "partira au prochain tour" : "réponse en cours…"}` : ""}<span class="quiet"> · ${time(new Date(e.at))}</span></p><div class="prose">${md(e.text)}</div></li>`,
+          (e) => `<li class="dev-thread-item${e.who === "toi" ? " is-me" : ""}"><p class="dev-thread-who"><strong>${esc(e.name)}</strong>${e.kind === "question" || e.kind === "modification" ? ` · ${THREAD_KIND[e.kind]}` : ""}${e.pending ? ` · ${e.kind === "message" ? "partira au prochain tour" : "réponse en cours…"}` : ""}<span class="quiet"> · ${time(new Date(e.at))}</span></p><div class="prose">${md(e.text)}</div></li>`,
         )
         .join("")}</ol>`
-    : `<p class="quiet">${open ? "Pas encore de message. Demande pourquoi un choix a été fait, ou ce qu'il faut changer." : "Une précision, une priorité qui change : écris-la ici."}</p>`;
-  const answering = t.duo?.phase === "question";
-  const form = open
-    ? `<form class="dev-thread-form" data-dev-retouch>
-        <label class="visually-hidden" for="dev-retouch-${t.id}">Ton message</label>
-        <textarea id="dev-retouch-${t.id}" name="instruction" rows="2" placeholder="${answering ? "Ta réponse à leur question" : designPick?.taskId === t.id ? "Ce qu'il faut changer sur cet élément" : "Pourquoi ce choix ? Ou : ce qu'il faut changer"}"></textarea>
-        <div class="card-actions">
-          ${answering ? "" : `<button type="button" class="btn secondary" data-dev-ask>Poser une question</button>`}
-          <button type="submit" class="btn secondary">${answering ? "Répondre au binôme" : "Demander une modification"}</button>
+    : "";
+  // Une sous-tâche acceptée, ou un suivi de PR accepté, se reprend depuis sa tâche principale.
+  const closed = t.status === "accepted" && (t.groupId || t.prOf);
+  const form = closed
+    ? ""
+    : `<form class="dev-chat" data-dev-message>
+        <div class="composer-box">
+          <label class="visually-hidden" for="dev-msg-${t.id}">Ton message</label>
+          <textarea id="dev-msg-${t.id}" name="text" rows="2" maxlength="4000" placeholder="${esc(devChatPlaceholder(t))}"></textarea>
+          <div class="composer-bar">
+            <span class="quiet dev-chat-hint">${devChatHint(t)}</span>
+            <button type="submit" class="send" aria-label="Envoyer"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg></button>
+          </div>
         </div>
-        ${answering ? "" : `<p class="quiet field-hint">Une question ne touche pas à la copie ; une modification relance le travail sur la même copie.</p>`}
-      </form>`
-    : `<form class="dev-thread-form" data-dev-note>
-        <label class="visually-hidden" for="dev-note-${t.id}">Ton message</label>
-        <textarea id="dev-note-${t.id}" name="text" rows="2" placeholder="Une précision, une priorité qui change…"></textarea>
-        <div class="card-actions"><button type="submit" class="btn secondary">Envoyer</button></div>
-        <p class="quiet field-hint">${t.duo?.playing ? `${esc(t.duo.playing)} a la main : ton message sera pris en compte au prochain relais.` : "L'agent travaille : ton message sera pris en compte à son prochain tour."}</p>
       </form>`;
-  return `<section class="dev-thread" aria-label="Fil de la tâche"><p class="dev-decision-label">Fil</p>${items}${form}</section>`;
+  return `<section class="dev-thread" aria-label="Discussion de la tâche"><p class="dev-decision-label">Discussion</p>${items}${form}</section>`;
 }
 
-// « Poser une question » : la réponse arrive dans le fil, la copie n'est pas touchée.
-document.addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-dev-ask]");
-  if (!b) return;
-  const form = b.closest("form");
-  const card = b.closest("[data-dev]");
-  const text = form.elements.instruction.value.trim();
-  if (!text) return form.elements.instruction.focus();
-  form.querySelectorAll("button, textarea").forEach((el) => (el.disabled = true));
-  form.querySelector(".inline-error")?.remove();
-  try {
-    await post(`/api/dev/tasks/${card.dataset.dev}`, { action: "ask", text });
-    form.elements.instruction.value = "";
-  } catch (err) {
-    form.insertAdjacentHTML("beforeend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
-  } finally {
-    form.querySelectorAll("button, textarea").forEach((el) => (el.disabled = false));
-  }
+// Entrée envoie, Maj+Entrée va à la ligne, comme dans une conversation.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.shiftKey || e.isComposing || !e.target.closest?.("[data-dev-message]")) return;
+  e.preventDefault();
+  e.target.closest("form").requestSubmit();
 });
 
-// Pendant le travail : le message attend le prochain tour.
 document.addEventListener("submit", async (e) => {
-  const form = e.target.closest?.("[data-dev-note]");
+  const form = e.target.closest?.("[data-dev-message]");
   if (!form) return;
   e.preventDefault();
   const card = form.closest("[data-dev]");
@@ -643,12 +643,19 @@ document.addEventListener("submit", async (e) => {
   form.querySelectorAll("button, textarea").forEach((el) => (el.disabled = true));
   form.querySelector(".inline-error")?.remove();
   try {
-    await post(`/api/dev/tasks/${card.dataset.dev}`, { action: "note", text });
+    const pick = designPick?.taskId === Number(card.dataset.dev) ? designPick : null;
+    const design = pick ? { selector: pick.selector, html: pick.html, css: pick.css, page: pick.page, width: pick.width, shot: pick.shot?.file ?? null } : undefined;
+    await post(`/api/dev/tasks/${card.dataset.dev}`, { action: "message", text, ...(design ? { design } : {}) });
     form.elements.text.value = "";
+    if (pick) {
+      designPick = null;
+      renderView();
+    }
   } catch (err) {
     form.insertAdjacentHTML("beforeend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
   } finally {
     form.querySelectorAll("button, textarea").forEach((el) => (el.disabled = false));
+    form.elements.text.focus();
   }
 });
 
@@ -793,7 +800,7 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
       ${designPick?.taskId === t.id ? renderDesignPick(designPick) : ""}
       ${devPanel?.id === t.id ? renderDevPanel(t) : ""}
     </section>
-    ${renderDevThread(t, true)}
+    ${renderDevThread(t)}
     ${t.compareWith ? renderCompare(t) : ""}
     <div class="dev-tabs" role="tablist" aria-label="Détail de la tâche">${tabs
       .map(([k, label]) => `<button type="button" role="tab" data-dev-tab="${k}" aria-selected="${k === tab}">${esc(label)}</button>`)
@@ -827,7 +834,7 @@ function renderDevTask(t, nested = false) {
     ${devOriginNotes(t)}
     ${t.status !== "waiting" && t.dependsOn?.length ? `<p class="quiet">Part du travail de ${t.dependsOn.map((d) => `#${d}`).join(", ")}.</p>` : ""}
     ${t.reviewer ? renderCrossReview(t) : ""}
-    ${t.status === "working" && !nested ? renderDevThread(t, false) : ""}
+
     ${t.duo && t.status === "working" ? `<details class="goal-log"><summary>Carnet du binôme${t.duo.notebook.length ? ` (${t.duo.notebook.length})` : ""}</summary>${renderDuoNotebook(t)}</details>` : ""}
     ${
       !t.stalledSince && t.sleptMinutes
@@ -838,7 +845,7 @@ function renderDevTask(t, nested = false) {
     ${t.status === "working" && !t.waiting && t.steps.length ? renderSteps(t.steps) : ""}
     ${
       t.blockedOn
-        ? `<div class="dev-blocked" role="status"><p><strong>L'agent attend ton accord</strong> : ${esc(t.blockedOn)}</p><div class="card-actions"><button type="button" class="btn primary" data-dev-action="unblock">Autoriser et reprendre</button><button type="button" class="btn ghost" data-dev-action="discard">Jeter</button></div><p class="quiet">Ou écris une autre consigne dans le champ Retouche.</p></div>`
+        ? `<div class="dev-blocked" role="status"><p><strong>L'agent attend ton accord</strong> : ${esc(t.blockedOn)}</p><div class="card-actions"><button type="button" class="btn primary" data-dev-action="unblock">Autoriser et reprendre</button><button type="button" class="btn ghost" data-dev-action="discard">Jeter</button></div><p class="quiet">Ou réponds-lui dans la discussion, plus bas.</p></div>`
         : t.error
           ? `<p class="goal-reason">${esc(t.error)}</p>`
           : ""
@@ -880,6 +887,7 @@ function renderDevTask(t, nested = false) {
     ${testBlock}
     ${t.status === "accepted" ? `<p class="card-note">${t.commit ? `Commit <code>${esc(t.commit.slice(0, 7))}</code> sur <code>${esc(t.branch)}</code>.` : "Acceptée, sans changement."}</p>` : ""}
     ${t.status === "accepted" && t.commit && !nested && !t.prOf ? renderPr("tasks", t.id, t.pr, t.prStatus, t.followUps) : ""}
+    ${nested ? "" : renderDevThread(t)}
   </div>`;
 }
 

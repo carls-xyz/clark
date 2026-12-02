@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
@@ -11,7 +11,7 @@ import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { openPullRequest, prDraft } from "../src/dev/groups.ts";
 import { issueInstruction, listIssues, readIssue } from "../src/dev/issues.ts";
 import { fixPr, mergeBlocker, mergePr, prChanges, prFixOfMission, readPr, refreshPr, type PrStatus } from "../src/dev/pr.ts";
-import { acceptDevTask, addProject, discardDevTask, reviewPrompt, sendReviewComments, startDevTask } from "../src/dev/runner.ts";
+import { acceptDevTask, addProject, discardDevTask, messageDevTask, reviewPrompt, sendReviewComments, startDevTask } from "../src/dev/runner.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
 
@@ -75,6 +75,13 @@ function setup() {
       return { text: "Conflit résolu.", costUsd: 0, status: "done" };
     }
     const css = /La CI de la PR|Relecture de Charles/.test(opts.prompt) ? ":root {\n  --muted: #595959;\n}\n\n.muted {\n  color: var(--muted);\n}\n" : ".muted {\n  color: #595959;\n}\n";
+    // Un message de Charles dans la discussion : l'agent note la suite dans un fichier (un changement à garder).
+    const chat = opts.prompt.match(/Charles t'écrit dans le fil de la tâche dev #\d+ :\n« ([^»]+) »/);
+    if (chat) {
+      writeFileSync(join(opts.cwd!, "suite.txt"), `${chat[1]}\n`);
+      deps.journal.finish(taskId, "done", `Fait : ${chat[1]}.`, 0);
+      return { text: `Fait : ${chat[1]}.`, costUsd: 0, status: "done" };
+    }
     writeFileSync(join(opts.cwd!, "style.css"), css);
     if (/pied de page/.test(opts.prompt)) writeFileSync(join(opts.cwd!, "footer.html"), "<footer>contact</footer>\n");
     deps.journal.finish(taskId, "done", "Fait.", 0);
@@ -312,4 +319,62 @@ test("fusion d'une PR : refusée tant que la CI échoue, puis faite par Clark ; 
   pushFix(b.branch, "correction de la CI, encore");
   assert.equal((await refreshPr(hub, b.ref))!.state, "MERGED");
   assert.ok(conversation.recent(OWNER_CHAT).some((m) => /fusionnée automatiquement \(CI verte, pas de conflit\)/.test(m.text)));
+});
+
+test("discussion d'une tâche dev : un seul envoi, quel que soit son état ; une tâche acceptée rouvre sur sa branche ou depuis main si sa PR est fusionnée", async () => {
+  const dir = repo();
+  const { store, hub, prompts } = setup();
+  const p = (await addProject(hub, { name: "fil", path: dir })) as any;
+  const origin = process.env.FAKE_GH_ORIGIN!;
+  const at = (id: number, status: string) => until(() => store.dev.get(id)!.status === status);
+  const thread = (id: number) => JSON.parse(store.dev.get(id)!.thread ?? "[]") as { who: string; kind: string; text: string; pending?: boolean }[];
+
+  // À relire : l'agent répond dans la discussion (sa synthèse), la copie ne change que s'il le faut.
+  const t = startDevTask(hub, { projectId: p.id, instruction: "Fonce le texte secondaire" }) as any;
+  await at(t.id, "review");
+  assert.deepEqual(await messageDevTask(hub, t.id, "x"), { error: "Écris ton message" });
+  assert.equal(await messageDevTask(hub, t.id, "ajoute une note de suivi"), "done");
+  await at(t.id, "review");
+  assert.match(prompts.at(-1)!, /Réponds-lui d'abord.*s'il pose seulement une question, réponds sans rien modifier/s);
+  assert.deepEqual(thread(t.id).slice(-2).map((e) => [e.who, e.kind]), [["toi", "message"], ["claude", "synthese"]]);
+
+  // Acceptée, sans PR : elle rouvre sur sa branche, et l'accepter ajoute un commit à cette même branche.
+  await acceptDevTask(hub, t.id);
+  const branch = store.dev.get(t.id)!.branch;
+  const first = sh(dir, "rev-parse", branch);
+  assert.equal(await messageDevTask(hub, t.id, "ajoute aussi la version mobile"), "done");
+  await at(t.id, "review");
+  assert.equal(store.dev.get(t.id)!.branch, branch, "même branche");
+  assert.match(prompts.at(-1)!, /déjà été faite et acceptée.*cette copie part de sa branche.*Ne refais pas la consigne/s);
+  await acceptDevTask(hub, t.id);
+  assert.equal(sh(dir, "rev-parse", `${branch}^`), first, "le nouveau commit suit le premier");
+
+  // Avec une PR ouverte : rouverte puis acceptée, la PR reçoit le commit (sans forcer).
+  assert.equal(await openPullRequest(hub, "task", t.id, prDraft(hub, "task", t.id)!), "done");
+  await refreshPr(hub, { kind: "task", id: t.id });
+  const onPr = sh(dir, "--git-dir", origin, "rev-parse", branch);
+  assert.equal(await messageDevTask(hub, t.id, "corrige la faute dans le titre"), "done");
+  await at(t.id, "review");
+  await acceptDevTask(hub, t.id);
+  assert.equal(sh(dir, "--git-dir", origin, "rev-parse", `${branch}^`), onPr, "la PR a reçu le nouveau commit");
+
+  // Sa PR fusionnée : la tâche repart de main à jour, sur une nouvelle branche, et oublie l'ancienne PR.
+  await refreshPr(hub, { kind: "task", id: t.id });
+  sh(dir, "--git-dir", origin, "update-ref", "refs/heads/main", sh(dir, "--git-dir", origin, "rev-parse", branch));
+  const state = JSON.parse(readFileSync(process.env.FAKE_GH_STATE!, "utf8"));
+  for (const pr of Object.values(state.prs) as any[]) if (pr.head === branch) pr.merged = true;
+  writeFileSync(process.env.FAKE_GH_STATE!, JSON.stringify(state));
+  await refreshPr(hub, { kind: "task", id: t.id });
+  assert.equal(await messageDevTask(hub, t.id, "une dernière retouche"), "done");
+  await at(t.id, "review");
+  const reopened = store.dev.get(t.id)!;
+  assert.notEqual(reopened.branch, branch, "nouvelle branche");
+  assert.equal(reopened.pr_url, null);
+  assert.match(prompts.at(-1)!, /PR #\d+ est déjà fusionnée : cette copie part de main à jour/);
+
+  // Jetée : elle repart de zéro, le message avec la consigne d'origine.
+  await discardDevTask(hub, t.id);
+  assert.equal(await messageDevTask(hub, t.id, "recommence en plus simple"), "done");
+  await at(t.id, "review");
+  assert.match(prompts.at(-1)!, /Messages de Charles pendant le travail[\s\S]*recommence en plus simple/);
 });
