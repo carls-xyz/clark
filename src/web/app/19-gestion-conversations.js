@@ -12,15 +12,15 @@ function paintConvMenu() {
   if (menuMove) {
     menu.innerHTML = `<form class="conv-move" data-conv-move>
         <label class="conv-menu-note" for="conv-folder-name">Dossier pour « ${esc(c.title)} »</label>
-        <input id="conv-folder-name" name="folder" type="text" maxlength="60" autocomplete="off" list="conv-folder-list" value="${esc(c.folder ?? "")}" placeholder="Nom d'un dossier, nouveau ou existant" />
-        <datalist id="conv-folder-list">${folders.map((f) => `<option value="${esc(f)}"></option>`).join("")}</datalist>
+        ${folders.length ? `<div class="conv-folder-pick" role="group" aria-label="Dossiers existants">${folders.map((f) => `<button type="button" class="conv-menu-item" data-folder-pick="${esc(f)}"${f === c.folder ? ' aria-current="true"' : ""}><span>${esc(f)}</span>${f === c.folder ? CHECK_ICON : ""}</button>`).join("")}</div>` : ""}
+        <input id="conv-folder-name" name="folder" type="text" maxlength="60" autocomplete="off" value="" placeholder="${folders.length ? "Ou un nouveau dossier" : "Nom du nouveau dossier"}" aria-label="Nouveau dossier" />
         <div class="conv-menu-actions">
           <button type="submit" class="btn primary">Ranger</button>
           ${c.folder ? `<button type="button" class="btn ghost" data-conv-act="unfile" role="menuitem">Sortir du dossier</button>` : ""}
           <button type="button" class="btn ghost" data-conv-act="move-no" role="menuitem">Annuler</button>
         </div>
       </form>`;
-    menu.querySelector("input")?.focus();
+    (menu.querySelector("[data-folder-pick]") ?? menu.querySelector("input"))?.focus();
     return;
   }
   menu.innerHTML = menuConfirm
@@ -63,6 +63,21 @@ $("#threads").addEventListener("click", (e) => {
     renamingId = null;
     renderThreads();
   }
+});
+
+// Un dossier existant : un clic y range la conversation. Taper un nom filtre la liste (Clark la dessine, pas le Mac).
+$("#conv-menu").addEventListener("click", (e) => {
+  const pick = e.target.closest("[data-folder-pick]");
+  if (!pick) return;
+  const form = pick.closest("[data-conv-move]");
+  form.elements.folder.value = pick.dataset.folderPick;
+  form.requestSubmit();
+});
+
+$("#conv-menu").addEventListener("input", (e) => {
+  if (e.target.id !== "conv-folder-name") return;
+  const q = e.target.value.trim().toLocaleLowerCase("fr");
+  for (const b of $("#conv-menu").querySelectorAll("[data-folder-pick]")) b.hidden = q !== "" && !b.dataset.folderPick.toLocaleLowerCase("fr").includes(q);
 });
 
 $("#conv-menu").addEventListener("click", async (e) => {
@@ -156,6 +171,8 @@ $("#conv-menu").addEventListener("submit", async (e) => {
   const form = e.target.closest("[data-conv-move]");
   if (!form) return;
   e.preventDefault();
+  // Champ vide : rien à ranger (« Sortir du dossier » a son propre bouton).
+  if (!form.elements.folder.value.trim()) return form.elements.folder.focus();
   const btn = form.querySelector('button[type="submit"]');
   btn.disabled = true;
   try {
