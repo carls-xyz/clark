@@ -8,6 +8,8 @@ import type { DatabaseSync } from "node:sqlite";
 export const DEV_CHAT_BASE = 2000;
 export const devChat = (id: number) => DEV_CHAT_BASE + id;
 export const isDevChat = (chatId: number) => chatId >= DEV_CHAT_BASE && chatId < DEV_CHAT_BASE + 1_000_000;
+/** La tâche dev d'une conversation d'agent (null : ce n'en est pas une). */
+export const devOfChat = (chatId: number | null | undefined) => (chatId != null && isDevChat(chatId) ? chatId - DEV_CHAT_BASE : null);
 export const DEV_LABEL_PREFIX = "dev:";
 export const devOfLabel = (label: string) => (label.startsWith(DEV_LABEL_PREFIX) ? Number(label.slice(DEV_LABEL_PREFIX.length)) || null : null);
 

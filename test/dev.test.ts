@@ -11,6 +11,7 @@ import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { acceptDevTask, addProject, devPatch, discardDevTask, retouchDevTask, retryDevTask, runDevTests, startDevTask, unblockDevTask } from "../src/dev/runner.ts";
 import { onStop } from "../src/core/stops.ts";
 import { DevStore } from "../src/dev/store.ts";
+import { snapshot } from "../src/gateway/web.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
 
@@ -1171,4 +1172,24 @@ test("binôme fini : une retouche est un tour ordinaire et la tâche revient « 
   await until(() => store.dev.get(r.id)!.status === "review", 30_000);
   assert.equal(retouchDevTask(hub, r.id, "j'accepte, rien à retoucher"), "done");
   await until(() => store.dev.get(r.id)!.status === "review", 30_000);
+});
+
+test("demande d'accord d'un agent de code : rattachée à sa tâche, pour y répondre sans quitter la tâche", async () => {
+  const dir = repo("accord");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const execute = (async (deps: any, taskId: number, opts: RunOptions) => {
+    const ok = await opts.approve({ tool: "Bash", summary: "Commande shell :\nnpm run build" });
+    deps.journal.finish(taskId, "done", ok ? "Lancé." : "Rien lancé.", 0);
+    return { text: ok ? "Lancé." : "Rien lancé.", costUsd: 0, status: "done" };
+  }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute });
+  const p = (await addProject(hub, { name: "accord", path: dir })) as any;
+  const t = startDevTask(hub, { projectId: p.id, instruction: "Lance le build" }) as any;
+  await until(() => hub.approvals().length === 1);
+  const view = snapshot(hub).approvals;
+  assert.deepEqual(view.map((a: any) => [a.devTask, a.summary]), [[t.id, "Commande shell :\nnpm run build"]]);
+  hub.resolveApproval(hub.approvals()[0].id, true);
+  await until(() => store.dev.get(t.id)!.status === "review");
 });

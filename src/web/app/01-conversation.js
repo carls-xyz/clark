@@ -55,10 +55,20 @@ function expiresIn(ms) {
   return min <= 1 ? "expire dans moins d'une minute" : `expire dans ${min} min`;
 }
 
-function renderApproval(a) {
+function renderApproval(a, { inTask = false } = {}) {
+  // Dans la page de sa tâche, c'est « l'agent » ; ailleurs, on dit de quelle tâche, d'objectif ou d'automatisation il s'agit.
+  const title = inTask
+    ? "L'agent demande ton accord"
+    : a.devTask
+      ? `Tâche dev #${a.devTask} : l'agent demande ton accord`
+      : a.agent?.startsWith("Objectif") || a.agent?.startsWith("Automatisation")
+        ? `${esc(a.agent)} : Clark demande ton accord`
+        : a.agent
+          ? `Le ${esc(a.agent)} demande ton accord`
+          : "Clark demande ton accord";
   return `<section class="ask" data-approval="${esc(a.id)}" aria-label="Demande de validation">
     <div class="ask-head">
-      <h2 class="ask-title">${a.agent?.startsWith("Objectif") ? `${esc(a.agent)} : Clark demande ton accord` : a.agent ? `Le ${esc(a.agent)} demande ton accord` : "Clark demande ton accord"}</h2>
+      <h2 class="ask-title">${title}</h2>
       <span class="ask-expiry" data-expires="${a.expiresAt}">${expiresIn(a.expiresAt)}</span>
     </div>
     <p class="ask-why">Cette action sort de son dossier ou peut avoir un effet. Rien n'est fait sans ta réponse ; sans réponse, c'est refusé.</p>

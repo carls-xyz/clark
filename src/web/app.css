@@ -10374,3 +10374,28 @@ ui-select-content.skin-menu {
 .dev-task:not(.dev-open) > .dev-thread {
   margin-top: var(--sp-block);
 }
+
+/* Demande d'accord ou question de l'agent, dans la tâche même : sous son état, avant tout le reste. */
+.dev-asks {
+  display: grid;
+  gap: var(--sp-item);
+  margin-top: var(--sp-item);
+}
+
+.dev-asks .ask {
+  margin: 0;
+}
+
+/* Le travail en cours de l'agent, dans la discussion : pleine largeur, ses étapes en dessous. */
+.dev-thread-item.dev-live {
+  max-width: 100%;
+  width: 100%;
+}
+
+.dev-thread-item.dev-live .steps {
+  margin: 0;
+}
+
+.dev-thread-who svg {
+  vertical-align: -2px;
+}
