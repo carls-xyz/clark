@@ -8784,6 +8784,7 @@ ui-menu-separator {
 
 .refuse-panel .card-actions {
   margin-top: 8px;
+  align-items: center;
 }
 
 .agent-rights {
