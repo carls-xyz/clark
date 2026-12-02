@@ -816,7 +816,8 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
     t.duo ? ["carnet", `Carnet du binôme${t.duo.notebook.length ? ` (${t.duo.notebook.length})` : ""}`] : null,
     t.reviewer ? ["relectures", `Relectures${t.reviewNotes?.length ? ` (${t.reviewNotes.length})` : ""}`] : null,
     (t.checkpoints ?? []).length >= 2 ? ["tours", `Tours (${t.checkpoints.length})`] : null,
-    t.summary && !(t.error && t.error.includes(t.summary.trim())) ? ["resume", "Résumé complet"] : null,
+    // Le message de l'agent est déjà dans la discussion : l'onglet ne sert qu'aux tâches d'avant la discussion.
+    t.summary && !(t.error && t.error.includes(t.summary.trim())) && !(t.thread ?? []).some((e) => e.kind === "synthese") ? ["resume", "Résumé complet"] : null,
     t.steps?.length ? ["journal", "Journal de l'agent"] : null,
   ].filter(Boolean);
   const tab = tabs.some(([k]) => k === devTabs.get(t.id)) ? devTabs.get(t.id) : "fichiers";
@@ -828,7 +829,7 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
         : tab === "carnet"
           ? renderDuoNotebook(t)
           : tab === "resume"
-          ? `<div class="prose dev-summary">${md(t.summary)}</div>`
+          ? `<div class="prose dev-summary">${md(t.summary.replace(/\n?\s*BILAN\s*:.*$/is, "").trim())}</div>`
           : tab === "journal"
             ? renderSteps(t.steps)
             : files.length
