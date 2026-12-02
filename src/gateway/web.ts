@@ -56,7 +56,7 @@ import { hasVar, type McpInput } from "../mcp/servers.ts";
 import { sandboxEnabled } from "../engines/sandbox.ts";
 import { compareDevTask, keepComparedTask, startDevCompare, type CompareSide } from "../dev/compare.ts";
 import { designDir, type PreviewService } from "../dev/preview.ts";
-import { acceptDevTask, addProject, cancelWaitingTurn, dependsOn, devPatch, discardDevTask, isWaitingSlot, maxParallel, readDesignPick, retouchDevTask, resumeDevTask, unblockDevTask, blockedNeed, retryDevTask, restoreDevRound, runDevTests, sendReviewComments, startDevTask, type DevOutcome, prewarmCopy } from "../dev/runner.ts";
+import { acceptDevTask, addProject, cancelWaitingTurn, dependsOn, devPatch, discardDevTask, isWaitingSlot, maxParallel, readDesignPick, messageDevTask, retouchDevTask, resumeDevTask, unblockDevTask, blockedNeed, retryDevTask, restoreDevRound, runDevTests, sendReviewComments, startDevTask, type DevOutcome, prewarmCopy } from "../dev/runner.ts";
 import { discardGroup, integrateGroup, openPullRequest, prDraft, resolveGate, startDevGroup } from "../dev/groups.ts";
 import { canStop } from "../core/stops.ts";
 import { fixPr, markPrSeen, mergeBlocker, mergePr, refreshPr, type PrStatus } from "../dev/pr.ts";
@@ -334,6 +334,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       arbiter: t.review_state === "disagree" ? arbiterOf(t) : null,
       canArbitrate: t.status === "review" && t.review_state === "disagree" && Boolean(hub.judge),
       autopilot: Boolean(t.autopilot) || Boolean(t.group_id && store.dev.group(t.group_id)?.autopilot),
+      groupId: t.group_id,
       model: t.model,
       effort: t.effort,
       // Silencieux depuis (ms), si l'agent ne donne plus signe de vie ; et s'il peut être arrêté.
@@ -1859,6 +1860,12 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         const r = retouchDevTask(hub, id, instruction, design);
         if (r === "done") answering ? addThread(hub, id, { who: "toi", kind: "message", text: `Réponse à votre question : ${instruction.trim()}` }) : noteChangeRequest(hub, id, instruction);
         return devReply(r);
+      }
+      // Le fil comme une conversation : un message, quel que soit l'état de la tâche (voir messageDevTask).
+      if (body.action === "message") {
+        const design = readDesignPick(id, body.design);
+        if (design && "error" in design) throw new HttpError(400, design.error);
+        return devReply(await messageDevTask(hub, id, String(body.text ?? ""), design));
       }
       // Le fil : une question (réponse sans toucher la copie), ou un message pendant le travail.
       if (body.action === "ask") return devReply(askDevTask(hub, id, String(body.text ?? "")));

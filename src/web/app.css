@@ -10298,3 +10298,33 @@ ui-select-content.skin-menu {
     width: 100%;
   }
 }
+
+/* Discussion d'une tâche dev : le même champ que la conversation (cadre, bouton rond), toujours en bas. */
+.dev-chat .composer-box textarea {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  max-height: 220px;
+  padding: 12px 12px 4px;
+  border: 0;
+  border-radius: var(--r-card) var(--r-card) 0 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.dev-chat .composer-box textarea::placeholder {
+  color: var(--text-3);
+}
+
+.dev-chat .composer-box textarea:focus {
+  outline: none;
+}
+
+.dev-chat-hint {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-meta);
+}
