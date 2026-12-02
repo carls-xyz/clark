@@ -9772,3 +9772,74 @@ ui-select-content.skin-menu {
 .new-conv .card-actions {
   margin-top: var(--sp-item);
 }
+
+/* Liste des conversations : sections repliables « Épinglées » et « Toutes les conversations ». */
+.threads-section {
+  width: calc(100% - 16px);
+  padding: 4px;
+  border: 0;
+  border-radius: var(--r-tag);
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-meta);
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.threads-section:hover,
+.threads-section:focus-visible {
+  background: var(--surface-2);
+  color: var(--text);
+  outline: none;
+}
+
+.threads-section svg,
+.conv-kids-toggle svg {
+  flex: none;
+}
+
+[data-motion="full"] :is(.threads-section, .conv-kids-toggle) svg {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.threads-section[aria-expanded="true"] svg,
+.conv-kids-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.threads-section .threads-count {
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+/* Sous-conversations : sous leur conversation de départ, en retrait, reliées par un filet. */
+.conv-kids {
+  margin-left: 20px;
+  padding-left: 4px;
+  border-left: 1px solid var(--line);
+}
+
+.conv-kids-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-tight);
+  width: 100%;
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--r-tag);
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-meta);
+  color: var(--text-3);
+  text-align: left;
+  cursor: pointer;
+}
+
+.conv-kids-toggle:hover,
+.conv-kids-toggle:focus-visible {
+  background: var(--surface-2);
+  color: var(--text);
+  outline: none;
+}

@@ -330,7 +330,7 @@ export class Conversation {
            (SELECT m.role FROM messages m WHERE m.conversation_id = c.id AND m.role != 'system' ORDER BY m.id DESC LIMIT 1) AS preview_role,
            (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.role = 'clark' AND m.id > c.seen_id) AS unread
          FROM conversations c
-         WHERE c.chat_id = ? AND (c.title IS NOT NULL OR c.goal IS NOT NULL OR c.engine IS NOT NULL OR c.folder IS NOT NULL OR ${HAS_CONTENT})
+         WHERE c.chat_id = ? AND (c.title IS NOT NULL OR c.goal IS NOT NULL OR c.engine IS NOT NULL OR c.folder IS NOT NULL OR c.branch_message_id IS NOT NULL OR ${HAS_CONTENT})
          ORDER BY c.updated_at DESC, c.id DESC LIMIT ?`,
       )
       .all(chatId, limit) as ConversationSummary[];
@@ -360,6 +360,12 @@ export class Conversation {
     this.db.prepare("UPDATE conversations SET branch_message_id = ? WHERE id = ?").run(messageId, id);
     this.setCurrent(chatId, id);
     return id;
+  }
+
+  /** Le dernier message (de l'utilisateur ou d'un agent) d'une conversation : d'où part une sous-conversation ouverte depuis la liste. */
+  lastMessageId(id: number): number | null {
+    const r = this.db.prepare("SELECT id FROM messages WHERE conversation_id = ? AND role != 'system' ORDER BY id DESC LIMIT 1").get(id) as { id: number } | undefined;
+    return r?.id ?? null;
   }
 
   /** D'où part cette sous-conversation (null : ce n'en est pas une, ou le message a été effacé). */

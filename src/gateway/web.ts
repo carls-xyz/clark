@@ -2145,8 +2145,11 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     }
 
     // Sous-conversation depuis un message : ouverte tout de suite, avec le message d'origine en contexte.
+    // Depuis la liste (« … › Nouvelle sous-conversation ») : elle part du dernier message de la conversation.
     if (path === "/api/conversations/branch") {
-      const r = hub.branchConversation(Number(body.messageId));
+      const from = body.conversationId !== undefined ? hub.deps.conversation.lastMessageId(Number(body.conversationId)) : Number(body.messageId);
+      if (from === null) throw new HttpError(409, "Cette conversation n'a pas encore de message d'où partir.");
+      const r = hub.branchConversation(from);
       if (r.result === "unknown") throw new HttpError(404, "Message introuvable");
       if (r.result === "busy") throw new HttpError(409, "Clark est en train de répondre ici : attends qu'il ait fini pour ouvrir une sous-conversation.");
       return json(res, 200, { ok: true, id: r.id });
