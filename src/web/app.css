@@ -9445,8 +9445,9 @@ ui-menu-separator {
   --sp-section: 32px;
 }
 
-/* Un texte, une liste ou un dépliant suivi de ses boutons : jamais collés. */
-:is(p, ul, ol, .prose, .quiet, .card-note, .auto-meta, .dash-goals, details) + :is(.btn, .card-actions, form) {
+/* Un texte, une liste ou un dépliant suivi de ses boutons : jamais collés. Pas dans une rangée de
+   boutons (« C'était utile ? Utile · Pas utile ») : là, ils sont côte à côte et le bouton descendrait. */
+:is(p, ul, ol, .prose, .quiet, .card-note, .auto-meta, .dash-goals, details) + :is(.btn, .card-actions, form):not(.card-actions > *) {
   margin-top: var(--sp-block);
 }
 
