@@ -688,14 +688,16 @@ Réponds-lui d'abord, directement. S'il demande un changement, fais-le dans cett
  * - acceptée : elle rouvre sur sa branche (ou depuis la base à jour si sa PR est déjà fusionnée) ;
  * - jetée : elle repart de zéro, avec ce message en plus de la consigne.
  */
-export async function messageDevTask(hub: Hub, id: number, text: string, design: DesignPick | null = null): Promise<DevOutcome> {
+export async function messageDevTask(hub: Hub, id: number, text: string, design: DesignPick | null = null, opts: { shown?: string } = {}): Promise<DevOutcome> {
   const { store } = hub.deps;
   const t = store.dev.get(id);
   if (!t) return "missing";
   const msg = text.trim();
   if (msg.length < 2) return { error: "Écris ton message" };
   if (msg.length > 4000) return { error: "Message trop long (4000 caractères au plus)" };
-  const said = (pending = false) => addThread(hub, id, { who: "toi", kind: "message", text: msg, ...(pending ? { pending: true } : {}) });
+  // Dans la discussion : ce que l'utilisateur a demandé (court), même quand la consigne à l'agent est plus longue.
+  const shown = opts.shown?.trim() || msg;
+  const said = (pending = false) => addThread(hub, id, { who: "toi", kind: "message", text: pending ? msg : shown, ...(pending ? { pending: true } : {}) });
   if (["waiting", "preparing", "working"].includes(t.status)) {
     said(true);
     return "done";
@@ -721,14 +723,14 @@ export async function messageDevTask(hub: Hub, id: number, text: string, design:
     said(true);
     return retryDevTask(hub, id, { engine: (t.engine as EngineName | null) ?? null, model: t.model, effort: t.effort });
   }
-  return reopenDevTask(hub, id, msg);
+  return reopenDevTask(hub, id, msg, shown);
 }
 
 /**
  * Une tâche acceptée rouvre : nouvelle copie sur sa branche (sa PR ouverte se met à jour à la prochaine
  * acceptation). Sa PR déjà fusionnée ou fermée : nouvelle branche depuis la base à jour, qui contient ce travail.
  */
-async function reopenDevTask(hub: Hub, id: number, msg: string): Promise<DevOutcome> {
+async function reopenDevTask(hub: Hub, id: number, msg: string, shown = msg): Promise<DevOutcome> {
   const { store, journal } = hub.deps;
   const t = store.dev.get(id)!;
   if (t.group_id || t.pr_of) return { error: "Écris plutôt dans la tâche principale : celle-ci fait partie d'un ensemble." };
@@ -739,7 +741,7 @@ async function reopenDevTask(hub: Hub, id: number, msg: string): Promise<DevOutc
   const done = Boolean(t.pr_url) && pr?.state !== undefined && pr.state !== "OPEN";
   if (!store.dev.transition(id, ["accepted"], "preparing")) return "already";
   // Binôme : son premier relais ne lit pas la note de réouverture, le message part donc avec lui.
-  addThread(hub, id, { who: "toi", kind: "message", text: msg, ...(t.duo ? { pending: true } : {}) });
+  addThread(hub, id, { who: "toi", kind: "message", text: t.duo ? msg : shown, ...(t.duo ? { pending: true } : {}) });
   const stamp = Date.now().toString(36);
   const where = done
     ? `sa PR${pr?.number ? ` #${pr.number}` : ""} est déjà ${pr?.state === "MERGED" ? "fusionnée" : "fermée"} : cette copie part de ${p.base_branch} à jour${pr?.state === "MERGED" ? ", qui contient ce travail" : ""}, sur une nouvelle branche`

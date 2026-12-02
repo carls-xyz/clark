@@ -10328,3 +10328,49 @@ ui-select-content.skin-menu {
   min-width: 0;
   font-size: var(--fs-meta);
 }
+
+/* L'état GitHub de la PR, en haut de la tâche : une ligne, la couleur en appui du texte. */
+.pr-headline {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-item);
+  margin: var(--sp-tight) 0 0;
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+.pr-headline a {
+  color: inherit;
+}
+
+.pr-headline[data-tone="bad"] {
+  color: var(--warn-text);
+}
+
+.pr-headline[data-tone="ok"] .dot {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.pr-headline[data-tone="bad"] .dot {
+  border-color: var(--warn-text);
+  background: var(--warn-text);
+}
+
+.pr-headline[data-tone="done"] .dot {
+  background: var(--text-3);
+}
+
+/* Commentaire de review venu de GitHub, dans la discussion de la tâche : à gauche, cadre en pointillé. */
+.dev-thread-item.is-github {
+  border-style: dashed;
+}
+
+.dev-thread-item.is-github .card-actions {
+  margin-top: var(--sp-item);
+}
+
+/* Sous la carte de la PR (tâche acceptée), la discussion garde l'écart d'un bloc. */
+.dev-task:not(.dev-open) > .dev-thread {
+  margin-top: var(--sp-block);
+}

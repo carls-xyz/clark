@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { Access } from "../policy/permissions.ts";
 import type { Approver } from "../policy/permissions.ts";
@@ -184,7 +185,11 @@ export function createHub(
     if (id) return store.dev.get(id)?.worktree;
     // Binôme : le relecteur lit la copie de la tâche (en lecture seule).
     const reviewed = devReviewOfLabel(label) ?? devQuestionOfLabel(label);
-    if (reviewed) return store.dev.get(reviewed)?.worktree;
+    if (reviewed) {
+      // Tâche acceptée : sa copie est rangée, la question se lit dans le dépôt du projet (en lecture seule).
+      const t = store.dev.get(reviewed);
+      return t && !existsSync(t.worktree) ? store.dev.project(t.project_id)?.path : t?.worktree;
+    }
     // L'agent de plan d'un groupe, et celui qui critique ce plan, lisent sa propre copie, en lecture seule.
     const group = devPlanOfLabel(label) ?? devCritiqueOfLabel(label);
     return group ? (store.dev.group(group)?.plan_worktree ?? undefined) : undefined;

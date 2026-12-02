@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import type { Hub } from "../core/hub.ts";
 import { OWNER_CHAT } from "../core/hub.ts";
 import { git } from "./git.ts";
+import { addPrComments } from "./thread.ts";
 import { startDevTask } from "./runner.ts";
 import { once } from "./in-flight.ts";
 
@@ -92,6 +93,26 @@ export async function readPr(cwd: string, url: string, previous: PrStatus | null
 
 const failing = (s: PrStatus) => s.checks.filter((c) => c.state === "failure");
 
+/**
+ * L'état de la PR en une ligne, pour le haut de la tâche : ce qui bloque d'abord, avec un lien direct
+ * (le test en échec, la PR). tone : ok (prête), wait (en cours), bad (bloquée), done (fusionnée ou fermée).
+ */
+export type PrHeadline = { tone: "ok" | "wait" | "bad" | "done"; text: string; url: string | null };
+export function prHeadline(st: PrStatus, prUrl: string): PrHeadline {
+  if (st.state === "MERGED") return { tone: "done", text: `Fusionnée dans ${st.base ?? "sa base"}`, url: prUrl };
+  if (st.state === "CLOSED") return { tone: "done", text: "Fermée sans fusion", url: prUrl };
+  if (st.mergeable === "CONFLICTING") return { tone: "bad", text: `En conflit avec ${st.base ?? "sa base"}`, url: prUrl };
+  const fail = failing(st);
+  if (fail.length) return { tone: "bad", text: fail.length > 1 ? `${fail.length} vérifications échouent : ${fail.map((c) => c.name).join(", ")}` : `Un test échoue : ${fail[0].name}`, url: fail[0].url ?? prUrl };
+  if (st.reviewDecision === "CHANGES_REQUESTED") return { tone: "bad", text: "Changements demandés en relecture", url: prUrl };
+  const pending = st.checks.filter((c) => c.state === "pending");
+  if (pending.length) return { tone: "wait", text: `CI en cours (${pending.length})`, url: pending[0].url ?? prUrl };
+  if (st.draft) return { tone: "wait", text: "Brouillon", url: prUrl };
+  if (st.reviewDecision === "REVIEW_REQUIRED") return { tone: "wait", text: "Relecture attendue", url: prUrl };
+  if (st.mergeable !== "MERGEABLE") return { tone: "wait", text: "GitHub vérifie si elle se fusionne…", url: prUrl };
+  return { tone: "ok", text: "Prête à fusionner", url: prUrl };
+}
+
 /** Ce qui mérite de prévenir l'utilisateur entre deux lectures. */
 export function prChanges(prev: PrStatus | null, next: PrStatus): string[] {
   const out: string[] = [];
@@ -152,12 +173,15 @@ const followUpOpen = (hub: Hub, ref: Ref) => hub.deps.store.dev.followUps(`${ref
  * pas de conflit, CI pas en échec, pas de changements demandés, et seulement le commit qui vient d'être lu
  * (--match-head-commit) : rien de poussé entre-temps ne part sans avoir été vu.
  */
-export function mergePr(hub: Hub, ref: Ref, by: "user" | "auto" = "user"): Promise<{ ok: true; number: number | null } | "missing" | { error: string }> {
+export function mergePr(hub: Hub, ref: Ref, by: "user" | "auto" = "user", seen: string | null = null): Promise<{ ok: true; number: number | null } | "missing" | { error: string }> {
   return once(`merge:${ref.kind}:${ref.id}`, { error: "La fusion de cette PR est déjà en cours." }, async () => {
     const found = locate(hub, ref);
     if (!found) return "missing";
     const st = await refreshPr(hub, ref, { notify: false, autoMerge: false });
     if (!st || st.error) return { error: `PR illisible : ${st?.error ?? "pas d'état"}` };
+    // Le commit que l'utilisateur avait sous les yeux : si la branche a bougé depuis, on ne fusionne pas
+    // à l'aveugle (l'état vient d'être relu, la page montre la nouvelle version).
+    if (seen && st.head && seen !== st.head) return { error: `La PR a bougé depuis ce que tu vois (nouveau commit ${st.head.slice(0, 7)}) : son état est actualisé, relis-le avant de fusionner.` };
     const why = mergeBlocker(st, { auto: by === "auto", followUpOpen: followUpOpen(hub, ref) });
     if (why) return { error: `Pas de fusion : ${why}.` };
     // Squash (comme les fusions de l'utilisateur sur GitHub) ; si le dépôt le refuse, un commit de fusion.
@@ -196,6 +220,8 @@ export async function refreshPr(hub: Hub, ref: Ref, opts: { notify?: boolean; au
     return kept;
   }
   save(hub, ref, next);
+  // Les commentaires de review arrivent dans la discussion de la tâche (une seule fois chacun).
+  if (ref.kind === "task" && next.state === "OPEN") addPrComments(hub, ref.id, next.comments);
   const changes = prChanges(found.status, next);
   if (opts.notify !== false && changes.length && found.status) {
     const name = ref.kind === "task" ? `tâche dev #${ref.id}` : `groupe dev #${ref.id}`;
