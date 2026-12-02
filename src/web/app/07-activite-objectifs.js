@@ -42,9 +42,10 @@ function swap(root, html, keep = []) {
 function engineKeep(root) {
   // Seul un champ en cours de réglage fige le bloc ; un bouton (Connecter, Annuler) le laisse se mettre à jour.
   const active = document.activeElement;
-  const box = active?.matches?.("select, input") ? active.closest("[data-engine]") : null;
+  // Le menu des modèles ouvert (focus sur son bouton ou dans sa liste) fige aussi le bloc : il ne se referme pas sous la souris.
+  const box = active?.matches?.("select, input") || active?.closest?.("ui-select") ? active.closest("[data-engine]") : null;
   // Un menu figé par un envoi se reconstruit (il revient actif) ; le curseur, lui, reste tel quel.
-  return box && root.contains(box) && !box.querySelector("select:disabled") ? [`[data-engine="${box.dataset.engine}"]`] : [];
+  return box && root.contains(box) && !box.querySelector("select:disabled, ui-select[disabled]") ? [`[data-engine="${box.dataset.engine}"]`] : [];
 }
 
 /** Un genre de chose à traiter (accords, à vérifier…) : un petit intitulé, sous le grand titre. */
