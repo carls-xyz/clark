@@ -231,6 +231,8 @@ async function takePrewarm(repo: string, projectId: number, dest: string, branch
 
 const baseNote = new Map<number, string>();
 const conflictNote = new Map<number, string>();
+/** Tâche déjà acceptée, rouverte par un message de l'utilisateur : ce qui a été fait, et ce qu'il demande maintenant. */
+const reopenNote = new Map<number, string>();
 async function prepareAndRun(hub: Hub, id: number) {
   const { store } = hub.deps;
   const t = store.dev.get(id)!;
@@ -278,8 +280,10 @@ async function prepareAndRun(hub: Hub, id: number) {
   baseNote.delete(id);
   const resolve = conflictNote.get(id);
   conflictNote.delete(id);
+  const reopen = reopenNote.get(id);
+  reopenNote.delete(id);
   if (fresh.duo) return startDuo(hub, id, duoDeps);
-  await runTurn(hub, id, devPrompt(fresh, p.name, p.base_branch, p.test_command) + from + setupNote + (startNote ? `\n\nPoint de départ : ${startNote}.` : "") + (resolve ? `\n\n${resolve}` : ""));
+  await runTurn(hub, id, devPrompt(fresh, p.name, p.base_branch, p.test_command) + from + setupNote + (startNote ? `\n\nPoint de départ : ${startNote}.` : "") + (resolve ? `\n\n${resolve}` : "") + (reopen ? `\n\n${reopen}` : ""));
 }
 
 /** Les sous-tâches acceptées dont celle-ci dépend, directement ou non, dépendances d'abord, sans doublon. */
@@ -638,7 +642,7 @@ export function readDesignPick(id: number, raw: any): DesignPick | { error: stri
   return { selector, html: String(raw.html ?? "").slice(0, 6000), css, page: String(raw.page ?? "/").slice(0, 300), width: Math.round(Number(raw.width) || 0), shot };
 }
 
-export function retouchDevTask(hub: Hub, id: number, instruction: string, design: DesignPick | null = null): DevOutcome {
+export function retouchDevTask(hub: Hub, id: number, instruction: string, design: DesignPick | null = null, opts: { message?: boolean } = {}): DevOutcome {
   const { store } = hub.deps;
   const t = store.dev.get(id);
   if (!t) return "missing";
@@ -660,9 +664,110 @@ export function retouchDevTask(hub: Hub, id: number, instruction: string, design
   void runTurn(
     hub,
     id,
-    `${never && p ? `${devPrompt(t, p.name, p.base_branch, p.test_command)}\n\n` : ""}Retouche demandée par Charles pour la tâche dev #${id} : ${instruction.trim()}${context}\n\nMêmes règles : seulement cette copie, pas de git, pas de réseau. Termine par un résumé de ce que tu as changé.`,
+    `${never && p ? `${devPrompt(t, p.name, p.base_branch, p.test_command)}\n\n` : ""}${
+      opts.message
+        ? `${chatTurn(id, instruction)}${context}`
+        : `Retouche demandée par Charles pour la tâche dev #${id} : ${instruction.trim()}${context}\n\nMêmes règles : seulement cette copie, pas de git, pas de réseau. Termine par un résumé de ce que tu as changé.`
+    }`,
     design?.shot ? [design.shot] : [],
   );
+  return "done";
+}
+
+/** Un message de l'utilisateur dans le fil de la tâche : il répond, et ne change la copie que si on le lui demande. */
+const chatTurn = (id: number, text: string) => `Charles t'écrit dans le fil de la tâche dev #${id} :
+« ${text.trim()} »
+
+Réponds-lui d'abord, directement. S'il demande un changement, fais-le dans cette copie ; s'il pose seulement une question, réponds sans rien modifier. Mêmes règles : seulement cette copie, pas de git, pas de réseau. Termine par la ligne « BILAN : … ».`;
+
+/**
+ * Le fil d'une tâche dev comme une conversation : un seul « Envoyer », quel que soit son état.
+ * - en cours ou en attente : le message part avec le prochain tour de l'agent ;
+ * - à relire : l'agent répond, et ne change la copie que si on le lui demande ;
+ * - arrêtée ou bloquée : elle reprend avec ce message ;
+ * - acceptée : elle rouvre sur sa branche (ou depuis la base à jour si sa PR est déjà fusionnée) ;
+ * - jetée : elle repart de zéro, avec ce message en plus de la consigne.
+ */
+export async function messageDevTask(hub: Hub, id: number, text: string, design: DesignPick | null = null): Promise<DevOutcome> {
+  const { store } = hub.deps;
+  const t = store.dev.get(id);
+  if (!t) return "missing";
+  const msg = text.trim();
+  if (msg.length < 2) return { error: "Écris ton message" };
+  if (msg.length > 4000) return { error: "Message trop long (4000 caractères au plus)" };
+  const said = (pending = false) => addThread(hub, id, { who: "toi", kind: "message", text: msg, ...(pending ? { pending: true } : {}) });
+  if (["waiting", "preparing", "working"].includes(t.status)) {
+    said(true);
+    return "done";
+  }
+  if (t.status === "review" || t.status === "failed") {
+    // La question du binôme : le message est la réponse, le code commence.
+    if (readDuo(t)?.phase === "question") {
+      const r = retouchDevTask(hub, id, msg, design);
+      if (r === "done") addThread(hub, id, { who: "toi", kind: "message", text: `Réponse à votre question : ${msg}` });
+      return r;
+    }
+    // Arrêtée avant d'avoir une copie : elle repart du début, le message avec sa consigne.
+    if (t.status === "failed" && !t.base_commit) {
+      said(true);
+      return retryDevTask(hub, id, { engine: (t.engine as EngineName | null) ?? null, model: t.model, effort: t.effort });
+    }
+    const before = t.status === "failed" ? (t.blocked_on ? `Tu t'étais arrêté sur : ${blockedNeed(t.blocked_on)}. ` : "Ton tour s'était arrêté avant la fin : relis d'abord ce que tu as déjà changé, ne refais pas ce qui est fait. ") : "";
+    const r = retouchDevTask(hub, id, `${before}${msg}`, design, { message: true });
+    if (r === "done") said();
+    return r;
+  }
+  if (t.status === "discarded") {
+    said(true);
+    return retryDevTask(hub, id, { engine: (t.engine as EngineName | null) ?? null, model: t.model, effort: t.effort });
+  }
+  return reopenDevTask(hub, id, msg);
+}
+
+/**
+ * Une tâche acceptée rouvre : nouvelle copie sur sa branche (sa PR ouverte se met à jour à la prochaine
+ * acceptation). Sa PR déjà fusionnée ou fermée : nouvelle branche depuis la base à jour, qui contient ce travail.
+ */
+async function reopenDevTask(hub: Hub, id: number, msg: string): Promise<DevOutcome> {
+  const { store, journal } = hub.deps;
+  const t = store.dev.get(id)!;
+  if (t.group_id || t.pr_of) return { error: "Écris plutôt dans la tâche principale : celle-ci fait partie d'un ensemble." };
+  if (journal.unfinished().some((x) => x.label === `${DEV_LABEL_PREFIX}${id}`)) return { error: "L'agent travaille encore sur cette tâche." };
+  const p = store.dev.project(t.project_id);
+  if (!p) return "missing";
+  const pr = t.pr_status ? (JSON.parse(t.pr_status) as { state?: string; number?: number | null }) : null;
+  const done = Boolean(t.pr_url) && pr?.state !== undefined && pr.state !== "OPEN";
+  if (!store.dev.transition(id, ["accepted"], "preparing")) return "already";
+  // Binôme : son premier relais ne lit pas la note de réouverture, le message part donc avec lui.
+  addThread(hub, id, { who: "toi", kind: "message", text: msg, ...(t.duo ? { pending: true } : {}) });
+  const stamp = Date.now().toString(36);
+  const where = done
+    ? `sa PR${pr?.number ? ` #${pr.number}` : ""} est déjà ${pr?.state === "MERGED" ? "fusionnée" : "fermée"} : cette copie part de ${p.base_branch} à jour${pr?.state === "MERGED" ? ", qui contient ce travail" : ""}, sur une nouvelle branche`
+    : `cette copie part de sa branche (${t.branch})${t.pr_url ? ", et l'accepter mettra à jour sa PR" : ""}`;
+  reopenNote.set(
+    id,
+    `Cette tâche a déjà été faite et acceptée${t.commit ? ` (commit ${t.commit.slice(0, 7)})` : ""} ; ${where}. Ne refais pas la consigne ci-dessus.${t.summary ? `\n\nCe que tu avais fait :\n${short(t.summary.replace(/\n?\s*BILAN\s*:.*$/is, "").trim(), 3000)}` : ""}\n\n${chatTurn(id, msg)}`,
+  );
+  store.dev.update(id, {
+    existing_branch: done ? 0 : 1,
+    branch: done ? newBranch(t.title, stamp, false) : t.branch,
+    ...(done ? { pr_url: null, pr_status: null } : {}),
+    worktree: newWorktree(p.name, stamp),
+    base_commit: null,
+    commit: null,
+    diff_stat: null,
+    summary: null,
+    tests: null,
+    error: null,
+    at_round: null,
+    merge_branch: null,
+    blocked_on: null,
+    auto_continues: 0,
+    test_fixes: 0,
+  });
+  // Une copie neuve, ailleurs : l'agent repart d'une conversation neuve, avec le résumé de ce qu'il avait fait.
+  store.clearSession(devChat(id));
+  void prepareAndRun(hub, id);
   return "done";
 }
 
@@ -851,8 +956,9 @@ async function acceptNow(hub: Hub, id: number, t: DevTask): Promise<DevOutcome> 
   } catch (err) {
     console.warn(`[clark] tâche dev #${id} acceptée, copie non retirée :`, err instanceof Error ? err.message : err);
   }
-  // Suivi d'une PR : accepter, c'est mettre à jour la PR (envoi sans forcer, sans crochets).
-  if (t.pr_of && sha) {
+  // Suivi d'une PR, ou tâche rouverte dont la PR est encore ouverte : accepter, c'est mettre à jour la PR
+  // (envoi sans forcer, sans crochets).
+  if ((t.pr_of || (t.pr_url && t.existing_branch)) && sha) {
     try {
       await git(p.path, ["-c", "core.hooksPath=/dev/null", "push", "--no-verify", "origin", t.branch], { timeoutMs: 120_000 });
       await hub.post(OWNER_CHAT, `PR mise à jour (${p.name}) : commit ${sha.slice(0, 7)} envoyé sur ${t.branch}.`, "system", "pr");
@@ -915,7 +1021,7 @@ export async function retryDevTask(hub: Hub, id: number, choice: { engine?: Engi
   const t = store.dev.get(id);
   if (!t) return "missing";
   if (journal.unfinished().some((x) => x.label === `${DEV_LABEL_PREFIX}${id}`)) return { error: "L'agent travaille encore : arrête-le d'abord." };
-  if (!store.dev.transition(id, ["review", "failed"], "preparing")) return "already";
+  if (!store.dev.transition(id, ["review", "failed", "discarded"], "preparing")) return "already";
   const p = store.dev.project(t.project_id)!;
   // L'aperçu montrait l'ancienne copie : il se ferme avec elle.
   await closePreviewFor(id);
