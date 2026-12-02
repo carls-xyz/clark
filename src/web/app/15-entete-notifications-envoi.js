@@ -284,17 +284,8 @@ $("#conv-search").addEventListener("input", (e) => {
   if (state) renderThreads();
 });
 
-// La conversation en cours n'est pas perdue : elle reste dans la barre de gauche, prête à être reprise.
-$("#new-conversation").addEventListener("click", async () => {
-  try {
-    await post("/api/conversation/new", {});
-    location.hash = "#conversation";
-    input.focus();
-  } catch (err) {
-    sendError.textContent = `Nouvelle conversation impossible : ${err.message}`;
-    sendError.hidden = false;
-  }
-});
+// « + » : la fenêtre « Nouvelle conversation » (33-nouvelle-conversation.js).
+$("#new-conversation").addEventListener("click", () => openNewConversation());
 
 // Le choix du projet n'apparaît que pour une tâche dev.
 const MODE_NAMES = { team: "Équipe", goal: "Objectif", dev: "Tâche de code", "dev-split": "Tâche de code", "dev-compare": "Tâche de code", "dev-binome": "Tâche de code" };

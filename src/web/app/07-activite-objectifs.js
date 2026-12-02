@@ -74,8 +74,15 @@ function renderFoot() {
   const name = e ? ENGINE_NAMES[e.name] : engine.name === "demo" ? "Démo" : engine.name === "codex" ? "Codex" : "Claude";
   const model = e?.choice.model ? (e.models.find((m) => m.id === e.choice.model)?.name ?? e.choice.model) : null;
   const effort = e?.choice.effort ? EFFORT_LABELS[e.choice.effort] ?? e.choice.effort : null;
-  $("#engine-chip").innerHTML = `${esc(model ?? name)}<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" /></svg>`;
-  $("#engine-chip").setAttribute("aria-label", `Moteur : ${[name, model, effort].filter(Boolean).join(", ")}. Changer le modèle ou l'effort`);
+  // Conversation ouverte avec son propre modèle : c'est lui qui répondra, pas celui de Clark.
+  const conv = (state.conversations ?? []).find((c) => c.id === (pastId ?? state.conversationId));
+  const ownEngine = conv?.engine ? (state.engines ?? []).find((x) => x.name === conv.engine) : null;
+  const own = conv?.engine ? (conv.model ? (ownEngine?.models?.find((m) => m.id === conv.model)?.name ?? conv.model) : `${ENGINE_NAMES[conv.engine] ?? conv.engine} · par défaut`) : null;
+  $("#engine-chip").innerHTML = `${esc(own ?? model ?? name)}<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" /></svg>`;
+  $("#engine-chip").setAttribute(
+    "aria-label",
+    own ? `Modèle de cette conversation : ${own}. Réglages du moteur de Clark` : `Moteur : ${[name, model, effort].filter(Boolean).join(", ")}. Changer le modèle ou l'effort`,
+  );
   // En bas de la barre : le quota le plus entamé.
   const q = e?.quota?.windows?.length ? e.quota.windows.reduce((a, b) => (b.usedPercent > a.usedPercent ? b : a)) : null;
   $("#engine-mini").textContent = q ? `${name} · ${Math.round(q.usedPercent)} % (${q.label.replace(/^Fenêtre de /, "")})` : name;

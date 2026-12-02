@@ -41,8 +41,10 @@ function untitled(createdAt: string): string {
   return `Conversation du ${d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "Europe/Paris" })}`;
 }
 
-export type ConversationRow = { id: number; chat_id: number; title: string | null; session_id: string | null; agent: string | null; seen_id: number; pinned: number; created_at: string; updated_at: string };
-export type ConversationSummary = { id: number; title: string; agent: string | null; at: string; created_at: string; preview: string | null; preview_role: string | null; unread: number; pinned: number; folder: string | null; branch_of: number | null };
+export type ConversationRow = { id: number; chat_id: number; title: string | null; session_id: string | null; agent: string | null; seen_id: number; pinned: number; created_at: string; updated_at: string; folder: string | null; goal: string | null; engine: string | null; model: string | null };
+export type ConversationSummary = { id: number; title: string; agent: string | null; at: string; created_at: string; preview: string | null; preview_role: string | null; unread: number; pinned: number; folder: string | null; branch_of: number | null; goal: string | null; engine: string | null; model: string | null };
+/** Ce que l'utilisateur fixe en ouvrant une conversation (fenêtre « Nouvelle conversation ») : tout est facultatif. */
+export type ConversationSetup = { title?: string | null; folder?: string | null; goal?: string | null; engine?: string | null; model?: string | null };
 /** Le message d'où part une sous-conversation, et la conversation qui le contient. */
 export type BranchSource = { conversationId: number; title: string; messageId: number; role: string; text: string };
 
@@ -96,6 +98,11 @@ export class Conversation {
     db.exec("CREATE INDEX IF NOT EXISTS messages_conv ON messages(conversation_id, id)");
     const convCols = db.prepare("PRAGMA table_info(conversations)").all() as { name: string }[];
     if (!convCols.some((c) => c.name === "folder")) db.exec("ALTER TABLE conversations ADD COLUMN folder TEXT");
+    // Fixés à l'ouverture : l'objectif (donné à l'agent avec le premier message), et un moteur/modèle propre
+    // à cette conversation (null : celui de Clark, qui suit le sélecteur).
+    if (!convCols.some((c) => c.name === "goal")) db.exec("ALTER TABLE conversations ADD COLUMN goal TEXT");
+    if (!convCols.some((c) => c.name === "engine")) db.exec("ALTER TABLE conversations ADD COLUMN engine TEXT");
+    if (!convCols.some((c) => c.name === "model")) db.exec("ALTER TABLE conversations ADD COLUMN model TEXT");
     // Sous-conversation : le message d'où elle part (sa conversation se retrouve par lui).
     if (!convCols.some((c) => c.name === "branch_message_id")) db.exec("ALTER TABLE conversations ADD COLUMN branch_message_id INTEGER");
     // Dossiers créés par l'utilisateur : gardés même vides (une conversation y entre ensuite).
@@ -217,14 +224,30 @@ export class Conversation {
     return this.db.prepare("SELECT * FROM conversations WHERE id = ?").get(id) as ConversationRow | undefined;
   }
 
-  /** Une conversation neuve devient l'ouverte. Celle d'avant, si l'utilisateur n'y a rien écrit, resservira. */
-  startNew(chatId: number, agent: string | null = null): number {
+  /**
+   * Une conversation neuve devient l'ouverte. Celle d'avant resert seulement si elle est vraiment vide :
+   * aucun message (ni de l'utilisateur, ni de Clark : un brief ou une alerte en font une vraie conversation),
+   * rien de fixé à l'ouverture, et le même agent.
+   */
+  startNew(chatId: number, agent: string | null = null, setup: ConversationSetup = {}): number {
     const cur = this.current(chatId);
-    const used = this.db.prepare("SELECT 1 FROM messages WHERE conversation_id = ? AND role = 'user' LIMIT 1").get(cur);
-    if (!used && (this.conversation(cur)?.agent ?? null) === agent) return cur;
-    const id = this.create(chatId, undefined, agent);
-    this.setCurrent(chatId, id);
+    const c = this.conversation(cur);
+    const used = this.db.prepare("SELECT 1 FROM messages WHERE conversation_id = ? AND role != 'system' LIMIT 1").get(cur);
+    const blank = !used && c && c.title === null && c.goal === null && c.folder === null && c.engine === null;
+    const id = blank && (c.agent ?? null) === agent ? cur : this.create(chatId, undefined, agent);
+    if (id !== cur) this.setCurrent(chatId, id);
+    this.applySetup(id, setup);
     return id;
+  }
+
+  /** Titre (donné par l'utilisateur : il ne bouge plus), dossier, objectif, moteur et modèle de la conversation. */
+  private applySetup(id: number, setup: ConversationSetup) {
+    const title = setup.title?.replace(/\s+/g, " ").trim().slice(0, 80) || null;
+    if (title) this.db.prepare("UPDATE conversations SET title = ?, title_auto = 0 WHERE id = ?").run(title, id);
+    if (setup.folder?.trim()) this.setFolder(id, setup.folder);
+    const goal = setup.goal?.trim().slice(0, 2000) || null;
+    if (goal) this.db.prepare("UPDATE conversations SET goal = ? WHERE id = ?").run(goal, id);
+    if (setup.engine) this.db.prepare("UPDATE conversations SET engine = ?, model = ? WHERE id = ?").run(setup.engine, setup.model?.trim() || null, id);
   }
 
   /** La conversation la plus récente avec cet agent (null : Clark) : d'abord une où il s'est passé quelque chose. */
@@ -301,13 +324,13 @@ export class Conversation {
   list(chatId: number, limit = 50): ConversationSummary[] {
     const rows = this.db
       .prepare(
-        `SELECT c.id, c.title, c.agent, c.pinned, c.folder, c.updated_at AS at, c.created_at,
+        `SELECT c.id, c.title, c.agent, c.pinned, c.folder, c.goal, c.engine, c.model, c.updated_at AS at, c.created_at,
            (SELECT bm.conversation_id FROM messages bm WHERE bm.id = c.branch_message_id) AS branch_of,
            (SELECT m.text FROM messages m WHERE m.conversation_id = c.id AND m.role != 'system' ORDER BY m.id DESC LIMIT 1) AS preview,
            (SELECT m.role FROM messages m WHERE m.conversation_id = c.id AND m.role != 'system' ORDER BY m.id DESC LIMIT 1) AS preview_role,
            (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.role = 'clark' AND m.id > c.seen_id) AS unread
          FROM conversations c
-         WHERE c.chat_id = ? AND (c.title IS NOT NULL OR ${HAS_CONTENT})
+         WHERE c.chat_id = ? AND (c.title IS NOT NULL OR c.goal IS NOT NULL OR c.engine IS NOT NULL OR c.folder IS NOT NULL OR ${HAS_CONTENT})
          ORDER BY c.updated_at DESC, c.id DESC LIMIT ?`,
       )
       .all(chatId, limit) as ConversationSummary[];

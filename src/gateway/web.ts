@@ -2083,7 +2083,13 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     if (path === "/api/conversation/new") {
       const agent = body.agent === undefined || body.agent === null || body.agent === "clark" ? null : body.agent;
       if (agent !== null && !isConversationAgent(agent)) throw new HttpError(400, "Agent inconnu");
-      await hub.newConversation(OWNER_CHAT, agent);
+      // Fenêtre « Nouvelle conversation » : titre, dossier, objectif, moteur et modèle, tous facultatifs.
+      const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+      const engine = text(body.engine, 20);
+      if (engine !== null && engine !== "claude" && engine !== "codex") throw new HttpError(400, "Moteur inconnu");
+      const model = engine ? text(body.model, 100) : null;
+      if (model !== null && !/^[\w.:\/-]+$/.test(model)) throw new HttpError(400, "Modèle invalide");
+      await hub.newConversation(OWNER_CHAT, agent, { title: text(body.title, 80), folder: text(body.folder, 60), goal: text(body.goal, 2000), engine, model });
       return json(res, 200, { ok: true });
     }
 

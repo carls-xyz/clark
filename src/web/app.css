@@ -9743,3 +9743,32 @@ ui-select-content.skin-menu {
   height: 14px;
   color: var(--accent-text, var(--text));
 }
+
+/* Fenêtre « Nouvelle conversation » : la base de la fenêtre des raccourcis, un peu plus large. */
+.new-conv {
+  width: min(100% - 32px, 520px);
+}
+
+.new-conv h2 {
+  margin-bottom: var(--sp-tight);
+}
+
+.new-conv-hint {
+  margin: 0 0 var(--sp-block);
+}
+
+.new-conv-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 0 var(--sp-block);
+}
+
+.new-conv-row > div {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.new-conv .card-actions {
+  margin-top: var(--sp-item);
+}

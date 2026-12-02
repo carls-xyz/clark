@@ -444,6 +444,34 @@
       </dl>
       <button type="button" class="btn secondary" data-shortcuts-close>Fermer</button>
     </dialog>
+    <dialog class="shortcuts new-conv" id="new-conv" aria-labelledby="new-conv-title">
+      <form class="auto-form" id="new-conv-form" novalidate>
+        <h2 id="new-conv-title">Nouvelle conversation</h2>
+        <p class="quiet new-conv-hint">Tout est facultatif : Entrée ouvre une conversation vide.</p>
+        <label for="nc-title">Titre</label>
+        <input id="nc-title" name="title" type="text" maxlength="80" autocomplete="off" placeholder="Clark le trouvera après ton premier message" />
+        <div class="new-conv-row">
+          <div>
+            <label for="nc-agent">Avec</label>
+            <select id="nc-agent" name="agent"></select>
+          </div>
+          <div>
+            <label for="nc-folder">Dossier</label>
+            <select id="nc-folder" name="folder"></select>
+          </div>
+        </div>
+        <input id="nc-folder-new" name="folderNew" type="text" maxlength="60" autocomplete="off" placeholder="Nom du nouveau dossier" aria-label="Nom du nouveau dossier" hidden />
+        <label for="nc-goal">Objectif</label>
+        <textarea id="nc-goal" name="goal" rows="3" maxlength="2000" placeholder="Ce que tu veux obtenir : Clark le reçoit avec ton premier message et le garde en tête"></textarea>
+        <label for="nc-model">Modèle</label>
+        <select id="nc-model" name="model"></select>
+        <p class="inline-error" id="nc-error" role="alert" hidden></p>
+        <div class="card-actions">
+          <button type="submit" class="btn primary">Ouvrir</button>
+          <button type="button" class="btn ghost" data-new-conv-close>Annuler</button>
+        </div>
+      </form>
+    </dialog>
     <ui-overlay-host></ui-overlay-host>
     <script src="/app.js" type="module"></script>
   </body>
