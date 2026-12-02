@@ -4155,6 +4155,11 @@ ui-alert-dialog-close[value="confirm"] > button[data-slot="alert-dialog-close"]:
   margin: 0;
 }
 
+/* « lu à … » sur la ligne des boutons de la PR, centré avec eux. */
+.pr-box .card-actions {
+  align-items: center;
+}
+
 .pr-ci {
   margin: 0;
   font-size: var(--fs-small);

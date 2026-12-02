@@ -144,6 +144,7 @@ function renderPrStatus(kind, id, url, st, followUps = []) {
     <p class="card-note">Pull request ${link} · <strong>${prStateText[st.state] ?? st.state}</strong>${st.draft ? " · brouillon" : ""}${st.reviewDecision && reviewText[st.reviewDecision] ? ` · ${reviewText[st.reviewDecision]}` : ""}</p>
     ${open ? `<p class="pr-ci${fail.length ? " bad" : ""}">${ci}</p>` : ""}
     ${open && st.conflict ? `<p class="pr-ci bad">En conflit avec ${esc(st.base ?? "sa base")} : GitHub ne peut pas la fusionner.</p>` : ""}
+    ${open && st.autoMerge ? `<p class="quiet">Fusion automatique : Clark la fusionne dès que la CI est verte, sans conflit ni changement demandé.</p>` : ""}
     ${st.error ? `<p class="quiet">Dernière lecture en échec : ${esc(st.error)}</p>` : ""}
     ${
       st.comments.length
@@ -154,6 +155,7 @@ function renderPrStatus(kind, id, url, st, followUps = []) {
     }
     ${followUps.length ? `<ul class="link-list pr-follow">${followUps.map((f) => `<li><a href="#dev/${f.id}"><span class="dot" data-s="${f.status === "review" ? "review" : f.status === "accepted" ? "done" : "wait"}"></span><span class="ll-label">${esc(f.title)}</span><span class="quiet">${devStatus[f.status] ?? f.status}</span></a></li>`).join("")}</ul>` : ""}
     <div class="card-actions">
+      ${open ? `<button type="button" class="btn primary" data-pr-act="pr-merge"${st.mergeBlock || busy ? ` disabled title="${esc(st.mergeBlock ? `Pas encore : ${st.mergeBlock}` : "Une tâche de suivi est en cours")}"` : ""}>Fusionner</button>` : ""}
       ${open && st.conflict ? `<button type="button" class="btn secondary" data-pr-act="pr-conflict"${busy ? " disabled" : ""}>Résoudre le conflit</button>` : ""}
       ${open && fail.length ? `<button type="button" class="btn secondary" data-pr-act="pr-ci"${busy ? " disabled" : ""}>Corriger la CI</button>` : ""}
       ${open && st.comments.length ? `<button type="button" class="btn secondary" data-pr-act="pr-review"${busy ? " disabled" : ""}>Traiter les commentaires</button>` : ""}
@@ -168,6 +170,8 @@ side.addEventListener("click", async (e) => {
   if (!b) return;
   const box = b.closest("[data-pr]");
   const [kind, id] = box.dataset.pr.split(":");
+  // Fusionner ne se défait pas d'un clic : une confirmation, avec la PR nommée.
+  if (b.dataset.prAct === "pr-merge" && !(await ask("Fusionner cette PR ?", `${box.querySelector("a")?.textContent ?? "La PR"} part dans sa branche de base sur GitHub, en un seul commit.`, "Fusionner"))) return;
   b.disabled = true;
   try {
     const r = await post(`/api/dev/${kind === "task" ? "tasks" : "groups"}/${id}`, { action: b.dataset.prAct });
@@ -949,7 +953,7 @@ function renderProjectSettings(p) {
   const engines = state.engines ?? [];
   const models = (engines.find((e) => e.name === p.engine)?.models ?? []);
   const efforts = models.find((m) => m.id === p.model)?.efforts ?? [...new Set(models.flatMap((m) => m.efforts ?? []))];
-  const summary = [p.engine ? `${ENGINE_NAMES[p.engine]}${p.model ? ` · ${p.model}` : ""}${p.effort ? ` · ${EFFORT_LABELS[p.effort] ?? p.effort}` : ""}` : "moteur principal", p.setup ? "préparation" : "", p.copy.length ? `${p.copy.length} fichier(s) copiés` : ""].filter(Boolean).join(" · ");
+  const summary = [p.engine ? `${ENGINE_NAMES[p.engine]}${p.model ? ` · ${p.model}` : ""}${p.effort ? ` · ${EFFORT_LABELS[p.effort] ?? p.effort}` : ""}` : "moteur principal", p.setup ? "préparation" : "", p.copy.length ? `${p.copy.length} fichier(s) copiés` : "", p.autoMerge ? "fusion automatique" : ""].filter(Boolean).join(" · ");
   return `<details class="goal-log project-settings"><summary>Réglages du projet <span class="quiet">${esc(summary)}</span></summary>
     <form class="auto-form" data-project-settings="${p.id}" novalidate>
       <label for="ps-engine-${p.id}">Moteur par défaut</label>
@@ -971,6 +975,8 @@ function renderProjectSettings(p) {
       <p class="quiet field-hint" id="ps-pcmd-hint-${p.id}">Lancée dans la copie quand tu ouvres l'aperçu, avec le port à utiliser dans $PORT. Vide : Clark montre les fichiers de la copie tels quels.</p>
       <label for="ps-ppath-${p.id}">Page ouverte par l'aperçu <span class="optional">(facultatif)</span></label>
       <input id="ps-ppath-${p.id}" name="previewPath" type="text" autocomplete="off" value="${esc(p.preview?.path ?? "")}" placeholder="index.html" />
+      <label class="team-toggle" for="ps-automerge-${p.id}"><input type="checkbox" id="ps-automerge-${p.id}" name="autoMerge"${p.autoMerge ? " checked" : ""} aria-describedby="ps-automerge-hint-${p.id}" /> Fusionner automatiquement les PR de Clark</label>
+      <p class="quiet field-hint" id="ps-automerge-hint-${p.id}">Une fois la tâche acceptée et la PR ouverte : dès que la CI est verte, sans conflit ni changement demandé, Clark la fusionne et te prévient.</p>
       <p class="inline-error" role="alert" hidden></p>
       <div class="card-actions"><button type="submit" class="btn primary">Enregistrer</button></div>
     </form>
@@ -992,6 +998,7 @@ side.addEventListener("change", (e) => {
   tmp.innerHTML = renderProjectSettings({ ...p, engine: e.target.value || null, model: null, effort: null });
   const fresh = tmp.querySelector("form");
   for (const name of ["testCommand", "setupCommand", "copyPaths", "previewCommand", "previewPath"]) fresh.elements[name].value = f.elements[name].value;
+  fresh.elements.autoMerge.checked = f.elements.autoMerge.checked;
   fresh.dataset.dirty = "1";
   f.replaceWith(fresh);
   fresh.elements.engine.focus();
@@ -1014,6 +1021,7 @@ side.addEventListener("submit", async (e) => {
       copyPaths: el.copyPaths.value.split("\n").map((x) => x.trim()).filter(Boolean),
       previewCommand: el.previewCommand.value,
       previewPath: el.previewPath.value,
+      autoMerge: el.autoMerge.checked,
     });
     delete f.dataset.dirty;
     err.hidden = true;

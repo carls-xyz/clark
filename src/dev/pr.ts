@@ -30,6 +30,8 @@ export type PrStatus = {
   mergeable?: "MERGEABLE" | "CONFLICTING" | "UNKNOWN" | null;
   /** La branche où elle sera fusionnée (main en général). */
   base?: string | null;
+  /** Le dernier commit de la PR : une fusion ne part que s'il n'a pas bougé depuis la lecture. */
+  head?: string | null;
   /** Commit de fusion de la PR (oid), quand elle est fusionnée : sert à vérifier qu'il est bien dans la version déployée. */
   mergeCommit?: string | null;
   readAt: number;
@@ -53,7 +55,7 @@ const checkState = (c: any): PrCheck["state"] => {
 
 /** L'état de la PR, lu par `gh pr view` et `gh api` (commentaires sur des lignes). */
 export async function readPr(cwd: string, url: string, previous: PrStatus | null): Promise<PrStatus> {
-  const raw = JSON.parse(await gh(cwd, ["pr", "view", url, "--json", "state,isDraft,number,headRefName,baseRefName,mergeable,reviewDecision,statusCheckRollup,reviews,comments,mergeCommit"]));
+  const raw = JSON.parse(await gh(cwd, ["pr", "view", url, "--json", "state,isDraft,number,headRefName,headRefOid,baseRefName,mergeable,reviewDecision,statusCheckRollup,reviews,comments,mergeCommit"]));
   const checks: PrCheck[] = (raw.statusCheckRollup ?? []).map((c: any) => ({ name: String(c.name ?? c.context ?? "check"), state: checkState(c), url: c.detailsUrl ?? c.targetUrl ?? null }));
   const comments: PrComment[] = [
     ...(raw.reviews ?? [])
@@ -76,6 +78,7 @@ export async function readPr(cwd: string, url: string, previous: PrStatus | null
     number: raw.number ?? null,
     branch: raw.headRefName ?? null,
     base: raw.baseRefName ?? null,
+    head: typeof raw.headRefOid === "string" ? raw.headRefOid : null,
     mergeable: raw.mergeable === "MERGEABLE" || raw.mergeable === "CONFLICTING" ? raw.mergeable : raw.mergeable ? "UNKNOWN" : null,
     reviewDecision: raw.reviewDecision || null,
     checks,
@@ -124,8 +127,63 @@ function save(hub: Hub, ref: Ref, status: PrStatus) {
   else store.dev.updateGroup(ref.id, { pr_status: JSON.stringify(status) });
 }
 
+/**
+ * Ce qui empêche de fusionner la PR maintenant (null : rien). Pour la fusion automatique, la CI doit en plus
+ * être finie et aucune tâche de suivi ouverte : Clark ne fusionne pas pendant qu'on la corrige encore.
+ */
+export function mergeBlocker(st: PrStatus, opts: { auto?: boolean; followUpOpen?: boolean } = {}): string | null {
+  if (st.state !== "OPEN") return st.state === "MERGED" ? "elle est déjà fusionnée" : "elle est fermée";
+  if (st.draft) return "c'est un brouillon";
+  if (st.mergeable === "CONFLICTING") return `elle est en conflit avec ${st.base ?? "sa base"}`;
+  if (st.mergeable !== "MERGEABLE") return "GitHub n'a pas encore dit si elle se fusionne : actualise dans un instant";
+  const fail = failing(st);
+  if (fail.length) return `la CI échoue (${fail.map((c) => c.name).join(", ")})`;
+  if (st.reviewDecision === "CHANGES_REQUESTED") return "des changements sont demandés en review";
+  if (!st.head) return "son dernier commit est inconnu : actualise-la";
+  if (opts.auto && st.checks.some((c) => c.state === "pending")) return "la CI tourne encore";
+  if (opts.followUpOpen) return "une tâche de suivi est encore ouverte";
+  return null;
+}
+
+const followUpOpen = (hub: Hub, ref: Ref) => hub.deps.store.dev.followUps(`${ref.kind}:${ref.id}`).some((t) => ["waiting", "preparing", "working", "review"].includes(t.status));
+
+/**
+ * Fusionne la PR sur GitHub (bouton « Fusionner », ou fusion automatique du projet). Relue juste avant :
+ * pas de conflit, CI pas en échec, pas de changements demandés, et seulement le commit qui vient d'être lu
+ * (--match-head-commit) : rien de poussé entre-temps ne part sans avoir été vu.
+ */
+export function mergePr(hub: Hub, ref: Ref, by: "user" | "auto" = "user"): Promise<{ ok: true; number: number | null } | "missing" | { error: string }> {
+  return once(`merge:${ref.kind}:${ref.id}`, { error: "La fusion de cette PR est déjà en cours." }, async () => {
+    const found = locate(hub, ref);
+    if (!found) return "missing";
+    const st = await refreshPr(hub, ref, { notify: false, autoMerge: false });
+    if (!st || st.error) return { error: `PR illisible : ${st?.error ?? "pas d'état"}` };
+    const why = mergeBlocker(st, { auto: by === "auto", followUpOpen: followUpOpen(hub, ref) });
+    if (why) return { error: `Pas de fusion : ${why}.` };
+    // Squash (comme les fusions de l'utilisateur sur GitHub) ; si le dépôt le refuse, un commit de fusion.
+    let done = false;
+    let last = "";
+    for (const method of ["--squash", "--merge"]) {
+      try {
+        await gh(found.project.path, ["pr", "merge", found.url, method, "--match-head-commit", st.head!], 120_000);
+        done = true;
+        break;
+      } catch (err) {
+        last = err instanceof Error ? (err as { stderr?: string }).stderr?.trim() || err.message : String(err);
+        if (!/not allowed|n'est pas autoris|merge method/i.test(last)) break;
+      }
+    }
+    if (!done) return { error: `GitHub a refusé la fusion : ${short(last.split("\n")[0], 200)}` };
+    await refreshPr(hub, ref, { notify: false, autoMerge: false });
+    const what = ref.kind === "task" ? `tâche dev #${ref.id}` : `groupe dev #${ref.id}`;
+    const how = by === "auto" ? "fusionnée automatiquement (CI verte, pas de conflit)" : "fusionnée";
+    await hub.post(OWNER_CHAT, `PR #${st.number ?? "?"} (${found.project.name}, ${what}) ${how} dans ${st.base ?? "sa base"}.`, "system", "pr");
+    return { ok: true, number: st.number };
+  });
+}
+
 /** Relit une PR, enregistre son état et prévient l'utilisateur de ce qui a changé. */
-export async function refreshPr(hub: Hub, ref: Ref, opts: { notify?: boolean } = {}): Promise<PrStatus | null> {
+export async function refreshPr(hub: Hub, ref: Ref, opts: { notify?: boolean; autoMerge?: boolean } = {}): Promise<PrStatus | null> {
   const found = locate(hub, ref);
   if (!found) return null;
   let next: PrStatus;
@@ -142,6 +200,12 @@ export async function refreshPr(hub: Hub, ref: Ref, opts: { notify?: boolean } =
   if (opts.notify !== false && changes.length && found.status) {
     const name = ref.kind === "task" ? `tâche dev #${ref.id}` : `groupe dev #${ref.id}`;
     await hub.post(OWNER_CHAT, `PR #${next.number ?? "?"} (${found.project.name}, ${name}) : ${changes.join(" ; ")}.`, "system", "pr");
+  }
+  // Fusion automatique (réglage du projet) : dès que rien ne l'empêche, CI finie comprise.
+  if (opts.autoMerge !== false && found.project.auto_merge === "on" && !mergeBlocker(next, { auto: true, followUpOpen: followUpOpen(hub, ref) })) {
+    const r = await mergePr(hub, ref, "auto");
+    if (r !== "missing" && "error" in r) await hub.post(OWNER_CHAT, `Fusion automatique de la PR #${next.number ?? "?"} (${found.project.name}) impossible : ${r.error}`, "system", "pr");
+    return (locate(hub, ref)?.status as PrStatus | null) ?? next;
   }
   return next;
 }

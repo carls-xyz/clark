@@ -52,9 +52,11 @@ else if (a === "pr" && b === "create") {
   const fixed = pr.createdSha && sha(pr.head) && sha(pr.head) !== pr.createdSha;
   out({
     state: pr.merged ? "MERGED" : "OPEN",
+    mergeCommit: pr.mergeCommit ? { oid: pr.mergeCommit } : null,
     isDraft: false,
     number: n,
     headRefName: pr.head,
+    headRefOid: sha(pr.head),
     baseRefName: "main",
     mergeable: mergeable(pr.head),
     reviewDecision: fixed ? "APPROVED" : "CHANGES_REQUESTED",
@@ -65,6 +67,30 @@ else if (a === "pr" && b === "create") {
     reviews: [{ id: 501, author: { login: "julie-studio" }, state: "CHANGES_REQUESTED", body: "Bien vu pour le contraste. Ajoute aussi un commentaire CSS qui dit pourquoi cette couleur.", submittedAt: "2026-11-19T09:00:00Z" }],
     comments: [],
   });
+} else if (a === "pr" && b === "merge") {
+  // Comme GitHub : refusée si la PR a bougé depuis la lecture, ou en conflit ; sinon un commit (squash) sur main.
+  const n = Number(String(args[2]).split("/").pop());
+  const pr = state.prs[n];
+  const head = pr && sha(pr.head);
+  if (!pr || pr.merged) {
+    process.stderr.write("GraphQL: Pull request is not mergeable\n");
+    process.exit(1);
+  }
+  if (arg("--match-head-commit") && arg("--match-head-commit") !== head) {
+    process.stderr.write("GraphQL: Head branch was modified. Review and try the merge again.\n");
+    process.exit(1);
+  }
+  if (mergeable(pr.head) !== "MERGEABLE") {
+    process.stderr.write("GraphQL: Pull request is not mergeable\n");
+    process.exit(1);
+  }
+  const g = (...x) => execFileSync("git", ["--git-dir", origin, ...x], { encoding: "utf8" }).trim();
+  const tree = g("merge-tree", "--write-tree", "main", pr.head).split("\n")[0];
+  const commit = g("-c", "user.name=GitHub", "-c", "user.email=gh@example.com", "commit-tree", tree, "-p", sha("main"), "-m", `${pr.title ?? "PR"} (#${n})`);
+  g("update-ref", "refs/heads/main", commit);
+  pr.merged = true;
+  pr.mergeCommit = commit;
+  save();
 } else if (a === "api" && /pulls\/\d+\/comments$/.test(b)) {
   out([{ id: 901, user: { login: "julie-studio" }, path: "style.css", line: 2, body: "Évite les couleurs en dur : une variable --muted serait plus simple à changer.", created_at: "2026-11-19T09:01:00Z" }]);
 } else if (a === "run" && b === "view") {
