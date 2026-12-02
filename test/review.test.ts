@@ -10,7 +10,8 @@ import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { openPullRequest, prDraft } from "../src/dev/groups.ts";
 import { issueInstruction, listIssues, readIssue } from "../src/dev/issues.ts";
-import { fixPr, mergeBlocker, mergePr, prChanges, prFixOfMission, readPr, refreshPr, type PrStatus } from "../src/dev/pr.ts";
+import { fixPr, mergeBlocker, mergePr, prChanges, prFixOfMission, prHeadline, readPr, refreshPr, type PrStatus } from "../src/dev/pr.ts";
+import { commentEntry, markComment, readThread } from "../src/dev/thread.ts";
 import { acceptDevTask, addProject, discardDevTask, messageDevTask, reviewPrompt, sendReviewComments, startDevTask } from "../src/dev/runner.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
@@ -377,4 +378,54 @@ test("discussion d'une tâche dev : un seul envoi, quel que soit son état ; une
   assert.equal(await messageDevTask(hub, t.id, "recommence en plus simple"), "done");
   await at(t.id, "review");
   assert.match(prompts.at(-1)!, /Messages de Charles pendant le travail[\s\S]*recommence en plus simple/);
+});
+
+test("état GitHub d'une PR en une ligne : ce qui bloque d'abord, avec le lien direct", () => {
+  const url = "https://github.com/demo/site/pull/7";
+  const base = { state: "OPEN", draft: false, number: 7, branch: "b", base: "main", head: "abc1234", reviewDecision: null, mergeable: "MERGEABLE", checks: [{ name: "tests", state: "success", url: null }], comments: [], readAt: 0, seen: [], error: null } as PrStatus;
+  assert.deepEqual(prHeadline(base, url), { tone: "ok", text: "Prête à fusionner", url });
+  assert.deepEqual(prHeadline({ ...base, checks: [{ name: "lint", state: "failure", url: "https://ci/lint" }] }, url), { tone: "bad", text: "Un test échoue : lint", url: "https://ci/lint" });
+  assert.equal(prHeadline({ ...base, checks: [{ name: "tests", state: "pending", url: null }] }, url).text, "CI en cours (1)");
+  assert.equal(prHeadline({ ...base, mergeable: "CONFLICTING" }, url).text, "En conflit avec main");
+  assert.equal(prHeadline({ ...base, reviewDecision: "REVIEW_REQUIRED" }, url).text, "Relecture attendue");
+  assert.equal(prHeadline({ ...base, reviewDecision: "CHANGES_REQUESTED" }, url).tone, "bad");
+  assert.equal(prHeadline({ ...base, state: "MERGED" }, url).text, "Fusionnée dans main");
+});
+
+test("suivi d'une PR dans la tâche : commentaires dans la discussion (une fois chacun), fusion refusée si la branche a bougé depuis ce qu'on voit", async () => {
+  const dir = repo();
+  const { store, hub } = setup();
+  const p = (await addProject(hub, { name: "suivi", path: dir })) as any;
+  const origin = process.env.FAKE_GH_ORIGIN!;
+  const t = startDevTask(hub, { projectId: p.id, instruction: "Fonce le texte secondaire" }) as any;
+  await until(() => store.dev.get(t.id)!.status === "review");
+  await acceptDevTask(hub, t.id);
+  assert.equal(await openPullRequest(hub, "task", t.id, prDraft(hub, "task", t.id)!), "done");
+  const ref = { kind: "task" as const, id: t.id };
+  const branch = store.dev.get(t.id)!.branch;
+
+  await refreshPr(hub, ref);
+  await refreshPr(hub, ref);
+  const github = readThread(store.dev.get(t.id)!).filter((e) => e.kind === "github");
+  assert.deepEqual(github.map((e) => [e.author, e.where]), [["julie-studio", null], ["julie-studio", "style.css:2"]], "chaque commentaire une seule fois");
+  markComment(hub, t.id, github[1].comment!, "corrige");
+  assert.equal(commentEntry(store.dev.get(t.id)!, github[1].comment!)?.handled, "corrige");
+
+  // CI verte grâce à un commit poussé ; puis la branche bouge encore : la fusion du commit vu est refusée.
+  const push = (line: string) => {
+    sh(dir, "switch", "-q", branch);
+    writeFileSync(join(dir, "suite.txt"), `${line}\n`);
+    sh(dir, "add", ".");
+    sh(dir, "commit", "-q", "-m", line);
+    sh(dir, "push", "-q", "origin", branch);
+    sh(dir, "switch", "-q", "main");
+  };
+  push("correction de la CI");
+  const seen = (await refreshPr(hub, ref))!.head!;
+  push("un commit de plus, pas encore relu");
+  assert.match(((await mergePr(hub, ref, "user", seen)) as { error: string }).error, /La PR a bougé depuis ce que tu vois \(nouveau commit [0-9a-f]{7}\)/);
+  assert.equal(JSON.parse(store.dev.get(t.id)!.pr_status!).state, "OPEN");
+  const now = JSON.parse(store.dev.get(t.id)!.pr_status!).head as string;
+  assert.deepEqual(await mergePr(hub, ref, "user", now), { ok: true, number: JSON.parse(store.dev.get(t.id)!.pr_status!).number });
+  assert.equal(sh(dir, "--git-dir", origin, "show", "main:suite.txt"), "un commit de plus, pas encore relu");
 });
