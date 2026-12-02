@@ -4255,7 +4255,7 @@ ui-alert-dialog-close[value="confirm"] > button[data-slot="alert-dialog-close"]:
 
 .roles-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
   gap: 8px;
 }
 
@@ -9593,4 +9593,153 @@ ui-select-content.model-menu[data-closed] {
   height: 1px;
   margin: 4px 8px;
   background: var(--line);
+}
+
+/* ── Menus déroulants de Clark : posés sur chaque menu natif, invisible dessous (32-menus.js) ── */
+.skin {
+  display: inline-grid;
+  vertical-align: middle;
+  max-width: 100%;
+}
+
+.skin.is-block {
+  display: grid;
+}
+
+.skin[hidden] {
+  display: none;
+}
+
+.skin > select,
+.skin > ui-select {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.skin > select {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.skin > ui-select {
+  display: block;
+}
+
+.skin-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-height: 32px;
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+
+.skin-trigger:hover {
+  background-color: var(--surface-2);
+}
+
+.skin-trigger:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.skin-trigger ui-select-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skin-trigger svg {
+  flex: none;
+  color: var(--text-3);
+  transition: transform var(--t-fast) var(--ease);
+}
+
+[data-slot="select-trigger"][data-open] .skin-trigger {
+  border-color: var(--text-3);
+}
+
+[data-slot="select-trigger"][data-open] .skin-trigger svg {
+  transform: rotate(180deg);
+}
+
+ui-select.skin-select[disabled] .skin-trigger {
+  color: var(--text-3);
+  cursor: default;
+}
+
+/* Les petits menus (puces du champ, tri de la liste) gardent leur allure discrète. */
+.skin-trigger.chip-select,
+.skin-trigger.conv-sort {
+  min-height: 0;
+  border: 0;
+  background-image: none;
+  background-color: transparent;
+  padding-right: 4px;
+}
+
+.skin-trigger.chip-select:hover,
+.skin-trigger.conv-sort:hover {
+  background-color: var(--surface-2);
+}
+
+.skin-trigger.conv-sort {
+  gap: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+}
+
+.skin-trigger.conv-sort svg {
+  width: 12px;
+  height: 12px;
+}
+
+ui-select-content.skin-menu {
+  min-width: max(var(--anchor-width), 180px);
+}
+
+/* « Déplacer vers un dossier » : les dossiers existants, dessinés par Clark (plus de suggestions natives). */
+.conv-folder-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.conv-folder-pick .conv-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-item);
+}
+
+.conv-folder-pick .conv-menu-item[hidden] {
+  display: none;
+}
+
+.conv-folder-pick .conv-menu-item span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conv-folder-pick svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--accent-text, var(--text));
 }
