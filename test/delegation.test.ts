@@ -93,3 +93,57 @@ test("redémarrage pendant une délégation : ni sous-tâche orpheline, ni deman
   assert.notEqual(journal.get(child)!.status, "running", "la mission coupée n'est plus « en cours »");
   assert.notEqual(journal.get(clarkTask)!.status, "needs_check", "déléguer n'écrit rien : rien à vérifier");
 });
+
+test("modèle des agents : le niveau donné par Clark devient le modèle et l'effort du moteur, un cran plus bas si le quota est haut", async () => {
+  const { modelForTier, effortForTier, chooseForTier } = await import("../src/core/agent-tier.ts");
+  const claude = [
+    { id: "claude-opus", name: "Opus", description: "", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+    { id: "claude-sonnet", name: "Sonnet", description: "", efforts: ["low", "medium", "high"], defaultEffort: "medium", isDefault: true },
+    { id: "claude-haiku", name: "Haiku", description: "", efforts: [], defaultEffort: null },
+  ];
+  const codex = [
+    { id: "gpt-codex-max", name: "Codex Max", description: "", efforts: ["medium", "high", "xhigh"], defaultEffort: "high" },
+    { id: "gpt-codex", name: "Codex", description: "", efforts: ["low", "medium", "high"], defaultEffort: "medium", isDefault: true },
+    { id: "gpt-codex-mini", name: "Codex Mini", description: "", efforts: ["low", "medium"], defaultEffort: "medium" },
+  ];
+  assert.deepEqual(["rapide", "standard", "approfondi"].map((t) => modelForTier("claude", claude, t as any)?.id), ["claude-haiku", "claude-sonnet", "claude-opus"]);
+  assert.deepEqual(["rapide", "standard", "approfondi"].map((t) => modelForTier("codex", codex, t as any)?.id), ["gpt-codex-mini", "gpt-codex", "gpt-codex-max"]);
+  assert.equal(effortForTier(claude[0], "approfondi"), "high");
+  assert.equal(effortForTier(claude[2], "rapide"), null, "pas d'effort proposé : celui du modèle");
+  assert.equal(modelForTier("claude", [], "rapide"), null, "liste pas encore lue : modèle des réglages");
+
+  const hub = (pct: number) => ({ catalog: () => ({ catalog: { models: claude, readAt: 0 }, error: null }), quotaOf: () => ({ windows: [{ usedPercent: pct }] }) as any }) as any;
+  assert.deepEqual(chooseForTier(hub(10), "claude", "approfondi"), { tier: "approfondi", asked: "approfondi", model: "claude-opus", modelName: "Opus", effort: "high", lowered: false });
+  const busy = chooseForTier(hub(85), "claude", "approfondi");
+  assert.deepEqual([busy.tier, busy.model, busy.lowered], ["standard", "claude-sonnet", true]);
+  assert.equal(chooseForTier(hub(95), "claude", "rapide").tier, "rapide", "déjà au plus bas");
+});
+
+test("délégation : la mission part avec le modèle de son niveau, et le fil le dit (sauf réglage coupé)", async () => {
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const runs: { model?: string | null; effort?: string | null }[] = [];
+  const execute = (async (_d, taskId, opts) => {
+    runs.push({ model: opts.model, effort: opts.effort });
+    journal.finish(taskId, "done", "Fait.", 0);
+    return { text: "Fait.", costUsd: 0, status: "done" as const };
+  }) as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute, executors: { claude: execute } });
+  hub.setCatalog("claude", { models: [{ id: "claude-haiku", name: "Haiku", description: "", efforts: ["low", "medium"], defaultEffort: "low" }, { id: "claude-opus", name: "Opus", description: "", efforts: ["low", "high"], defaultEffort: "high" }], readAt: 0 });
+  const stop = startDelegations(hub);
+  const clarkTask = journal.create(OWNER_CHAT, "chat", "Trouve la date");
+  journal.setSource(clarkTask, "web");
+  const t = memoryTools(store, { taskId: () => clarkTask, writeRefusal: () => null });
+  await t.delegate.run({ agent: "chercheur", mission: "Retrouve la date de la relance Studio Pixel.", niveau: "rapide", pourquoi: "simple recherche" });
+  assert.deepEqual(runs.at(-1), { model: "claude-haiku", effort: "low" });
+  const note = conversation.messagesOf(conversation.current(OWNER_CHAT)).find((m) => m.role === "system" && /Mousse · Haiku \(rapide\) : simple recherche/.test(m.text));
+  assert.ok(note, "le choix est affiché dans le fil");
+  assert.equal(note!.task_id, clarkTask, "rattaché à la demande : pas repris comme « affiché à Camille »");
+
+  process.env.CLARK_AGENT_MODELS = "off";
+  await t.delegate.run({ agent: "chercheur", mission: "Retrouve encore la date de la relance.", niveau: "approfondi" });
+  assert.deepEqual(runs.at(-1), { model: undefined, effort: undefined }, "réglage coupé : le modèle choisi pour le moteur");
+  delete process.env.CLARK_AGENT_MODELS;
+  stop();
+});

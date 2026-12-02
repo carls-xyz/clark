@@ -440,12 +440,15 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
       description:
         "Chef d'orchestre : confie une mission à l'agent de l'équipe qui convient, et attends sa réponse pour t'en servir. chercheur = Mousse (rassembler des faits sourcés, lire des fichiers, chercher) ; redacteur = Braise (écrire un texte, un mail, un livrable) ; relecteur = Guimauve (vérifier, repérer les contradictions, prioriser) ; contenu = Lilas (juger un texte : clarté, ton, fautes)." +
         (customs.length ? ` Agents créés par Camille (lecture seule) : ${customs.map((a) => `${a.role} = ${a.name} (${a.specialty} : ${a.mission})`).join(" ; ")}.` : "") +
-        " Une mission précise et autonome : l'agent ne voit pas ta conversation. Plusieurs missions d'affilée si besoin. Réponds toi-même aux questions simples.",
+        " Une mission précise et autonome : l'agent ne voit pas ta conversation. Plusieurs missions d'affilée si besoin. Réponds toi-même aux questions simples." +
+        " Donne à chaque mission un niveau : rapide (retrouver une info, trier, résumer court), standard (la plupart des missions), approfondi (raisonnement long, texte important, relecture exigeante). Le plus bas qui suffit : il économise le quota de Camille.",
       shape: {
         agent: z.string().min(2).max(60).describe(`L'agent : chercheur, redacteur, relecteur, contenu${customs.length ? `, ou un agent de Camille (${customs.map((a) => a.role).join(", ")})` : ""}`),
         mission: z.string().min(10).max(20_000).describe("La mission complète : contexte utile, ce qu'il doit rendre"),
+        niveau: z.enum(["rapide", "standard", "approfondi"]).optional().describe("Le niveau de la mission ; il choisit le modèle de l'agent. Sans : standard."),
+        pourquoi: z.string().max(160).optional().describe("Pourquoi ce niveau, en quelques mots (affiché à Camille)"),
       },
-      async run({ agent, mission }: { agent: string; mission: string }) {
+      async run({ agent, mission, niveau, pourquoi }: { agent: string; mission: string; niveau?: "rapide" | "standard" | "approfondi"; pourquoi?: string }) {
         guard(); // seconde barrière : le refus en lecture seule ne repose pas que sur le moteur
         const refusal = notOrchestrator();
         if (refusal) return refusal;
@@ -453,7 +456,7 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         customRegistry.reload();
         if (!["chercheur", "redacteur", "relecteur", "contenu"].includes(agent) && !customAgent(agent)) return `Agent inconnu : « ${agent} ». Choisis chercheur, redacteur, relecteur, contenu${customAgents().length ? ` ou ${customAgents().map((a) => a.role).join(", ")}` : ""}.`;
         const d = delegationsOf(store.db);
-        const id = d.add(ctx.taskId()!, agent, mission);
+        const id = d.add(ctx.taskId()!, agent, mission, null, { tier: niveau ?? "standard", reason: pourquoi ?? null });
         const done = await d.wait(id);
         if (!done) return `${agentLabel(agent)} n'a pas répondu à temps. Continue sans, et dis-le à Camille.`;
         return done.status === "done" ? `Réponse de ${agentLabel(agent)} :\n${done.result}` : `${agentLabel(agent)} n'a pas pu faire la mission : ${done.result}`;

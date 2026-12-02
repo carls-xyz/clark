@@ -958,6 +958,8 @@ export function createHub(
     /** Message de Clark ou note du système, envoyé aux canaux (web, Telegram). */
     post: (chatId: number, text: string, role: "clark" | "system" = "system", kind?: NotifyKind, improvement?: ImprovementNotice) =>
       say(chatId, text, role, undefined, kind, undefined, improvement),
+    /** Une note discrète rattachée à une tâche (sans notification, et pas reprise comme « affiché à Camille »). */
+    noteFor: (chatId: number, text: string, taskId: number) => say(chatId, text, "system", taskId, "quiet"),
     /** Réponse d'un agent de l'équipe, signée de son nom, dans la conversation d'une tâche. */
     postAs: (chatId: number, text: string, agent: string, taskId?: number, kind: NotifyKind = "quiet") => say(chatId, text, "clark", taskId, kind, agent),
     /** Le moteur à utiliser pour un rôle (moteur par rôle, sinon le principal). */

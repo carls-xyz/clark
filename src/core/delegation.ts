@@ -21,6 +21,9 @@ export type Delegation = {
   result: string | null;
   child_task_id: number | null;
   created_at: string;
+  /** Niveau donné par Clark (rapide, standard, approfondi), et pourquoi en quelques mots. */
+  tier: string | null;
+  tier_reason: string | null;
 };
 
 export const DELEGATION_TIMEOUT_MS = 25 * 60_000;
@@ -40,9 +43,16 @@ export class Delegations {
       child_task_id INTEGER,
       created_at    TEXT NOT NULL DEFAULT (datetime('now'))
     )`);
+    const cols = db.prepare("PRAGMA table_info(delegations)").all() as { name: string }[];
+    if (!cols.some((c) => c.name === "tier")) db.exec("ALTER TABLE delegations ADD COLUMN tier TEXT");
+    if (!cols.some((c) => c.name === "tier_reason")) db.exec("ALTER TABLE delegations ADD COLUMN tier_reason TEXT");
   }
-  add(taskId: number, role: DelegationRole, mission: string, project?: string | null): number {
-    return Number(this.db.prepare("INSERT INTO delegations (task_id, role, mission, project) VALUES (?, ?, ?, ?)").run(taskId, role, mission.trim(), project?.trim() || null).lastInsertRowid);
+  add(taskId: number, role: DelegationRole, mission: string, project?: string | null, tier?: { tier: string; reason?: string | null } | null): number {
+    return Number(
+      this.db
+        .prepare("INSERT INTO delegations (task_id, role, mission, project, tier, tier_reason) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(taskId, role, mission.trim(), project?.trim() || null, tier?.tier ?? null, tier?.reason?.trim().slice(0, 160) || null).lastInsertRowid,
+    );
   }
   get(id: number): Delegation | undefined {
     return this.db.prepare("SELECT * FROM delegations WHERE id = ?").get(id) as Delegation | undefined;

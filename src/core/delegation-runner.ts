@@ -1,4 +1,7 @@
 import type { Hub } from "./hub.ts";
+import { chooseForTier, isTier, QUOTA_LOWER_AT } from "./agent-tier.ts";
+/** Réglage « Modèle des agents choisi par Clark » (Réglages › Moteurs), lu à chaque mission. */
+const agentModelsOn = () => !["off", "0", "false", "non"].includes((process.env.CLARK_AGENT_MODELS ?? "on").trim().toLowerCase());
 import { CATALOG, type CatalogRole } from "./plan.ts";
 import { customAccess, customAgent } from "./custom-agents.ts";
 import { NICKNAMES } from "./contacts.ts";
@@ -47,11 +50,19 @@ export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
   delegations.setChild(d.id, childId);
   const engine = claude ?? hub.executorFor(role);
   if (engine.name) journal.setEngine(childId, engine.name);
+  // Le modèle de la mission : le niveau donné par Clark, traduit pour le moteur de l'agent (réglage « Modèle des agents »).
+  const pick = agentModelsOn() && (engine.name === "claude" || engine.name === "codex") ? chooseForTier(hub, engine.name, isTier(d.tier) ? d.tier : "standard") : null;
+  if (pick) {
+    const what = `${pick.modelName ?? "modèle des réglages"} (${pick.tier}${pick.lowered ? `, au lieu de ${pick.asked} : quota au-dessus de ${QUOTA_LOWER_AT} %` : ""})`;
+    void hub.noteFor(parent.chat_id, `${name} · ${what}${d.tier_reason ? ` : ${d.tier_reason}` : ""}`, parent.id);
+  }
   try {
     const r = await engine.execute(hub.deps, childId, {
       prompt: missionPrompt(role, d.mission),
       resume: undefined,
       mode: "new",
+      ...(pick?.model ? { model: pick.model } : {}),
+      ...(pick?.effort ? { effort: pick.effort } : {}),
       access,
       approve: (req) => hub.approveTask(childId, req),
     });
