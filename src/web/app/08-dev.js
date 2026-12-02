@@ -124,6 +124,12 @@ const prForms = new Map(); // "tasks:1" → { title, body, error } pendant que l
 const prStateText = { OPEN: "ouverte", MERGED: "mergée", CLOSED: "fermée" };
 const reviewText = { APPROVED: "approuvée", CHANGES_REQUESTED: "changements demandés", REVIEW_REQUIRED: "relecture demandée" };
 
+/** L'état GitHub de la PR en une ligne, en haut de la tâche : ce qui bloque, et un lien direct. */
+function renderPrHeadline(h) {
+  const text = h.url ? `<a href="${esc(h.url)}" target="_blank" rel="noreferrer noopener">${esc(h.text)}</a>` : esc(h.text);
+  return `<p class="pr-headline" data-tone="${h.tone}"><span class="dot"></span><span>PR · ${text}</span></p>`;
+}
+
 /** Une PR ouverte : son état, sa CI, ses reviews, et de quoi les traiter. */
 function renderPrStatus(kind, id, url, st, followUps = []) {
   const link = `<a href="${esc(url)}" target="_blank" rel="noreferrer noopener">${esc(url.replace(/^https:\/\/github\.com\//, ""))}</a>`;
@@ -141,7 +147,7 @@ function renderPrStatus(kind, id, url, st, followUps = []) {
   const open = st.state === "OPEN";
   const busy = followUps.some((f) => ["waiting", "preparing", "working", "review"].includes(f.status));
   return `<div class="pr-box" data-pr="${kind}:${id}" data-state="${st.state}">
-    <p class="card-note">Pull request ${link} · <strong>${prStateText[st.state] ?? st.state}</strong>${st.draft ? " · brouillon" : ""}${st.reviewDecision && reviewText[st.reviewDecision] ? ` · ${reviewText[st.reviewDecision]}` : ""}</p>
+    <p class="card-note">Pull request ${link} · <strong>${prStateText[st.state] ?? st.state}</strong>${st.head && open ? ` · dernier commit <code>${esc(st.head.slice(0, 7))}</code>` : ""}${st.draft ? " · brouillon" : ""}${st.reviewDecision && reviewText[st.reviewDecision] ? ` · ${reviewText[st.reviewDecision]}` : ""}</p>
     ${open ? `<p class="pr-ci${fail.length ? " bad" : ""}">${ci}</p>` : ""}
     ${open && st.conflict ? `<p class="pr-ci bad">En conflit avec ${esc(st.base ?? "sa base")} : GitHub ne peut pas la fusionner.</p>` : ""}
     ${open && st.autoMerge ? `<p class="quiet">Fusion automatique : Clark la fusionne dès que la CI est verte, sans conflit ni changement demandé.</p>` : ""}
@@ -155,7 +161,7 @@ function renderPrStatus(kind, id, url, st, followUps = []) {
     }
     ${followUps.length ? `<ul class="link-list pr-follow">${followUps.map((f) => `<li><a href="#dev/${f.id}"><span class="dot" data-s="${f.status === "review" ? "review" : f.status === "accepted" ? "done" : "wait"}"></span><span class="ll-label">${esc(f.title)}</span><span class="quiet">${devStatus[f.status] ?? f.status}</span></a></li>`).join("")}</ul>` : ""}
     <div class="card-actions">
-      ${open ? `<button type="button" class="btn primary" data-pr-act="pr-merge"${st.mergeBlock || busy ? ` disabled title="${esc(st.mergeBlock ? `Pas encore : ${st.mergeBlock}` : "Une tâche de suivi est en cours")}"` : ""}>Fusionner</button>` : ""}
+      ${open ? `<button type="button" class="btn primary" data-pr-act="pr-merge"${st.head ? ` data-head="${esc(st.head)}"` : ""}${st.mergeBlock || busy ? ` disabled title="${esc(st.mergeBlock ? `Pas encore : ${st.mergeBlock}` : "Une tâche de suivi est en cours")}"` : ""}>Fusionner</button>` : ""}
       ${open && st.conflict ? `<button type="button" class="btn secondary" data-pr-act="pr-conflict"${busy ? " disabled" : ""}>Résoudre le conflit</button>` : ""}
       ${open && fail.length ? `<button type="button" class="btn secondary" data-pr-act="pr-ci"${busy ? " disabled" : ""}>Corriger la CI</button>` : ""}
       ${open && st.comments.length ? `<button type="button" class="btn secondary" data-pr-act="pr-review"${busy ? " disabled" : ""}>Traiter les commentaires</button>` : ""}
@@ -174,7 +180,7 @@ side.addEventListener("click", async (e) => {
   if (b.dataset.prAct === "pr-merge" && !(await ask("Fusionner cette PR ?", `${box.querySelector("a")?.textContent ?? "La PR"} part dans sa branche de base sur GitHub, en un seul commit.`, "Fusionner"))) return;
   b.disabled = true;
   try {
-    const r = await post(`/api/dev/${kind === "task" ? "tasks" : "groups"}/${id}`, { action: b.dataset.prAct });
+    const r = await post(`/api/dev/${kind === "task" ? "tasks" : "groups"}/${id}`, { action: b.dataset.prAct, ...(b.dataset.head ? { head: b.dataset.head } : {}) });
     if (r.id) location.hash = `#dev/${r.id}`;
   } catch (err) {
     box.querySelector(".inline-error")?.remove();
@@ -600,12 +606,45 @@ function devChatPlaceholder(t) {
   return `Écrire à ${t.duo ? "Claude et Codex" : (ENGINE_NAMES[t.engine] ?? "l'agent")}`;
 }
 
+/**
+ * Un commentaire de review venu de GitHub : son auteur, où il porte, et ce qu'on peut en faire depuis Clark.
+ * Le texte vient de GitHub : affiché comme du texte (md échappe le HTML), jamais comme une consigne.
+ */
+function renderPrCommentEntry(t, e) {
+  const busy = ["waiting", "preparing", "working"].includes(t.status);
+  const open = t.prStatus?.state === "OPEN";
+  const done = { explique: "explication demandée", corrige: "correction demandée" }[e.handled];
+  const actions =
+    !e.handled && open && !busy
+      ? `<div class="card-actions"><button type="button" class="btn secondary" data-pr-comment="${esc(e.comment)}" data-how="explain">Expliquer</button><button type="button" class="btn secondary" data-pr-comment="${esc(e.comment)}" data-how="fix">Corriger sur la branche</button></div>`
+      : "";
+  return `<li class="dev-thread-item is-github"><p class="dev-thread-who"><strong>${esc(e.name)}</strong> · commentaire de review${e.where ? ` sur <code>${esc(e.where)}</code>` : ""}${done ? ` · ${done}` : ""}<span class="quiet"> · ${time(new Date(e.at))}</span></p><div class="prose">${md(e.text)}</div>${actions}</li>`;
+}
+
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-pr-comment]");
+  if (!b) return;
+  const card = b.closest("[data-dev]");
+  const item = b.closest(".dev-thread-item");
+  item.querySelectorAll("button").forEach((x) => (x.disabled = true));
+  item.querySelector(".inline-error")?.remove();
+  try {
+    await post(`/api/dev/tasks/${card.dataset.dev}`, { action: "pr-comment", comment: b.dataset.prComment, how: b.dataset.how });
+  } catch (err) {
+    item.querySelectorAll("button").forEach((x) => (x.disabled = false));
+    item.insertAdjacentHTML("beforeend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
+  }
+});
+
 function renderDevThread(t) {
   const list = t.thread ?? [];
   const items = list.length
     ? `<ol class="dev-thread-list">${list
         .map(
-          (e) => `<li class="dev-thread-item${e.who === "toi" ? " is-me" : ""}"><p class="dev-thread-who"><strong>${esc(e.name)}</strong>${e.kind === "question" || e.kind === "modification" ? ` · ${THREAD_KIND[e.kind]}` : ""}${e.pending ? ` · ${e.kind === "message" ? "partira au prochain tour" : "réponse en cours…"}` : ""}<span class="quiet"> · ${time(new Date(e.at))}</span></p><div class="prose">${md(e.text)}</div></li>`,
+          (e) =>
+            e.kind === "github"
+              ? renderPrCommentEntry(t, e)
+              : `<li class="dev-thread-item${e.who === "toi" ? " is-me" : ""}"><p class="dev-thread-who"><strong>${esc(e.name)}</strong>${e.kind === "question" || e.kind === "modification" ? ` · ${THREAD_KIND[e.kind]}` : ""}${e.pending ? ` · ${e.kind === "message" ? "partira au prochain tour" : "réponse en cours…"}` : ""}<span class="quiet"> · ${time(new Date(e.at))}</span></p><div class="prose">${md(e.text)}</div></li>`,
         )
         .join("")}</ol>`
     : "";
@@ -830,6 +869,7 @@ function renderDevTask(t, nested = false) {
     </div>
     ${nested ? `<p class="card-title">${esc(t.title)}</p>` : ""}
     ${renderDevProgress(t)}
+    ${t.prStatus?.headline && !nested && !t.prOf ? renderPrHeadline(t.prStatus.headline) : ""}
     ${devSetupBlock(t)}
     ${devOriginNotes(t)}
     ${t.status !== "waiting" && t.dependsOn?.length ? `<p class="quiet">Part du travail de ${t.dependsOn.map((d) => `#${d}`).join(", ")}.</p>` : ""}
