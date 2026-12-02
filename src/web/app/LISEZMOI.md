@@ -21,3 +21,4 @@ Le code qui s'exécute au chargement (écouteurs, démarrage) doit venir après 
 - `30-barre.js` : la barre de gauche : le menu « Plus » (Agents, Journal, Idées, Calendrier, Terminal, Santé), sa place, la section active, et le total des nombres sur « Plus ».
 - `31-bulles.js` : les bulles de la conversation (Réglages › Toi et Clark) : couleur et opacité des tiennes et de celles de Clark, arrondi, espace entre les messages ; gardées sur l'appareil, l'encre du texte calculée pour rester lisible.
 - `33-largeur-barre.js` : la largeur de la barre de gauche, réglable en tirant sur son bord droit (souris, doigt, flèches au clavier ; double-clic pour revenir), gardée sur cet appareil.
+- `34-fiche-echec.js` : la fiche d'échec d'une exécution d'automatisation (dernière étape réussie, première erreur bloquante, journal assaini, autres échecs de même cause), ouverte depuis « Dernières exécutions ».

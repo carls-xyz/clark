@@ -43,6 +43,7 @@ import { verdictOf } from "../core/initiative-loop.ts";
 import { accessRules, cameFromAfar, refusal, tailscaleInfo } from "./access.ts";
 import type { Message } from "../core/conversation.ts";
 import { launchAutomation } from "../scheduler/automation-run.ts";
+import { failureCard, hasFailureCard } from "../scheduler/failure-card.ts";
 import { TEAM_LABEL } from "../core/team.ts";
 import { describeStep, stepView, uncertainSteps } from "../tasks/journal.ts";
 import { teamView } from "./team-view.ts";
@@ -666,6 +667,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
           task: r.task_id ? (journal.get(r.task_id)?.status ?? null) : null,
           taskId: r.task_id,
           dev: r.dev_task_id ? { id: r.dev_task_id, status: store.dev.get(r.dev_task_id)?.status ?? null } : null,
+          // En échec ou interrompue : sa fiche se lit à part (/api/automations/runs/:id/fiche).
+          fiche: hasFailureCard(store.db, r),
         })),
       };
     }),
@@ -1071,6 +1074,12 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       if (patch) {
         const text = await devPatch(hub, Number(patch[1])).catch((err) => `Diff indisponible : ${err instanceof Error ? err.message : String(err)}`);
         return text === null ? json(res, 404, { error: "Copie introuvable (tâche décidée ?)" }) : json(res, 200, { patch: text });
+      }
+      // Fiche d'échec d'une exécution d'automatisation : données assainies côté serveur (src/scheduler/failure-card.ts).
+      const fiche = path.match(/^\/api\/automations\/runs\/(\d+)\/fiche$/);
+      if (fiche) {
+        const card = failureCard(store.db, Number(fiche[1]));
+        return card ? json(res, 200, card) : json(res, 404, { error: "Pas de fiche : exécution introuvable, ou pas en échec." });
       }
       const detail = path.match(/^\/api\/tasks\/(\d+)$/);
       if (detail) {
