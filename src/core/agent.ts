@@ -287,6 +287,7 @@ export function failMidRun(journal: TaskJournal, taskId: number, err: unknown, a
     ? "la conversation est devenue trop longue pour ton abonnement Claude (le mode « 1M » demande des crédits payants) ; je repars d'un fil résumé"
     : raw;
   console.error(`[clark] tâche ${taskId} interrompue :`, err);
+  journal.setEndReason(taskId, "error", attempt);
   const uncertain = uncertainSteps(journal.steps(taskId));
   if (uncertain.length) {
     const text = `Je me suis arrêté sur une erreur (${reason}).\n\nCette écriture a peut-être déjà eu lieu :\n${uncertain.map((s) => `- ${describeStep(s)}`).join("\n")}\n\nJe ne la refais pas sans toi. Si tu reprends, je vérifie d'abord son effet.`;
