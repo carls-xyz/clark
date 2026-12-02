@@ -157,7 +157,7 @@ test("projet : fichiers à copier (ignorés par git, jamais un secret), commande
   writeFileSync(join(repo, "config/local.json"), '{"port":3000}\n');
   sh(repo, "add", ".");
   sh(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x");
-  const project = { id: 1, name: "p", path: repo, base_branch: "main", test_command: null, default_engine: null, default_model: null, default_effort: null, setup_command: "echo prêt && echo trace > trace-setup.txt", copy_paths: JSON.stringify(["config/local.json"]), preview_command: null, preview_path: null, created_at: "" };
+  const project = { id: 1, name: "p", path: repo, base_branch: "main", test_command: null, default_engine: null, default_model: null, default_effort: null, setup_command: "echo prêt && echo trace > trace-setup.txt", copy_paths: JSON.stringify(["config/local.json"]), preview_command: null, preview_path: null, auto_merge: null, created_at: "" };
   assert.match((await validateCopyPaths(project, ["app.txt"]))!, /suivi par git/);
   assert.match((await validateCopyPaths(project, ["config/absent.json"]))!, /n'existe pas/);
   assert.equal(await validateCopyPaths(project, ["config/local.json"]), null);
