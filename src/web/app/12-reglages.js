@@ -3,7 +3,7 @@
 // Rubriques rangées par usage (ce que l'utilisateur veut régler), pas par technique.
 // [clé, titre, ce qu'elle contient, sections affichées]
 const SETTINGS_TABS = [
-  ["toi", "Toi et Clark", "apparence, personnalité, voix, notifications", ["appearance", "personality", "voice", "notify", "set-conversations"]],
+  ["toi", "Toi et Clark", "apparence, personnalité, voix, notifications", ["appearance", "bubbles", "personality", "voice", "notify", "set-conversations"]],
   ["seul", "Ce qu'il fait seul", "autonomie, veilles, automatisations", ["autonomy", "set-veille", "auto"]],
   ["moteurs", "Moteurs", "Claude, Codex, modèle, quotas", ["engines", "set-moteurs"]],
   ["connexions", "Connexions", "Google, Telegram, Obsidian, outils…", ["connections", "mcp", "plugins"]],
@@ -48,6 +48,7 @@ function renderSettingsPage() {
     ...typing.map((f) => `[data-command="${f.closest("[data-command]").dataset.command}"] [data-command-run]`),
   ]);
   for (const id of openAutoRuns) root.querySelector(`[data-automation="${id}"] .auto-runs`)?.setAttribute("open", "");
+  paintCustomDots(root, readBubbles());
   applySettingsFilter(tab);
   scroller.scrollTop = scrolled;
 }
@@ -69,6 +70,7 @@ side.addEventListener(
 /** Les mots qu'on tape pour une section sans qu'ils soient écrits dedans. */
 const SECTION_KEYWORDS = {
   appearance: "theme sombre clair couleur mode nuit mascotte",
+  bubbles: "bulles messages conversation couleur opacite transparence arrondi rayon coins espacement apparence",
   autonomy: "autonomie autonome decider seul decisions veille agir lancer equipe objectif souvenirs plafond resume soir",
   general: "veille heartbeat brief matin parallele agents silencieux sandbox bac a sable moteur principal",
   notify: "notifications alertes heures calmes silence telegram imessage",
@@ -226,6 +228,7 @@ function buildGeneral() {
       </div>
     </div>`,
   );
+  html += section("bubbles", "Bulles de la conversation", "", buildBubbles());
   const list = (state.settings ?? []).filter((x) => x.section !== "Autonomie");
   // Chaque groupe de réglages devient sa propre section, rangée dans la rubrique où on la cherche.
   const GROUPS = {
@@ -292,9 +295,11 @@ side.addEventListener("change", (e) => {
     } catch {}
     if (t.value === "system") delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = t.value;
+    applyBubbles();
     void renderBackground();
     return;
   }
+  if (onBubbleInput(t)) return;
   if (t.matches("[data-fond-choice]")) {
     bgWrite(BG_KEY, t.value === "uni" ? null : t.value);
     const card = t.closest("[data-setting-row]");
