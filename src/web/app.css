@@ -9757,6 +9757,65 @@ ui-select-content.skin-menu {
   color: var(--accent-text, var(--text));
 }
 
+/* ── Barre de gauche : largeur réglable en tirant sur son bord droit ───── */
+
+.nav-resize {
+  display: none;
+}
+
+@media (min-width: 901px) {
+  .sidebar {
+    position: relative;
+  }
+
+  /* Zone de prise de 8px à cheval sur la bordure ; seul un trait de 2px se marque. */
+  .nav-resize {
+    display: block;
+    position: absolute;
+    top: 0;
+    right: -4px;
+    bottom: 0;
+    z-index: 5;
+    width: 8px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .nav-resize::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 2px;
+    background: transparent;
+  }
+
+  .nav-resize:hover::after,
+  .nav-resize[data-dragging]::after {
+    background: var(--line-strong);
+  }
+
+  .nav-resize:focus-visible {
+    outline: none;
+  }
+
+  .nav-resize:focus-visible::after {
+    background: var(--focus);
+  }
+
+  /* Pendant le glissé : le curseur ne change pas en survolant la page, le texte ne se sélectionne pas. */
+  .app[data-nav-resizing] {
+    cursor: col-resize;
+    user-select: none;
+  }
+
+  .app[data-nav="rail"] .nav-resize,
+  .app[data-nav="closed"] .nav-resize {
+    display: none;
+  }
+}
+
 /* ── Bulles de la conversation (Réglages › Toi et Clark) : aperçu et réglages fins ── */
 
 .bulle-apercu {
