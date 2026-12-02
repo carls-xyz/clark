@@ -101,7 +101,7 @@ function renderAutomations(list) {
         <p class="auto-prompt" title="${esc(a.prompt)}">${esc(a.prompt)}</p>
         ${
           a.runs?.length
-            ? `<details class="goal-log auto-runs"><summary>Dernières exécutions (${a.runs.length})</summary><ul class="auto-run-list">${a.runs
+            ? `<details class="goal-log auto-runs"${ficheOpenIn(a.runs) ? " open" : ""}><summary>Dernières exécutions (${a.runs.length})</summary><ul class="auto-run-list">${a.runs
                 .map((r) => {
                   const when = `${shortDate(r.at)} ${time(parseDate(r.at))}${r.manual ? " · à la main" : ""}`;
                   const what =
@@ -118,7 +118,9 @@ function renderAutomations(list) {
                               : r.phase === "launching"
                                 ? "lancement en cours…"
                                 : "lancée";
-                  return `<li><span class="quiet">${when}</span><span>${what}</span></li>`;
+                  // Fiche d'échec (34-fiche-echec.js) : dernière étape réussie, erreur, journal, même cause ailleurs.
+                  const fiche = r.fiche ? ` <button type="button" class="link" data-fiche="${r.id}" aria-expanded="${ficheOpen.has(r.id)}">${ficheOpen.has(r.id) ? "Fermer la fiche" : "Fiche"}</button>` : "";
+                  return `<li><span class="quiet">${when}</span><span>${what}${fiche}</span>${renderFicheSlot(r.id)}</li>`;
                 })
                 .join("")}</ul></details>`
             : ""

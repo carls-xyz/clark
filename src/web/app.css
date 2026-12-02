@@ -4761,6 +4761,50 @@ ui-dialog-content.palette:not([hidden]) {
   gap: 8px;
 }
 
+/* Fiche d'échec d'une exécution (34-fiche-echec.js), sous sa ligne, sur toute la largeur. */
+.auto-run-list .fiche-echec {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+}
+
+.fiche-echec p,
+.fiche-echec dl,
+.fiche-echec ol,
+.fiche-echec ul {
+  margin: 0;
+}
+
+.fiche-state {
+  font-weight: 600;
+}
+
+.fiche-facts {
+  display: grid;
+  gap: 4px;
+}
+
+.fiche-facts dt {
+  font-weight: 600;
+}
+
+.fiche-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.fiche-log,
+.fiche-group {
+  display: grid;
+  gap: 2px;
+  padding-left: 1.2em;
+  overflow-wrap: anywhere;
+}
+
 /* ── Historique des automatisations : bandeau de synthèse, puis la liste ── */
 
 /* Couleurs des issues : en appui du texte, jamais seules. Bandeau sombre dans les deux thèmes. */
