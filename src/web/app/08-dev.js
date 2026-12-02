@@ -143,6 +143,7 @@ function renderPrStatus(kind, id, url, st, followUps = []) {
   return `<div class="pr-box" data-pr="${kind}:${id}" data-state="${st.state}">
     <p class="card-note">Pull request ${link} · <strong>${prStateText[st.state] ?? st.state}</strong>${st.draft ? " · brouillon" : ""}${st.reviewDecision && reviewText[st.reviewDecision] ? ` · ${reviewText[st.reviewDecision]}` : ""}</p>
     ${open ? `<p class="pr-ci${fail.length ? " bad" : ""}">${ci}</p>` : ""}
+    ${open && st.conflict ? `<p class="pr-ci bad">En conflit avec ${esc(st.base ?? "sa base")} : GitHub ne peut pas la fusionner.</p>` : ""}
     ${st.error ? `<p class="quiet">Dernière lecture en échec : ${esc(st.error)}</p>` : ""}
     ${
       st.comments.length
@@ -153,6 +154,7 @@ function renderPrStatus(kind, id, url, st, followUps = []) {
     }
     ${followUps.length ? `<ul class="link-list pr-follow">${followUps.map((f) => `<li><a href="#dev/${f.id}"><span class="dot" data-s="${f.status === "review" ? "review" : f.status === "accepted" ? "done" : "wait"}"></span><span class="ll-label">${esc(f.title)}</span><span class="quiet">${devStatus[f.status] ?? f.status}</span></a></li>`).join("")}</ul>` : ""}
     <div class="card-actions">
+      ${open && st.conflict ? `<button type="button" class="btn secondary" data-pr-act="pr-conflict"${busy ? " disabled" : ""}>Résoudre le conflit</button>` : ""}
       ${open && fail.length ? `<button type="button" class="btn secondary" data-pr-act="pr-ci"${busy ? " disabled" : ""}>Corriger la CI</button>` : ""}
       ${open && st.comments.length ? `<button type="button" class="btn secondary" data-pr-act="pr-review"${busy ? " disabled" : ""}>Traiter les commentaires</button>` : ""}
       ${open ? `<button type="button" class="btn ghost" data-pr-act="pr-refresh">Actualiser</button>` : ""}

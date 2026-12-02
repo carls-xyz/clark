@@ -137,7 +137,11 @@ export class Terminal {
     this.runs.push(run);
     if (this.runs.length > 50) this.runs.splice(0, this.runs.length - 50);
     // Le dossier d'arrivée est relevé à la fin (pour suivre « cd »), puis le code de sortie est rendu.
-    const script = `${text}\n__clark_rc=$?\nprintf '\\n${CWD_MARK}%s\\036' "$PWD"\nexit $__clark_rc`;
+    // Une commande de Clark tourne en sh standard (emulate sh) : elle est écrite comme pour bash, et sous zsh
+    // une variable nommée « path » (for path in …) écraserait PATH : plus de git ni de rm après la première boucle.
+    // Celles que l'utilisateur tape gardent son zsh tel quel.
+    const prelude = opts.by === "clark" && /zsh$/.test(loginShell()) ? "emulate sh\n" : "";
+    const script = `${prelude}${text}\n__clark_rc=$?\nprintf '\\n${CWD_MARK}%s\\036' "$PWD"\nexit $__clark_rc`;
     const child = spawn(loginShell(), ["-l", "-c", script], { cwd, env: shellEnv(), stdio: ["ignore", "pipe", "pipe"], detached: true });
     this.procs.set(run.id, child);
     let raw = "";

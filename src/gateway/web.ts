@@ -243,6 +243,8 @@ const prView = (s: PrStatus) => ({
   draft: s.draft,
   number: s.number,
   reviewDecision: s.reviewDecision,
+  conflict: s.mergeable === "CONFLICTING",
+  base: s.base ?? null,
   checks: s.checks,
   comments: s.comments.slice(-20),
   fresh: s.comments.filter((c) => !s.seen.includes(c.id)).length,
@@ -1708,7 +1710,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         const st = await refreshPr(hub, { kind, id }, { notify: false });
         return st ? json(res, 200, { ok: true }) : json(res, 404, { error: "Pas de PR ici." });
       }
-      const r = await fixPr(hub, { kind, id }, action === "pr-ci" ? "ci" : "review");
+      const r = await fixPr(hub, { kind, id }, action === "pr-ci" ? "ci" : action === "pr-conflict" ? "conflict" : "review");
       if (r === "missing") return json(res, 404, { error: "Pas de PR ici." });
       if ("error" in r) return json(res, 400, r);
       return json(res, 201, r);
@@ -1823,7 +1825,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       if (body.action === "integrate") return devReply(await integrateGroup(hub, id));
       if (body.action === "discard") return devReply(discardGroup(hub, id));
       if (body.action === "pr") return devReply(await openPullRequest(hub, "group", id, { title: String(body.title ?? ""), body: String(body.body ?? "") }));
-      if (["pr-refresh", "pr-ci", "pr-review", "pr-seen"].includes(String(body.action))) return prAction("group", id, String(body.action));
+      if (["pr-refresh", "pr-ci", "pr-review", "pr-conflict", "pr-seen"].includes(String(body.action))) return prAction("group", id, String(body.action));
       throw new HttpError(400, "Action inconnue");
     }
     const devTask = path.match(/^\/api\/dev\/tasks\/(\d+)$/);
@@ -1886,7 +1888,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       }
       if (body.action === "review") return devReply(sendReviewComments(hub, id));
       if (body.action === "restore") return devReply(await restoreDevRound(hub, id, Number(body.round)));
-      if (["pr-refresh", "pr-ci", "pr-review", "pr-seen"].includes(String(body.action))) return prAction("task", id, String(body.action));
+      if (["pr-refresh", "pr-ci", "pr-review", "pr-conflict", "pr-seen"].includes(String(body.action))) return prAction("task", id, String(body.action));
       if (body.action === "retry") {
         const side = readSide(body);
         if (!side) throw new HttpError(400, "Modèle inconnu pour ce moteur.");
