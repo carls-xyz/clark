@@ -560,10 +560,13 @@ export function createCodexEngine(
       text = finalText || lastText || "(pas de réponse)";
     } else if (result.status === "interrupted") {
       status = "failed";
-      text = wasStopped(taskId) ? "Arrêté à ta demande avant la fin." : "Je me suis arrêté avant la fin. Dis-moi si je continue.";
+      const stopped = wasStopped(taskId);
+      text = stopped ? "Arrêté à ta demande avant la fin." : "Je me suis arrêté avant la fin. Dis-moi si je continue.";
+      journal.setEndReason(taskId, stopped ? "stopped" : "interrupted", run.attempt);
     } else {
       status = "failed";
       text = `Codex a échoué : ${result.error ?? "raison inconnue"}`;
+      journal.setEndReason(taskId, "error", run.attempt);
     }
     text = note + text.trim();
     if (!(run.keepOpen && status === "done")) journal.finish(taskId, status, text, 0, run.attempt);
