@@ -101,3 +101,11 @@ test("terminal : Clark ne propose pas de commande quand tu écris depuis Telegra
   await until(() => store.terminal.pending().length === 1);
   store.terminal.expireStale();
 });
+
+test("terminal : une commande de Clark qui boucle sur « path » garde ses outils (zsh lie path à PATH)", async () => {
+  const t = new Terminal({ cwd: tmpdir() });
+  const a = t.run("for path in a b; do :; done\ncommand -v ls >/dev/null && echo outils-ok", { by: "clark", cwd: tmpdir() }) as TerminalRun;
+  await done(t, a.id);
+  assert.equal(a.status, "done", a.output);
+  assert.equal(a.output, "outils-ok");
+});
