@@ -6,6 +6,8 @@ import { browserAction, browserStepInput, browserStepOutput, type BrowserStepRow
 
 export type TaskStatus = "queued" | "running" | "done" | "failed" | "needs_check" | "abandoned";
 /** verified : écriture incertaine dont l'effet a été vérifié par une reprise en lecture seule. */
+/** Fin d'une tentative, notée par le moteur (voir setEndReason). */
+export type EndReason = "interrupted" | "stopped" | "error";
 export type StepStatus = "awaiting_approval" | "denied" | "expired" | "running" | "done" | "error" | "verified";
 
 export type Task = {
@@ -110,6 +112,9 @@ export class TaskJournal {
     // Fin de tour signalée par l'agent : « quiet » (rien de neuf) ou « failed » (raison dans outcome_note).
     this.addColumn("tasks", "outcome", "TEXT");
     this.addColumn("tasks", "outcome_note", "TEXT");
+    // Comment le moteur a fini la tentative : interrupted (coupé avant la fin), stopped (arrêté à ta demande),
+    // error (erreur du moteur). NULL pour les anciennes tâches et les fins sans signal : la fiche d'échec relit alors le texte.
+    this.addColumn("tasks", "end_reason", "TEXT");
     this.redactOldBrowserSteps();
   }
 
@@ -283,8 +288,18 @@ export class TaskJournal {
   /** Nouvelle tentative pour cette tâche : son identifiant devient le seul accepté. */
   startAttempt(id: number): string {
     const attempt = randomUUID();
-    this.db.prepare("UPDATE tasks SET attempt = ? WHERE id = ?").run(attempt, id);
+    this.db.prepare("UPDATE tasks SET attempt = ?, end_reason = NULL WHERE id = ?").run(attempt, id);
     return attempt;
+  }
+
+  /** La cause de fin donnée par le moteur ; avec `attempt`, seulement pour la tentative en cours. */
+  setEndReason(id: number, reason: EndReason, attempt?: string | null) {
+    this.db.prepare("UPDATE tasks SET end_reason = ?1 WHERE id = ?2 AND (?3 IS NULL OR attempt = ?3)").run(reason, id, attempt ?? null);
+  }
+
+  endReason(id: number): EndReason | null {
+    const r = (this.db.prepare("SELECT end_reason FROM tasks WHERE id = ?").get(id) as { end_reason: string | null } | undefined)?.end_reason;
+    return r === "interrupted" || r === "stopped" || r === "error" ? r : null;
   }
 
   setEngine(id: number, engine: string) {

@@ -62,6 +62,9 @@ export type AutomationRun = {
   created_at: string;
 };
 
+/** Début de la note d'une exécution coupée par un arrêt de Clark (recoverInterrupted) : relu par la fiche d'échec. */
+export const INTERRUPTED_RUN_NOTE = "Interrompue par un arrêt de Clark";
+
 /** Fil propre d'une automatisation (« own ») : en dehors des fils des objectifs et du dev. */
 export const AUTOMATION_CHAT_BASE = 5_000_000;
 /** Le fil d'une automatisation : le sien (chat_id), ou l'ancien calcul pour une ligne d'avant la colonne. */
@@ -382,7 +385,7 @@ export class Automations {
       .all() as (AutomationRun & { name: string })[];
     for (const r of cut) {
       const when = r.phase === "precheck" ? "pendant la pré-vérification" : "avant la création de sa tâche";
-      this.db.prepare("UPDATE automation_runs SET status = 'failed', phase = NULL, note = ? WHERE id = ?").run(`Interrompue par un arrêt de Clark ${when}. Relancée si elle est encore dans les temps.`, r.id);
+      this.db.prepare("UPDATE automation_runs SET status = 'failed', phase = NULL, note = ? WHERE id = ?").run(`${INTERRUPTED_RUN_NOTE} ${when}. Relancée si elle est encore dans les temps.`, r.id);
       // L'occurrence rendue : le planificateur la relance s'il est encore temps (délai de rattrapage).
       if (r.slot) this.db.prepare("UPDATE automations SET last_slot = NULL WHERE id = ? AND last_slot = ?").run(r.automation_id, r.slot);
     }
