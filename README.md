@@ -2,6 +2,8 @@
 
 Un agent personnel qui tourne sur Mac. On lui parle depuis une interface web locale ou sur Telegram. Il répartit le travail entre plusieurs agents spécialisés, garde une mémoire, et demande un accord avant toute action qui sort de la machine.
 
+Clark tourne sur un Mac ou sur un serveur Linux (Ubuntu 24.04) : voir [docs/GUIDE.md](docs/GUIDE.md).
+
 ## Fonctions
 
 - **Équipe d'agents** : recherche, rédaction, relecture, contenu et code, coordonnés par Clark.
