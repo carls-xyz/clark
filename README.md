@@ -41,3 +41,11 @@ Ensuite, ouvrir http://localhost:4310 et connecter un moteur dans Réglages › 
 Le détail est dans le [mode d'emploi](docs/GUIDE.md), la suite dans la [feuille de route](ROADMAP.md).
 
 Développé avec l'aide de Claude Code.
+
+## Première mission
+
+Pour un premier essai sur un projet, écrire à Clark :
+
+```text
+Résume ce projet en trois phrases et suggère une première tâche à lui confier.
+```
