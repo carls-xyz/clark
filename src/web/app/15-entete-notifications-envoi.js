@@ -284,7 +284,7 @@ $("#conv-search").addEventListener("input", (e) => {
   if (state) renderThreads();
 });
 
-// « + » : la fenêtre « Nouvelle conversation » (33-nouvelle-conversation.js).
+// « + » : la fenêtre « Nouvelle conversation » (34-nouvelle-conversation.js).
 $("#new-conversation").addEventListener("click", () => openNewConversation());
 
 // Le choix du projet n'apparaît que pour une tâche dev.

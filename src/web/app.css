@@ -605,7 +605,7 @@ kbd {
 }
 
 .msg {
-  margin: 0 0 20px;
+  margin: 0 0 var(--msg-gap, 20px);
 }
 
 .msg.user {
@@ -5610,8 +5610,9 @@ ui-menu-separator {
   align-items: start;
 }
 
+/* Dans une série, les réponses se rapprochent : 8 px sur les 20 de départ, en proportion si tu changes l'espace. */
 .msg.clark.cont {
-  margin-top: -12px;
+  margin-top: calc(var(--msg-gap, 20px) * -0.6);
 }
 
 .msg-avatar {
@@ -5641,9 +5642,20 @@ ui-menu-separator {
   display: inline-block;
   max-width: 100%;
   padding: 12px 16px;
-  border-radius: var(--r-tag) var(--r-card) var(--r-card) var(--r-card);
-  background: var(--surface);
+  border-radius: min(var(--r-tag), var(--bulle-r, var(--r-card))) var(--bulle-r, var(--r-card)) var(--bulle-r, var(--r-card)) var(--bulle-r, var(--r-card));
+  background: var(--bulle-clark-bg, var(--surface));
+  color: var(--bulle-clark-text, inherit);
   border: 1px solid var(--line);
+}
+
+/* Sur une bulle de couleur choisie, liens et code prennent l'encre de la bulle (31-bulles.js). */
+.msg.clark .prose a {
+  color: var(--bulle-clark-link, var(--accent-text));
+}
+
+.msg.clark .prose :not(pre) > code,
+.msg.clark .prose pre {
+  background: var(--bulle-clark-code, var(--surface-2));
 }
 
 .msg.clark.cont .meta {
@@ -5651,9 +5663,9 @@ ui-menu-separator {
 }
 
 .msg.user .bubble {
-  border-radius: var(--r-card) var(--r-card) var(--r-tag) var(--r-card);
-  background: var(--accent);
-  color: #fff;
+  border-radius: var(--bulle-r, var(--r-card)) var(--bulle-r, var(--r-card)) min(var(--r-tag), var(--bulle-r, var(--r-card))) var(--bulle-r, var(--r-card));
+  background: var(--bulle-toi-bg, var(--accent));
+  color: var(--bulle-toi-text, #fff);
 }
 
 @media (hover: hover) {
@@ -9445,8 +9457,9 @@ ui-menu-separator {
   --sp-section: 32px;
 }
 
-/* Un texte, une liste ou un dépliant suivi de ses boutons : jamais collés. */
-:is(p, ul, ol, .prose, .quiet, .card-note, .auto-meta, .dash-goals, details) + :is(.btn, .card-actions, form) {
+/* Un texte, une liste ou un dépliant suivi de ses boutons : jamais collés. Pas dans une rangée de
+   boutons (« C'était utile ? Utile · Pas utile ») : là, ils sont côte à côte et le bouton descendrait. */
+:is(p, ul, ol, .prose, .quiet, .card-note, .auto-meta, .dash-goals, details) + :is(.btn, .card-actions, form):not(.card-actions > *) {
   margin-top: var(--sp-block);
 }
 
@@ -9842,4 +9855,179 @@ ui-select-content.skin-menu {
   background: var(--surface-2);
   color: var(--text);
   outline: none;
+||||||| 439f593
+/* ── Barre de gauche : largeur réglable en tirant sur son bord droit ───── */
+
+.nav-resize {
+  display: none;
+}
+
+@media (min-width: 901px) {
+  .sidebar {
+    position: relative;
+  }
+
+  /* Zone de prise de 8px à cheval sur la bordure ; seul un trait de 2px se marque. */
+  .nav-resize {
+    display: block;
+    position: absolute;
+    top: 0;
+    right: -4px;
+    bottom: 0;
+    z-index: 5;
+    width: 8px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .nav-resize::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 2px;
+    background: transparent;
+  }
+
+  .nav-resize:hover::after,
+  .nav-resize[data-dragging]::after {
+    background: var(--line-strong);
+  }
+
+  .nav-resize:focus-visible {
+    outline: none;
+  }
+
+  .nav-resize:focus-visible::after {
+    background: var(--focus);
+  }
+
+  /* Pendant le glissé : le curseur ne change pas en survolant la page, le texte ne se sélectionne pas. */
+  .app[data-nav-resizing] {
+    cursor: col-resize;
+    user-select: none;
+  }
+
+  .app[data-nav="rail"] .nav-resize,
+  .app[data-nav="closed"] .nav-resize {
+    display: none;
+  }
+}
+
+/* ── Bulles de la conversation (Réglages › Toi et Clark) : aperçu et réglages fins ── */
+
+.bulle-apercu {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--bg);
+}
+
+.bulle-apercu .msg:last-child {
+  margin-bottom: 0;
+}
+
+.bulle-row {
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+
+.bulle-sub {
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.bulle-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex: 0 1 280px;
+  min-width: 0;
+}
+
+.bulle-range input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.bulle-range output {
+  flex: none;
+  min-width: 5ch;
+  font: 400 var(--fs-small) var(--font);
+  color: var(--text-2);
+  text-align: right;
+}
+
+/* « Neutre » ici, c'est le papier de la bulle : gris clair en clair, gris sombre en sombre. */
+.bulle-dot[data-couleur="neutre"] {
+  background: var(--surface-2);
+}
+
+[data-bulle-dot="clark"][data-couleur="neutre"] {
+  background: var(--surface);
+}
+
+/* « Autre couleur » : une pastille « + » ; le sélecteur natif, transparent, la recouvre pour recevoir le clic. */
+.bulle-custom-dot {
+  display: grid;
+  place-items: center;
+  font: 500 14px / 1 var(--font);
+  color: var(--text-2);
+  border-style: dashed;
+}
+
+.bulle-custom-dot.is-set {
+  color: transparent;
+  border-style: solid;
+}
+
+.fond-swatch.bulle-custom input[type="color"] {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.bulle-custom input[type="color"][data-on] + .bulle-custom-dot {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text);
+}
+
+.bulle-custom input[type="color"]:focus-visible + .bulle-custom-dot {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.bulle-reset {
+  justify-content: flex-end;
+}
+
+.bulle-reset[hidden] {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .bulle-row > .set-text,
+  .bulle-row > .set-label {
+    flex: 1 0 100%;
+  }
+
+  .bulle-range {
+    flex: 1 1 100%;
+  }
+
+  .bulle-reset {
+    justify-content: stretch;
+  }
+
+  .bulle-reset .btn {
+    width: 100%;
+  }
 }
