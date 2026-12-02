@@ -4,7 +4,7 @@
 // [clé, titre, ce qu'elle contient, sections affichées]
 const SETTINGS_TABS = [
   ["toi", "Toi et Clark", "apparence, personnalité, voix, notifications", ["appearance", "bubbles", "personality", "voice", "notify", "set-conversations"]],
-  ["seul", "Ce qu'il fait seul", "autonomie, veilles, automatisations", ["autonomy", "set-veille", "auto"]],
+  ["seul", "Ce qu'il fait seul", "autonomie, veilles, automatisations", ["autonomy", "set-veille", "auto", "auto-hist"]],
   ["moteurs", "Moteurs", "Claude, Codex, modèle, quotas", ["engines", "set-moteurs"]],
   ["connexions", "Connexions", "Google, Telegram, Obsidian, outils…", ["connections", "mcp", "plugins"]],
   ["code", "Code", "projets, agents de code, relecture des PR", ["projects", "set-dev"]],
@@ -72,6 +72,7 @@ const SECTION_KEYWORDS = {
   appearance: "theme sombre clair couleur mode nuit mascotte",
   bubbles: "bulles messages conversation couleur opacite transparence arrondi rayon coins espacement apparence",
   autonomy: "autonomie autonome decider seul decisions veille agir lancer equipe objectif souvenirs plafond resume soir",
+  "auto-hist": "historique executions reussies interrompues echec duree periode automatisations",
   general: "veille heartbeat brief matin parallele agents silencieux sandbox bac a sable moteur principal",
   notify: "notifications alertes heures calmes silence telegram imessage",
   engines: "claude codex modele effort quota limite abonnement",
