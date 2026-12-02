@@ -59,7 +59,7 @@ import { designDir, type PreviewService } from "../dev/preview.ts";
 import { acceptDevTask, addProject, cancelWaitingTurn, dependsOn, devPatch, discardDevTask, isWaitingSlot, maxParallel, readDesignPick, retouchDevTask, resumeDevTask, unblockDevTask, blockedNeed, retryDevTask, restoreDevRound, runDevTests, sendReviewComments, startDevTask, type DevOutcome, prewarmCopy } from "../dev/runner.ts";
 import { discardGroup, integrateGroup, openPullRequest, prDraft, resolveGate, startDevGroup } from "../dev/groups.ts";
 import { canStop } from "../core/stops.ts";
-import { fixPr, markPrSeen, refreshPr, type PrStatus } from "../dev/pr.ts";
+import { fixPr, markPrSeen, mergeBlocker, mergePr, refreshPr, type PrStatus } from "../dev/pr.ts";
 import { issueInstruction, listIssues, readIssue } from "../dev/issues.ts";
 import { validateCopyPaths } from "../dev/project-setup.ts";
 import { applyImport, exportConfig, planImport } from "../core/config-export.ts";
@@ -238,7 +238,10 @@ const SECURITY_HEADERS: Record<string, string> = {
 };
 
 /** L'état d'une PR tel que l'interface le montre (commentaires nouveaux comptés). */
-const prView = (s: PrStatus) => ({
+// mergeBlock : pourquoi « Fusionner » est grisé (null : prête) ; autoMerge : le projet la fusionnera tout seul.
+const prView = (s: PrStatus, autoMerge = false) => ({
+  mergeBlock: mergeBlocker(s),
+  autoMerge,
   state: s.state,
   draft: s.draft,
   number: s.number,
@@ -313,7 +316,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       issue: t.issue_number ? { number: t.issue_number, url: t.issue_url } : null,
       prOf: t.pr_of,
       onPrBranch: t.existing_branch === 1,
-      prStatus: t.pr_status && !t.pr_of ? prView(JSON.parse(t.pr_status)) : null,
+      prStatus: t.pr_status && !t.pr_of ? prView(JSON.parse(t.pr_status), store.dev.project(t.project_id)?.auto_merge === "on") : null,
       followUps: t.pr_url && !t.pr_of ? store.dev.followUps(`task:${t.id}`).map((f) => ({ id: f.id, title: f.title, status: f.status })) : [],
       attempts: t.attempts ?? 1,
       compareWith: t.compare_with,
@@ -505,6 +508,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
         setup: p.setup_command,
         copy: p.copy_paths ? JSON.parse(p.copy_paths) : [],
         preview: { command: p.preview_command, path: p.preview_path },
+        autoMerge: p.auto_merge === "on",
       })),
       parallel: maxParallel(),
       // Mode design : l'aperçu ouvert (une tâche à la fois).
@@ -526,7 +530,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
         at: g.created_at,
         tasks: store.dev.groupTasks(g.id).map(devTaskView),
         issue: g.issue_number ? { number: g.issue_number, url: g.issue_url } : null,
-        prStatus: g.pr_status ? prView(JSON.parse(g.pr_status)) : null,
+        prStatus: g.pr_status ? prView(JSON.parse(g.pr_status), store.dev.project(g.project_id)?.auto_merge === "on") : null,
         followUps: g.pr_url ? store.dev.followUps(`group:${g.id}`).map((f) => ({ id: f.id, title: f.title, status: f.status })) : [],
         gates: store.dev.gates(g.id).map((x) => ({ id: x.id, question: x.question, options: x.options, tasks: x.task_ids, resolution: x.resolution })),
       })),
@@ -1710,6 +1714,12 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         const st = await refreshPr(hub, { kind, id }, { notify: false });
         return st ? json(res, 200, { ok: true }) : json(res, 404, { error: "Pas de PR ici." });
       }
+      if (action === "pr-merge") {
+        const m = await mergePr(hub, { kind, id }, "user");
+        if (m === "missing") return json(res, 404, { error: "Pas de PR ici." });
+        if ("error" in m) return json(res, 409, m);
+        return json(res, 200, { ok: true });
+      }
       const r = await fixPr(hub, { kind, id }, action === "pr-ci" ? "ci" : action === "pr-conflict" ? "conflict" : "review");
       if (r === "missing") return json(res, 404, { error: "Pas de PR ici." });
       if ("error" in r) return json(res, 400, r);
@@ -1769,7 +1779,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         if (previewCommand && !previewCommand.includes("$PORT")) return json(res, 400, { error: "La commande de l'aperçu doit utiliser $PORT (le port que Clark lui donne).", field: "previewCommand" });
         const previewPath = typeof body.previewPath === "string" ? body.previewPath.trim().replace(/^\/+/, "") : project.preview_path ?? "";
         if (previewPath.length > 200 || /[\r\n]|(^|\/)\.\.(\/|$)/.test(previewPath)) return json(res, 400, { error: "Page de l'aperçu : un chemin dans le projet.", field: "previewPath" });
-        store.dev.updateProject(id, { testCommand: test || null, defaultEngine: engine, defaultModel: model, defaultEffort: effort, setupCommand: setup || null, copyPaths: paths, previewCommand: previewCommand || null, previewPath: previewPath || null });
+        store.dev.updateProject(id, { testCommand: test || null, defaultEngine: engine, defaultModel: model, defaultEffort: effort, setupCommand: setup || null, copyPaths: paths, previewCommand: previewCommand || null, previewPath: previewPath || null, ...(typeof body.autoMerge === "boolean" ? { autoMerge: body.autoMerge } : {}) });
         return json(res, 200, { ok: true });
       }
       if (body.action === "test-command") {
@@ -1825,7 +1835,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       if (body.action === "integrate") return devReply(await integrateGroup(hub, id));
       if (body.action === "discard") return devReply(discardGroup(hub, id));
       if (body.action === "pr") return devReply(await openPullRequest(hub, "group", id, { title: String(body.title ?? ""), body: String(body.body ?? "") }));
-      if (["pr-refresh", "pr-ci", "pr-review", "pr-conflict", "pr-seen"].includes(String(body.action))) return prAction("group", id, String(body.action));
+      if (["pr-refresh", "pr-ci", "pr-review", "pr-conflict", "pr-merge", "pr-seen"].includes(String(body.action))) return prAction("group", id, String(body.action));
       throw new HttpError(400, "Action inconnue");
     }
     const devTask = path.match(/^\/api\/dev\/tasks\/(\d+)$/);
@@ -1888,7 +1898,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       }
       if (body.action === "review") return devReply(sendReviewComments(hub, id));
       if (body.action === "restore") return devReply(await restoreDevRound(hub, id, Number(body.round)));
-      if (["pr-refresh", "pr-ci", "pr-review", "pr-conflict", "pr-seen"].includes(String(body.action))) return prAction("task", id, String(body.action));
+      if (["pr-refresh", "pr-ci", "pr-review", "pr-conflict", "pr-merge", "pr-seen"].includes(String(body.action))) return prAction("task", id, String(body.action));
       if (body.action === "retry") {
         const side = readSide(body);
         if (!side) throw new HttpError(400, "Modèle inconnu pour ce moteur.");

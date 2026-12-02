@@ -10,7 +10,7 @@ import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { openPullRequest, prDraft } from "../src/dev/groups.ts";
 import { issueInstruction, listIssues, readIssue } from "../src/dev/issues.ts";
-import { fixPr, prChanges, prFixOfMission, readPr, refreshPr, type PrStatus } from "../src/dev/pr.ts";
+import { fixPr, mergeBlocker, mergePr, prChanges, prFixOfMission, readPr, refreshPr, type PrStatus } from "../src/dev/pr.ts";
 import { acceptDevTask, addProject, discardDevTask, reviewPrompt, sendReviewComments, startDevTask } from "../src/dev/runner.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
@@ -76,6 +76,7 @@ function setup() {
     }
     const css = /La CI de la PR|Relecture de Charles/.test(opts.prompt) ? ":root {\n  --muted: #595959;\n}\n\n.muted {\n  color: var(--muted);\n}\n" : ".muted {\n  color: #595959;\n}\n";
     writeFileSync(join(opts.cwd!, "style.css"), css);
+    if (/pied de page/.test(opts.prompt)) writeFileSync(join(opts.cwd!, "footer.html"), "<footer>contact</footer>\n");
     deps.journal.finish(taskId, "done", "Fait.", 0);
     return { text: "Fait.", costUsd: 0, status: "done" };
   }) as unknown as typeof executeTask;
@@ -265,4 +266,50 @@ test("PR en conflit : vue par la lecture, « Résoudre le conflit » fusionne la
   assert.ok(parents.includes(before), "la PR garde son histoire (pas de force-push)");
   assert.equal(sh(dir, "--git-dir", process.env.FAKE_GH_ORIGIN!, "show", `${after}:style.css`), ".muted {\n  color: #595959;\n  font-style: italic;\n}");
   assert.equal((await refreshPr(hub, { kind: "task", id: t.id }))!.mergeable, "MERGEABLE");
+});
+
+test("fusion d'une PR : refusée tant que la CI échoue, puis faite par Clark ; en automatique, seule une fois la CI verte", async () => {
+  const dir = repo();
+  const { store, hub, conversation } = setup();
+  const p = (await addProject(hub, { name: "fusion", path: dir })) as any;
+  const origin = process.env.FAKE_GH_ORIGIN!;
+  // Une PR ouverte par Clark, puis une correction poussée sur sa branche (le faux GitHub passe alors la CI au vert).
+  const openPr = async (instruction: string) => {
+    const t = startDevTask(hub, { projectId: p.id, instruction }) as any;
+    await until(() => store.dev.get(t.id)!.status === "review");
+    await acceptDevTask(hub, t.id);
+    assert.equal(await openPullRequest(hub, "task", t.id, prDraft(hub, "task", t.id)!), "done");
+    return { ref: { kind: "task" as const, id: t.id }, branch: store.dev.get(t.id)!.branch };
+  };
+  const pushFix = (branch: string, line: string) => {
+    sh(dir, "switch", "-q", branch);
+    writeFileSync(join(dir, `${branch.replace(/\W/g, "-")}.txt`), `${line}\n`);
+    sh(dir, "add", ".");
+    sh(dir, "commit", "-q", "-m", line);
+    sh(dir, "push", "-q", "origin", branch);
+    sh(dir, "switch", "-q", "main");
+  };
+
+  const a = await openPr("Fonce le texte secondaire");
+  const red = (await refreshPr(hub, a.ref))!;
+  assert.match(mergeBlocker(red)!, /la CI échoue \(lint\)/);
+  assert.match(((await mergePr(hub, a.ref)) as { error: string }).error, /Pas de fusion : la CI échoue/);
+  assert.equal(sh(dir, "--git-dir", origin, "rev-list", "--count", "main"), "1", "rien n'est parti sur main");
+
+  pushFix(a.branch, "correction de la CI");
+  const green = (await refreshPr(hub, a.ref))!;
+  assert.equal(mergeBlocker(green), null);
+  assert.deepEqual(await mergePr(hub, a.ref), { ok: true, number: green.number });
+  assert.equal((store.dev.get(a.ref.id)!.pr_status && JSON.parse(store.dev.get(a.ref.id)!.pr_status!).state), "MERGED");
+  assert.equal(sh(dir, "--git-dir", origin, "show", "main:style.css"), ".muted {\n  color: #595959;\n}", "le travail de la PR est sur main");
+  assert.ok(conversation.recent(OWNER_CHAT).some((m) => new RegExp(`PR #${green.number} .* fusionnée dans main`).test(m.text)));
+
+  // Fusion automatique du projet : rien tant que la CI échoue, puis Clark fusionne à la lecture suivante.
+  store.dev.updateProject(p.id, { autoMerge: true });
+  sh(dir, "pull", "-q", "origin", "main");
+  const b = await openPr("Ajoute une ligne au pied de page");
+  assert.equal((await refreshPr(hub, b.ref))!.state, "OPEN", "CI rouge : pas de fusion automatique");
+  pushFix(b.branch, "correction de la CI, encore");
+  assert.equal((await refreshPr(hub, b.ref))!.state, "MERGED");
+  assert.ok(conversation.recent(OWNER_CHAT).some((m) => /fusionnée automatiquement \(CI verte, pas de conflit\)/.test(m.text)));
 });

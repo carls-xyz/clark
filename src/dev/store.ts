@@ -199,6 +199,8 @@ export type Project = {
   preview_command: string | null;
   /** Page ouverte par l'aperçu (fichier de la copie, ou chemin sur le serveur de dev). */
   preview_path: string | null;
+  /** « on » : Clark fusionne lui-même ses PR de ce projet quand la CI est verte et qu'il n'y a pas de conflit. */
+  auto_merge: string | null;
   created_at: string;
 };
 
@@ -436,7 +438,7 @@ export class DevStore {
         created_at  TEXT NOT NULL DEFAULT (datetime('now'))
       );
     `);
-    for (const col of ["default_engine", "default_model", "default_effort", "setup_command", "copy_paths", "preview_command", "preview_path"]) {
+    for (const col of ["default_engine", "default_model", "default_effort", "setup_command", "copy_paths", "preview_command", "preview_path", "auto_merge"]) {
       const cols = db.prepare("PRAGMA table_info(projects)").all() as { name: string }[];
       if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE projects ADD COLUMN ${col} TEXT`);
     }
@@ -712,7 +714,7 @@ export class DevStore {
 
   updateProject(
     id: number,
-    p: { baseBranch?: string; testCommand?: string | null; defaultEngine?: string | null; defaultModel?: string | null; defaultEffort?: string | null; setupCommand?: string | null; copyPaths?: string[] | null; previewCommand?: string | null; previewPath?: string | null },
+    p: { baseBranch?: string; testCommand?: string | null; defaultEngine?: string | null; defaultModel?: string | null; defaultEffort?: string | null; setupCommand?: string | null; copyPaths?: string[] | null; previewCommand?: string | null; previewPath?: string | null; autoMerge?: boolean },
   ) {
     if (p.baseBranch) this.db.prepare("UPDATE projects SET base_branch = ? WHERE id = ?").run(p.baseBranch, id);
     if (p.testCommand !== undefined) this.db.prepare("UPDATE projects SET test_command = ? WHERE id = ?").run(p.testCommand?.trim() || null, id);
@@ -724,6 +726,7 @@ export class DevStore {
       ["copy_paths", p.copyPaths === undefined ? undefined : p.copyPaths?.length ? JSON.stringify(p.copyPaths) : null],
       ["preview_command", p.previewCommand],
       ["preview_path", p.previewPath],
+      ["auto_merge", p.autoMerge === undefined ? undefined : p.autoMerge ? "on" : null],
     ];
     for (const [col, v] of cols) if (v !== undefined) this.db.prepare(`UPDATE projects SET ${col} = ? WHERE id = ?`).run((typeof v === "string" ? v.trim() || null : v) as any, id);
     this.changed();
