@@ -218,6 +218,23 @@ side.addEventListener("submit", async (ev) => {
  */
 /** Dans le menu rapide : les 4 modèles les plus récents de chaque moteur (et celui choisi), le reste dans Réglages › Moteurs. */
 const MORE_MODELS = "__autres";
+
+/**
+ * Le choix du modèle : un menu dessiné par Clark (ui-sdk Select) à la place du menu natif du Mac.
+ * Même valeur que l'ancien <select> : « modèle », ou « moteur|modèle » quand il réunit toutes les IA.
+ */
+const CHECK_ICON = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>`;
+const CHEVRON_ICON = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>`;
+function modelItem(value, label, more = false) {
+  return `<ui-select-item value="${esc(value)}"${more ? ' class="model-more"' : ""}><ui-select-item-text>${esc(label)}</ui-select-item-text>${more ? "" : `<ui-select-item-indicator>${CHECK_ICON}</ui-select-item-indicator>`}</ui-select-item>`;
+}
+function modelPicker(value, items, any) {
+  return `<ui-select class="model-select" data-engine-model${any ? " data-engine-any" : ""} default-value="${esc(value)}">
+    <ui-select-label class="field-label">Modèle</ui-select-label>
+    <ui-select-trigger><button type="button" class="model-trigger"><ui-select-value></ui-select-value>${CHEVRON_ICON}</button></ui-select-trigger>
+    <ui-select-content class="model-menu" side="top" align="start" side-offset="6">${items}</ui-select-content>
+  </ui-select>`;
+}
 function shortModels(engine, chosen) {
   const list = engine.models ?? [];
   const top = list.slice(0, 4);
@@ -251,27 +268,24 @@ function renderEngine(e, { compact = false, idp = "", bare = false } = {}) {
   const connected = (state.engines ?? []).filter((x) => x.ready !== false && (x.models ?? []).length);
   const anySelect =
     compact && connected.length > 1
-      ? `<label class="field-label" for="${idp}model-${e.name}">Modèle</label>
-       <select id="${idp}model-${e.name}" data-engine-model data-engine-any>
-         ${connected
-           .map(
-             (x) => `<optgroup label="${esc(ENGINE_NAMES[x.name] ?? x.name)}">
-               <option value="${x.name}|"${x.name === e.name && !e.choice.model ? " selected" : ""}>${esc(ENGINE_NAMES[x.name] ?? x.name)} · par défaut</option>
-               ${shortModels(x, x.name === e.name ? e.choice.model : null).map((m) => `<option value="${x.name}|${esc(m.id)}"${x.name === e.name && m.id === e.choice.model ? " selected" : ""}>${esc(ENGINE_NAMES[x.name] ?? x.name)} · ${esc(m.name)}</option>`).join("")}
-             </optgroup>`,
-           )
-           .join("")}
-         <option value="${MORE_MODELS}">Autres modèles…</option>
-       </select>`
+      ? modelPicker(
+          `${e.name}|${e.choice.model ?? ""}`,
+          `${connected
+            .map(
+              (x, i) => `${i ? "<ui-select-separator></ui-select-separator>" : ""}<ui-select-group>
+                <ui-select-group-label>${esc(ENGINE_NAMES[x.name] ?? x.name)}</ui-select-group-label>
+                ${modelItem(`${x.name}|`, `${ENGINE_NAMES[x.name] ?? x.name} · par défaut`)}
+                ${shortModels(x, x.name === e.name ? e.choice.model : null).map((m) => modelItem(`${x.name}|${m.id}`, `${ENGINE_NAMES[x.name] ?? x.name} · ${m.name}`)).join("")}
+              </ui-select-group>`,
+            )
+            .join("")}<ui-select-separator></ui-select-separator>${modelItem(MORE_MODELS, "Autres modèles…", true)}`,
+          true,
+        )
       : "";
   const modelSelect = anySelect
     ? anySelect
     : models.length
-    ? `<label class="field-label" for="${idp}model-${e.name}">Modèle</label>
-       <select id="${idp}model-${e.name}" data-engine-model>
-         <option value="">${fallback}</option>
-         ${models.map((m) => `<option value="${esc(m.id)}"${m.id === e.choice.model ? " selected" : ""}>${esc(m.name)}</option>`).join("")}
-       </select>`
+    ? modelPicker(e.choice.model ?? "", `${modelItem("", fallback)}${models.map((m) => modelItem(m.id, m.name)).join("")}`, false)
     : compact
       ? ""
       : `<p class="quiet">${e.modelsError ? `Liste des modèles indisponible : ${esc(e.modelsError)}` : "Liste des modèles pas encore lue."}</p>`;
@@ -298,7 +312,8 @@ function renderEngines(list) {
 const effortTimers = new WeakMap();
 side.addEventListener("change", (e) => {
   const select = e.target.closest("[data-engine-model], [data-engine-effort]");
-  if (!select) return;
+  // Le menu des modèles est traité par son « valuechange » (plus haut) : pas un second envoi.
+  if (!select || select.tagName === "UI-SELECT") return;
   const box = select.closest("[data-engine]");
   if (select.type === "range") {
     clearTimeout(effortTimers.get(box));
@@ -309,21 +324,33 @@ side.addEventListener("change", (e) => {
   void saveEngineChoice(box, select);
 });
 
-async function saveEngineChoice(box, select) {
-  // « Autres modèles… » : la liste complète est dans Réglages › Moteurs ; le menu revient au choix actuel.
-  if (select.value === MORE_MODELS) {
-    select.value = [...select.options].find((o) => o.defaultSelected)?.value ?? select.options[0].value;
+// Le menu des modèles (ui-sdk) annonce son nouveau choix avant de le poser : la valeur part avec l'envoi.
+// Son événement ne remonte pas (bubbles: false) : écouté sur le document, en capture.
+document.addEventListener("valuechange", (e) => {
+  const picker = e.target.closest?.("ui-select[data-engine-model]");
+  if (!picker) return;
+  const value = e.detail?.value ?? "";
+  // « Autres modèles… » : la liste complète est dans Réglages › Moteurs ; le choix actuel ne bouge pas.
+  if (value === MORE_MODELS) {
+    const before = picker.value;
+    if (e.detail?.cancel) e.detail.cancel();
+    else setTimeout(() => (picker.value = before));
     location.hash = "#reglages/moteurs";
     $("#engine-pop")?.hidePopover?.();
     renderView();
     return;
   }
+  void saveEngineChoice(picker.closest("[data-engine]"), picker, value);
+}, true);
+
+async function saveEngineChoice(box, select, chosen) {
   const name = box.dataset.engine;
   const engine = (state.engines ?? []).find((x) => x.name === name);
   const picked = box.querySelector("[data-engine-model]");
   // Menu de toutes les IA : « moteur|modèle ». Un modèle d'une autre IA : elle devient le moteur principal.
+  const pickedValue = select === picked && chosen !== undefined ? chosen : picked.value;
   if (picked.matches("[data-engine-any]") && select === picked) {
-    const [engineName, modelId] = picked.value.split("|");
+    const [engineName, modelId] = pickedValue.split("|");
     if (engineName !== name) {
       box.querySelector(".inline-error")?.remove();
       box.dataset.busy = "1";
@@ -340,7 +367,7 @@ async function saveEngineChoice(box, select) {
       return;
     }
   }
-  const model = (picked.matches("[data-engine-any]") ? picked.value.split("|")[1] : picked.value) || null;
+  const model = (picked.matches("[data-engine-any]") ? pickedValue.split("|")[1] : pickedValue) || null;
   const effortEl = box.querySelector("[data-engine-effort]");
   let effort = effortEl ? (effortEl.type === "range" ? JSON.parse(effortEl.dataset.stops)[Number(effortEl.value)] || null : effortEl.value || null) : null;
   // Auto : l'effort revient au moteur.
@@ -352,11 +379,12 @@ async function saveEngineChoice(box, select) {
   box.querySelector(".inline-error")?.remove();
   box.dataset.busy = "1";
   // Un menu se fige pendant l'envoi ; le curseur reste utilisable (son focus aussi).
-  if (select.tagName === "SELECT") box.querySelectorAll("select").forEach((s) => (s.disabled = true));
+  if (select.tagName === "SELECT" || select.tagName === "UI-SELECT") box.querySelectorAll("select, ui-select").forEach((s) => (s.disabled = true));
   try {
     await post(`/api/engines/${name}`, modelChange ? { model, reason: "model", from } : { model, effort, from });
     delete box.dataset.busy;
     if (select.tagName === "SELECT") select.blur();
+    if (select.tagName === "UI-SELECT") box.querySelectorAll("ui-select").forEach((s) => (s.disabled = false));
   } catch (err) {
     delete box.dataset.busy;
     // Refusé : les menus reviennent au choix enregistré.
@@ -372,7 +400,7 @@ async function saveEngineChoice(box, select) {
       }
       else if (eff) eff.value = engine.choice.effort ?? "";
     }
-    box.querySelectorAll("select, input").forEach((s) => (s.disabled = false));
+    box.querySelectorAll("select, input, ui-select").forEach((s) => (s.disabled = false));
     box.insertAdjacentHTML("beforeend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
   }
 }

@@ -9465,3 +9465,132 @@ ui-menu-separator {
 .dash-group + .dash-duo {
   margin-top: var(--sp-section);
 }
+
+/* ── Choix du modèle : un menu dessiné par Clark (ui-sdk Select), plus le menu natif du Mac ── */
+.model-select {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.model-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+
+.engine.compact .model-trigger {
+  height: 32px;
+  padding: 0 8px 0 12px;
+}
+
+.model-trigger:hover {
+  background: var(--surface-2);
+}
+
+.model-trigger:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+[data-slot="select-trigger"][data-open] .model-trigger {
+  border-color: var(--text-3);
+}
+
+.model-trigger ui-select-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-trigger svg {
+  flex: none;
+  color: var(--text-3);
+  transition: transform var(--t-fast) var(--ease);
+}
+
+[data-slot="select-trigger"][data-open] .model-trigger svg {
+  transform: rotate(180deg);
+}
+
+ui-select[disabled] .model-trigger {
+  color: var(--text-3);
+  cursor: default;
+}
+
+ui-select-content.model-menu {
+  min-width: max(var(--anchor-width), 220px);
+  max-height: min(480px, var(--available-height));
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+}
+
+ui-select-content.model-menu[data-closed] {
+  display: none;
+}
+
+.model-menu ui-select-group-label {
+  display: block;
+  padding: 8px 12px 4px;
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.model-menu ui-select-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: var(--r-control);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.model-menu ui-select-item[data-highlighted] {
+  background: var(--surface-2);
+}
+
+.model-menu ui-select-item[data-selected] {
+  font-weight: 500;
+}
+
+.model-menu ui-select-item-indicator {
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.model-menu ui-select-item:not([data-selected]) ui-select-item-indicator {
+  visibility: hidden;
+}
+
+.model-menu ui-select-item.model-more {
+  color: var(--text-2);
+}
+
+.model-menu ui-select-separator {
+  display: block;
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--line);
+}
