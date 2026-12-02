@@ -19,3 +19,4 @@ Le code qui s'exécute au chargement (écouteurs, démarrage) doit venir après 
 - `28-code.js` : la page Code (les tâches de code en cours avec leurs dernières actions, à relire, terminées), et le nombre en cours sur l'icône.
 - `29-agents.js` : la page Agents (tes agents perso : créer, modifier, supprimer, discuter ; puis l'équipe de Clark).
 - `30-barre.js` : la barre de gauche : le menu « Plus » (Agents, Journal, Idées, Calendrier, Terminal, Santé), sa place, la section active, et le total des nombres sur « Plus ».
+- `31-bulles.js` : les bulles de la conversation (Réglages › Toi et Clark) : couleur et opacité des tiennes et de celles de Clark, arrondi, espace entre les messages ; gardées sur l'appareil, l'encre du texte calculée pour rester lisible.
