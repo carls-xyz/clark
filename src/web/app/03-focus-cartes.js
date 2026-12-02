@@ -6,7 +6,7 @@ const TEXT_INPUTS = new Set(["text", "search", "url", "tel", "email", "password"
 /** Seuls ces champs ont un curseur à remettre en place (pas une date, pas un bouton). */
 const hasCaret = (el) => el?.tagName === "TEXTAREA" || (el?.tagName === "INPUT" && TEXT_INPUTS.has(el.type));
 const HOSTS = ["approval", "question", "mail", "initiative", "memory", "check", "engine", "post", "automation"];
-const ACTIONS = ["answer", "option", "mail-action", "initiative-action", "memory-action", "check-action", "post-action", "auto", "heartbeat"];
+const ACTIONS = ["answer", "option", "mail-action", "initiative-action", "memory-action", "check-action", "post-action", "auto", "heartbeat", "ah-days", "ah-page"];
 
 function focusKey(root) {
   const el = document.activeElement;
