@@ -4805,6 +4805,222 @@ ui-dialog-content.palette:not([hidden]) {
   overflow-wrap: anywhere;
 }
 
+/* ── Historique des automatisations : bandeau de synthèse, puis la liste ── */
+
+/* Couleurs des issues : en appui du texte, jamais seules. Bandeau sombre dans les deux thèmes. */
+.ah {
+  --ah-band-bg: #1c1b18;
+  --ah-band-line: rgb(246 245 242 / 0.14);
+  --ah-band-text: #f6f5f2;
+  --ah-band-label: #c9c4ba;
+  --ah-ok: #2f7a4b;
+  --ah-cut: var(--warn-text);
+  --ah-fail: #b3261e;
+  --ah-ok-on-band: #7fd19b;
+  --ah-cut-on-band: #f0b765;
+  --ah-fail-on-band: #ff8f80;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ah {
+    --ah-band-bg: #0b0b0a;
+    --ah-ok: #7fd19b;
+    --ah-fail: #ff8f80;
+  }
+}
+
+:root[data-theme="dark"] .ah {
+  --ah-band-bg: #0b0b0a;
+  --ah-ok: #7fd19b;
+  --ah-fail: #ff8f80;
+}
+
+.ah .block-head .ah-range {
+  margin-left: auto;
+}
+
+.ah-band {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--ah-band-line);
+  border-radius: var(--r-card);
+  background: var(--ah-band-bg);
+  color: var(--ah-band-text);
+}
+
+.ah-cell {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 16px;
+}
+
+.ah-cell + .ah-cell {
+  border-left: 1px solid var(--ah-band-line);
+}
+
+.ah-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ah-band-label);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.ah-num {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Le repère de couleur : un petit carré devant le libellé. */
+.ah-mark {
+  flex: none;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--text-3);
+}
+
+.ah-cell[data-outcome="success"] .ah-mark { background: var(--ah-ok-on-band); }
+.ah-cell[data-outcome="interrupted"] .ah-mark { background: var(--ah-cut-on-band); }
+.ah-cell[data-outcome="failed"] .ah-mark { background: var(--ah-fail-on-band); }
+
+/* Chargement : le contenu reste en place, atténué ; la ligne d'état dit ce qui se passe. */
+.ah-band.is-loading .ah-num,
+.ah-list.is-loading {
+  opacity: 0.55;
+}
+
+.ah-sum {
+  min-height: 1.5em;
+  margin: 8px 0 12px;
+  font-size: var(--fs-small);
+}
+
+.ah-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+}
+
+.ah-table th,
+.ah-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.ah-table thead th {
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+.ah-table tbody th {
+  font-weight: 500;
+}
+
+.ah-name span {
+  overflow-wrap: anywhere;
+}
+
+.ah-sub {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+  font-weight: 400;
+}
+
+.ah-date {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ah-status {
+  white-space: nowrap;
+}
+
+.ah-status .ah-mark {
+  margin-right: 8px;
+  vertical-align: 0.05em;
+}
+
+.ah-table tr[data-outcome="success"] .ah-status { color: var(--ah-ok); }
+.ah-table tr[data-outcome="success"] .ah-mark { background: var(--ah-ok); }
+.ah-table tr[data-outcome="interrupted"] .ah-status { color: var(--ah-cut); }
+.ah-table tr[data-outcome="interrupted"] .ah-mark { background: var(--ah-cut); }
+.ah-table tr[data-outcome="failed"] .ah-status { color: var(--ah-fail); }
+.ah-table tr[data-outcome="failed"] .ah-mark { background: var(--ah-fail); }
+.ah-table tr[data-outcome="running"] .ah-status { color: var(--accent-text); }
+.ah-table tr[data-outcome="running"] .ah-mark { background: var(--accent-text); }
+.ah-table tr[data-outcome="skipped"] .ah-status,
+.ah-table tr[data-outcome="unknown"] .ah-status { color: var(--text-2); }
+
+.ah-table .ah-dur {
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ah-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: var(--fs-small);
+}
+
+/* Écran étroit : les trois chiffres empilés, et chaque exécution sur deux lignes. */
+@media (max-width: 560px) {
+  .ah-band {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ah-cell {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+  }
+
+  .ah-cell + .ah-cell {
+    border-left: 0;
+    border-top: 1px solid var(--ah-band-line);
+  }
+
+  .ah-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .ah-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .ah-table tbody th,
+  .ah-table tbody td {
+    padding: 0;
+    border: 0;
+  }
+
+  .ah-table tbody .ah-name { grid-column: 1; grid-row: 1; }
+  .ah-table tbody .ah-dur { grid-column: 2; grid-row: 1; }
+  .ah-table tbody .ah-status { grid-column: 1; grid-row: 2; }
+  .ah-table tbody .ah-date { grid-column: 2; grid-row: 2; text-align: right; }
+}
+
 /* ── Clark, la mascotte ──────────────────────────────────────────────── */
 
 /* En haut à droite, dans le bandeau du titre, à toutes les tailles : en bas, elle recouvrait le
@@ -9801,6 +10017,105 @@ ui-select-content.skin-menu {
   color: var(--accent-text, var(--text));
 }
 
+/* Fenêtre « Nouvelle conversation » : la base de la fenêtre des raccourcis, un peu plus large. */
+.new-conv {
+  width: min(100% - 32px, 520px);
+}
+
+.new-conv h2 {
+  margin-bottom: var(--sp-tight);
+}
+
+.new-conv-hint {
+  margin: 0 0 var(--sp-block);
+}
+
+.new-conv-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 0 var(--sp-block);
+}
+
+.new-conv-row > div {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.new-conv .card-actions {
+  margin-top: var(--sp-item);
+}
+
+/* Liste des conversations : sections repliables « Épinglées » et « Toutes les conversations ». */
+.threads-section {
+  width: calc(100% - 16px);
+  padding: 4px;
+  border: 0;
+  border-radius: var(--r-tag);
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-meta);
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.threads-section:hover,
+.threads-section:focus-visible {
+  background: var(--surface-2);
+  color: var(--text);
+  outline: none;
+}
+
+.threads-section svg,
+.conv-kids-toggle svg {
+  flex: none;
+}
+
+[data-motion="full"] :is(.threads-section, .conv-kids-toggle) svg {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.threads-section[aria-expanded="true"] svg,
+.conv-kids-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.threads-section .threads-count {
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+/* Sous-conversations : sous leur conversation de départ, en retrait, reliées par un filet. */
+.conv-kids {
+  margin-left: 20px;
+  padding-left: 4px;
+  border-left: 1px solid var(--line);
+}
+
+.conv-kids-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-tight);
+  width: 100%;
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--r-tag);
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-meta);
+  color: var(--text-3);
+  text-align: left;
+  cursor: pointer;
+}
+
+.conv-kids-toggle:hover,
+.conv-kids-toggle:focus-visible {
+  background: var(--surface-2);
+  color: var(--text);
+  outline: none;
+||||||| 439f593
 /* ── Barre de gauche : largeur réglable en tirant sur son bord droit ───── */
 
 .nav-resize {

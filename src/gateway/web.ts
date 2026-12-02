@@ -34,6 +34,7 @@ import { hashtagsOf } from "../social/posts.ts";
 import { PLATFORMS, platformName } from "../social/platforms.ts";
 import { heartbeatStatus, runHeartbeatNow } from "../scheduler/heartbeat.ts";
 import { nextRunText, scheduleText, type AutomationInput } from "../scheduler/automations.ts";
+import { automationHistory, HISTORY_PERIODS, sqliteUtc, type HistoryPeriod } from "../scheduler/automation-history.ts";
 import { inThread, noteCategory } from "../core/thread.ts";
 import { platformInfo } from "../core/platform.ts";
 import { cachedHealth, type HealthReport } from "../core/health.ts";
@@ -683,6 +684,26 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
 const CALENDAR_TASKS: Record<string, string> = { brief: "Brief du matin", idees: "Tour d'idées", bilan: "Bilan des propositions", ameliore: "Auto-amélioration" };
 
 /**
+ * Historique des automatisations sur 7, 30 ou 90 jours : une page de 20 exécutions, et les
+ * comptes de toute la période (réussies, interrompues, en échec…) pour le bandeau de synthèse.
+ */
+export function automationHistoryPage(hub: Hub, days: HistoryPeriod, page: number, now = new Date()) {
+  const { store, journal } = hub.deps;
+  const from = sqliteUtc(new Date(now.getTime() - days * 86_400_000));
+  return automationHistory(
+    store.automations.runsSince(from),
+    {
+      task: (id) => {
+        const t = journal.get(id);
+        return t ? { status: t.status, created_at: t.created_at, updated_at: t.updated_at, outcome: journal.outcome(id).outcome } : null;
+      },
+      dev: (id) => store.dev.get(id) ?? null,
+    },
+    { days, from, page },
+  );
+}
+
+/**
  * Un mois du calendrier (« AAAA-MM ») : les exécutions des automatisations rangées dans
  * le calendrier, les briefs du matin et les tours d'idées, avec leur état et leur compte
  * rendu. Les dates sont en UTC : on prend un jour de marge de chaque côté, l'interface
@@ -997,6 +1018,14 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         const month = url.searchParams.get("month") ?? "";
         if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return json(res, 400, { error: "Mois attendu : AAAA-MM" });
         return json(res, 200, calendarMonth(hub, month));
+      }
+      // Historique des automatisations : une période, une page (lu à la demande, pas dans l'état poussé).
+      if (path === "/api/automations/history") {
+        const days = Number(url.searchParams.get("jours") ?? 30);
+        if (!HISTORY_PERIODS.includes(days as HistoryPeriod)) return json(res, 400, { error: "Période attendue : 7, 30 ou 90 jours" });
+        const page = Number(url.searchParams.get("page") ?? 1);
+        if (!Number.isInteger(page) || page < 1) return json(res, 400, { error: "Page attendue : un entier à partir de 1" });
+        return json(res, 200, automationHistoryPage(hub, days as HistoryPeriod, page));
       }
       // La sortie du Terminal, relue pendant qu'il est affiché (hôte vérifié plus haut ; pas de CORS).
       if (path === "/api/terminal") {
@@ -2092,7 +2121,13 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     if (path === "/api/conversation/new") {
       const agent = body.agent === undefined || body.agent === null || body.agent === "clark" ? null : body.agent;
       if (agent !== null && !isConversationAgent(agent)) throw new HttpError(400, "Agent inconnu");
-      await hub.newConversation(OWNER_CHAT, agent);
+      // Fenêtre « Nouvelle conversation » : titre, dossier, objectif, moteur et modèle, tous facultatifs.
+      const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+      const engine = text(body.engine, 20);
+      if (engine !== null && engine !== "claude" && engine !== "codex") throw new HttpError(400, "Moteur inconnu");
+      const model = engine ? text(body.model, 100) : null;
+      if (model !== null && !/^[\w.:\/-]+$/.test(model)) throw new HttpError(400, "Modèle invalide");
+      await hub.newConversation(OWNER_CHAT, agent, { title: text(body.title, 80), folder: text(body.folder, 60), goal: text(body.goal, 2000), engine, model });
       return json(res, 200, { ok: true });
     }
 
@@ -2148,8 +2183,11 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     }
 
     // Sous-conversation depuis un message : ouverte tout de suite, avec le message d'origine en contexte.
+    // Depuis la liste (« … › Nouvelle sous-conversation ») : elle part du dernier message de la conversation.
     if (path === "/api/conversations/branch") {
-      const r = hub.branchConversation(Number(body.messageId));
+      const from = body.conversationId !== undefined ? hub.deps.conversation.lastMessageId(Number(body.conversationId)) : Number(body.messageId);
+      if (from === null) throw new HttpError(409, "Cette conversation n'a pas encore de message d'où partir.");
+      const r = hub.branchConversation(from);
       if (r.result === "unknown") throw new HttpError(404, "Message introuvable");
       if (r.result === "busy") throw new HttpError(409, "Clark est en train de répondre ici : attends qu'il ait fini pour ouvrir une sous-conversation.");
       return json(res, 200, { ok: true, id: r.id });

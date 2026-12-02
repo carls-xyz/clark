@@ -6,7 +6,7 @@ const TEXT_INPUTS = new Set(["text", "search", "url", "tel", "email", "password"
 /** Seuls ces champs ont un curseur à remettre en place (pas une date, pas un bouton). */
 const hasCaret = (el) => el?.tagName === "TEXTAREA" || (el?.tagName === "INPUT" && TEXT_INPUTS.has(el.type));
 const HOSTS = ["approval", "question", "mail", "initiative", "memory", "check", "engine", "post", "automation"];
-const ACTIONS = ["answer", "option", "mail-action", "initiative-action", "memory-action", "check-action", "post-action", "auto", "heartbeat"];
+const ACTIONS = ["answer", "option", "mail-action", "initiative-action", "memory-action", "check-action", "post-action", "auto", "heartbeat", "ah-days", "ah-page"];
 
 function focusKey(root) {
   const el = document.activeElement;
@@ -43,9 +43,11 @@ side.addEventListener(
 let threadAgent = null;
 
 /** En-tête de la conversation : à qui tu parles, son rôle, et le sujet. */
-function renderChatHead(agent, title) {
+function renderChatHead(agent, title, conv = null) {
   const who = contactOf(agent);
-  $("#t-chat").innerHTML = `${sprite(agentRole(agent), { size: 22 })}<span class="head-name">${esc(who.name)}</span>${who.badge ? `<span class="conv-badge">${esc(who.badge)}</span>` : ""}${title ? `<span class="head-sub">${esc(title)}</span>` : ""}`;
+  // Un modèle propre à la conversation (choisi en l'ouvrant) : dit dans l'en-tête, le sélecteur de la barre ne vaut pas pour elle.
+  const own = conv?.engine ? `${ENGINE_NAMES[conv.engine] ?? conv.engine}${conv.model ? ` · ${(state.engines ?? []).find((e) => e.name === conv.engine)?.models?.find((m) => m.id === conv.model)?.name ?? conv.model}` : ""}` : "";
+  $("#t-chat").innerHTML = `${sprite(agentRole(agent), { size: 22 })}<span class="head-name">${esc(who.name)}</span>${who.badge ? `<span class="conv-badge">${esc(who.badge)}</span>` : ""}${own ? `<span class="conv-badge" title="Modèle de cette conversation">${esc(own)}</span>` : ""}${title ? `<span class="head-sub"${conv?.goal ? ` title="Objectif : ${esc(conv.goal)}"` : ""}>${esc(title)}</span>` : ""}`;
   const btn = $("#head-new");
   btn.hidden = !agent;
   btn.dataset.agent = agent ?? "";
@@ -155,7 +157,7 @@ function renderThread() {
   const nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120;
   threadAgent = pastId ? (pastConv?.agent ?? null) : (state.conversationAgent ?? null);
   const openConv = (state.conversations ?? []).find((c) => c.id === (pastId ?? state.conversationId));
-  renderChatHead(threadAgent, pastId ? (pastConv?.title ?? openConv?.title) : openConv?.title);
+  renderChatHead(threadAgent, pastId ? (pastConv?.title ?? openConv?.title) : openConv?.title, openConv);
   if (!pastId) markSeen();
   // Conversation passée : ses messages seulement (les cartes et le travail en cours restent dans l'ouverte).
   if (pastId) return renderPastThread();

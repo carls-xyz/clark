@@ -319,3 +319,26 @@ test("dossiers : créé vide, gardé, rempli par un déplacement ; supprimé, se
   assert.deepEqual(conversation.folders(OWNER_CHAT), ["Clients 2026"]);
   assert.equal(conversation.list(OWNER_CHAT)[0].folder, null, "la conversation reste, hors dossier");
 });
+
+test("nouvelle conversation : une conversation où Clark a déjà écrit ne resert pas, les réglages choisis restent", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    const conversation = new Conversation(db);
+    const first = conversation.current(OWNER_CHAT);
+    // Un brief ou une alerte de Clark, sans message de l'utilisateur : c'est déjà une vraie conversation.
+    conversation.add({ chatId: OWNER_CHAT, role: "clark", text: "Brief du matin" });
+    const second = conversation.startNew(OWNER_CHAT, null, { title: "  Relance   devis ", folder: "Clients", goal: "Réponse avant vendredi", engine: "codex", model: "gpt-5" });
+    assert.notEqual(second, first);
+    const row = conversation.conversation(second)!;
+    assert.deepEqual([row.title, row.folder, row.goal, row.engine, row.model], ["Relance devis", "Clients", "Réponse avant vendredi", "codex", "gpt-5"]);
+    assert.equal(conversation.list(OWNER_CHAT).some((c) => c.id === second && c.engine === "codex"), true, "listée dès l'ouverture : elle a un titre");
+    // Ouverte avec des réglages : un second « + » n'écrase pas cette conversation.
+    const third = conversation.startNew(OWNER_CHAT);
+    assert.notEqual(third, second);
+    assert.equal(conversation.conversation(second)?.title, "Relance devis");
+    // Vraiment vide : elle resert.
+    assert.equal(conversation.startNew(OWNER_CHAT), third);
+  } finally {
+    db.close();
+  }
+});
