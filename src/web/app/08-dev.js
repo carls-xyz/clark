@@ -638,7 +638,12 @@ document.addEventListener("click", async (e) => {
 
 function renderDevThread(t) {
   const list = t.thread ?? [];
-  const items = list.length
+  // Ce que l'agent fait en ce moment : après le dernier message, comme une réponse qui s'écrit.
+  const live =
+    t.status === "working" && !t.waiting && t.steps?.length
+      ? `<li class="dev-thread-item dev-live"><p class="dev-thread-who"><strong>${esc(t.duo?.playing ?? ENGINE_NAMES[t.engine] ?? "L'agent")}</strong> · ${sprite("clark", { walking: true, size: 14 })} travaille</p>${renderSteps(t.steps)}</li>`
+      : "";
+  const items = list.length || live
     ? `<ol class="dev-thread-list">${list
         .map(
           (e) =>
@@ -646,7 +651,7 @@ function renderDevThread(t) {
               ? renderPrCommentEntry(t, e)
               : `<li class="dev-thread-item${e.who === "toi" ? " is-me" : ""}"><p class="dev-thread-who"><strong>${esc(e.name)}</strong>${e.kind === "question" || e.kind === "modification" ? ` · ${THREAD_KIND[e.kind]}` : ""}${e.pending ? ` · ${e.kind === "message" ? "partira au prochain tour" : "réponse en cours…"}` : ""}<span class="quiet"> · ${time(new Date(e.at))}</span></p><div class="prose">${md(e.text)}</div></li>`,
         )
-        .join("")}</ol>`
+        .join("")}${live}</ol>`
     : "";
   // Une sous-tâche acceptée, ou un suivi de PR accepté, se reprend depuis sa tâche principale.
   const closed = t.status === "accepted" && (t.groupId || t.prOf);
@@ -662,7 +667,7 @@ function renderDevThread(t) {
           </div>
         </div>
       </form>`;
-  return `<section class="dev-thread" aria-label="Discussion de la tâche"><p class="dev-decision-label">Discussion</p>${items}${form}</section>`;
+  return `<section class="dev-thread" aria-label="Discussion de la tâche"><p class="dev-decision-label">Discussion</p>${items}${renderDevAsks(t)}${form}</section>`;
 }
 
 // Entrée envoie, Maj+Entrée va à la ligne, comme dans une conversation.
@@ -710,11 +715,23 @@ function renderDuoNotebook(t) {
   return `${d.plan ? `<details class="goal-log duo-plan"><summary>Plan commun</summary><div class="prose">${md(d.plan)}</div></details>` : ""}${entries}`;
 }
 
+function renderDevAsks(t) {
+  const { approvals, questions } = devAsks(t);
+  return approvals.length || questions.length ? `<div class="dev-asks">${approvals.map((a) => renderApproval(a, { inTask: true })).join("")}${questions.map(renderQuestion).join("")}</div>` : "";
+}
+
 /** État à lire d'un coup d'œil, partagé par la liste et la fiche de la tâche. */
 function devProgress(t) {
   let title;
   let detail;
-  if (t.blockedOn) {
+  const asks = devAsks(t);
+  if (asks.approvals.length) {
+    title = "À toi · L'agent attend ton accord";
+    detail = "Valide ou refuse dans la discussion, plus bas : il reprend dès que tu as répondu.";
+  } else if (asks.questions.length) {
+    title = "À toi · L'agent te pose une question";
+    detail = "Réponds dans la discussion, plus bas : il continue avec ta réponse.";
+  } else if (t.blockedOn) {
     title = "À toi · Accord nécessaire";
     detail = "Lis la demande ci-dessous pour décider si Clark peut reprendre.";
   } else if (t.status === "failed") {
@@ -747,6 +764,12 @@ function devProgress(t) {
     return null;
   }
   return { title, detail };
+}
+
+/** Les demandes d'accord et les questions de l'agent de cette tâche : on y répond dans la tâche, sans en sortir. */
+function devAsks(t) {
+  const st = typeof state === "undefined" ? null : state;
+  return { approvals: (st?.approvals ?? []).filter((a) => a.devTask === t.id), questions: (st?.questions ?? []).filter((q) => q.devTask === t.id) };
 }
 
 function renderDevProgress(t) {
@@ -869,6 +892,7 @@ function renderDevTask(t, nested = false) {
     </div>
     ${nested ? `<p class="card-title">${esc(t.title)}</p>` : ""}
     ${renderDevProgress(t)}
+    ${nested ? renderDevAsks(t) : ""}
     ${t.prStatus?.headline && !nested && !t.prOf ? renderPrHeadline(t.prStatus.headline) : ""}
     ${devSetupBlock(t)}
     ${devOriginNotes(t)}
@@ -882,7 +906,7 @@ function renderDevTask(t, nested = false) {
           : ""
     }
     ${t.status === "working" && t.stoppable ? `<div class="card-actions"><button type="button" class="btn secondary" data-dev-action="stop"${t.waiting ? " data-waiting" : ""}>${t.waiting ? "Annuler" : "Arrêter l'agent"}</button></div>` : ""}
-    ${t.status === "working" && !t.waiting && t.steps.length ? renderSteps(t.steps) : ""}
+    ${t.status === "working" && !t.waiting && t.steps.length && nested ? renderSteps(t.steps) : ""}
     ${
       t.blockedOn
         ? `<div class="dev-blocked" role="status"><p><strong>L'agent attend ton accord</strong> : ${esc(t.blockedOn)}</p><div class="card-actions"><button type="button" class="btn primary" data-dev-action="unblock">Autoriser et reprendre</button><button type="button" class="btn ghost" data-dev-action="discard">Jeter</button></div><p class="quiet">Ou réponds-lui dans la discussion, plus bas.</p></div>`

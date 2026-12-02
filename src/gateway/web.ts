@@ -64,7 +64,7 @@ import { fixPr, markPrSeen, mergeBlocker, mergePr, prHeadline, refreshPr, type P
 import { issueInstruction, listIssues, readIssue } from "../dev/issues.ts";
 import { validateCopyPaths } from "../dev/project-setup.ts";
 import { applyImport, exportConfig, planImport } from "../core/config-export.ts";
-import { DEV_REVIEW_PREFIX, devOfLabel, devPlanOfLabel, lastChangeAt } from "../dev/store.ts";
+import { DEV_REVIEW_PREFIX, devOfChat, devOfLabel, devPlanOfLabel, lastChangeAt } from "../dev/store.ts";
 import type { Store } from "../memory/store.ts";
 import type { DevTask } from "../dev/store.ts";
 import { probeMcp } from "../mcp/probe.ts";
@@ -418,8 +418,9 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       steps: journal.recentSteps(t.id, 8).map((s) => ({ id: s.id, effect: s.effect, status: s.status, ...stepView(s.tool, s.input) })),
       team: t.label === TEAM_LABEL ? teamView(journal, t, hub.engineFor) : null,
     })),
-    questions: hub.questions().map((q) => ({ id: q.id, taskId: q.task_id, agent: q.agent, question: q.question, options: optionsOf(q), at: q.created_at })),
-    approvals: hub.approvals(OWNER_CHAT).map((a) => ({ id: a.id, taskId: a.taskId, tool: a.tool, summary: a.summary, agent: a.agent ?? null, expiresAt: a.expiresAt })),
+    // devTask : la tâche dev d'où vient la demande, pour la montrer aussi dans sa page (on y répond sans en sortir).
+    questions: hub.questions().map((q) => ({ id: q.id, taskId: q.task_id, agent: q.agent, question: q.question, options: optionsOf(q), at: q.created_at, devTask: devOfChat(journal.get(q.task_id)?.chat_id) })),
+    approvals: hub.approvals(OWNER_CHAT).map((a) => ({ id: a.id, taskId: a.taskId, tool: a.tool, summary: a.summary, agent: a.agent ?? null, expiresAt: a.expiresAt, devTask: devOfChat(a.chatId) })),
     checks: mine(journal.awaitingCheck()).map((t) => ({
       id: t.id,
       prompt: short(historyTitle(t, store), 160),

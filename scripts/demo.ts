@@ -335,6 +335,15 @@ async function fakeDevTurn(
 ) {
   const cwd = opts.cwd!;
   const retouch = /^(Charles est revenu à l'état[^\n]*\n\n)?Retouche/.test(opts.prompt);
+  // Démo d'une demande d'accord : « commande » dans la consigne, l'agent demande avant de lancer le build.
+  const asked = opts.prompt.split("\n").find((l) => l.startsWith("Consigne de Charles :")) ?? "";
+  if (/\bcommande\b/i.test(asked) && !retouch) {
+    await step("Read", { file_path: join(cwd, "index.html") }, readFileSync(join(cwd, "index.html"), "utf8"));
+    const ok = await opts.approve({ tool: "Bash", summary: "Commande shell :\nnpm run build" });
+    const text = ok ? "Build lancé (démo : rien n'a réellement tourné).\n\nBILAN : réussi" : "D'accord, je ne lance pas le build.\n\nBILAN : réussi";
+    deps.journal.finish(taskId, "done", text, 0);
+    return { text, costUsd: 0, status: "done" as const };
+  }
   // Démo d'un agent silencieux : « lent » dans la consigne, il ne fait plus rien jusqu'à ce qu'on l'arrête.
   if (/\blent\b/i.test(opts.prompt)) {
     await step("Read", { file_path: join(cwd, "index.html") }, readFileSync(join(cwd, "index.html"), "utf8"));
