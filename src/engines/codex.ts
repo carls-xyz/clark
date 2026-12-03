@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { paths } from "../config.ts";
 import { failMidRun, type Deps, type RunResult, type executeTask } from "../core/agent.ts";
 import { buildSystemPrompt } from "../core/prompt.ts";
-import { classify, effectOf, READ_ONLY_REFUSAL, summarize } from "../policy/permissions.ts";
+import { classify, effectOf, forbiddenGit, READ_ONLY_REFUSAL, summarize } from "../policy/permissions.ts";
 import { Bindings } from "./bindings.ts";
 import { mergeQuota, readQuota, type Quota } from "./quota.ts";
 import type { ModelChoice } from "./choices.ts";
@@ -349,6 +349,13 @@ export function createCodexEngine(
         // Lecture seule : refusé par Clark sans rien demander à l'utilisateur.
         journal.recordStep({ taskId, toolUseId: itemId, tool, input, tier: "ask", status: "denied", attempt: run.attempt });
         store.audit(tool, "denied-read-only", input);
+        return false;
+      }
+      // Même garde-fou que pour Claude : pas de push forcé ni de push sur la branche principale.
+      const noGit = typeof input.command === "string" ? forbiddenGit(input.command, run.baseBranch ?? undefined) : null;
+      if (noGit) {
+        journal.recordStep({ taskId, toolUseId: itemId, tool, input, tier: "ask", status: "denied", attempt: run.attempt });
+        store.audit(tool, "denied-git", input);
         return false;
       }
       journal.recordStep({ taskId, toolUseId: itemId, tool, input, tier: "ask", status: "awaiting_approval", attempt: run.attempt });

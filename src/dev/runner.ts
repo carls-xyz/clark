@@ -87,8 +87,9 @@ Consigne de Charles : ${t.instruction}
 Règles :
 - Si le dépôt a un fichier AGENTS.md (ou CLAUDE.md) à sa racine, lis-le d'abord : ses règles priment sur tes habitudes.
 - La consigne peut citer des fichiers : si le travail en exige un autre qu'elle n'interdit pas, modifie-le et signale-le dans ton résumé, plutôt que de t'arrêter. « BILAN : bloqué » seulement si la consigne l'interdit vraiment.
-- Ne modifie que les fichiers de cette copie. N'utilise pas git : Clark s'occupe des commits quand Charles accepte.
-- Tes commandes tournent dans un bac à sable, sans réseau : pas d'installation de dépendances. Elles passent sans demander l'accord de Charles.
+- Ne modifie que les fichiers de cette copie.
+- Tu peux utiliser git et gh : commits sur ta branche (${t.branch}), push de cette branche, PR. Ces commandes sortent du bac à sable (réseau, dépôt) et passent par l'accord de Charles, souvent donné d'office ; si le bac à sable en refuse une, demande à la lancer hors du bac à sable. Jamais de push forcé, jamais de push sur ${base} : la fusion passe par la PR. Si tu ne commites pas, Clark le fait quand Charles accepte.
+- Tes autres commandes tournent dans un bac à sable, sans réseau : pas d'installation de dépendances. Elles passent sans demander l'accord de Charles.
 - Un dossier de dépendances (node_modules, .venv…) peut être partagé avec le dépôt par un lien : lis-le, n'y écris jamais.
 - Vérifie ton travail toi-même avant de le rendre : lance les tests${testCommand ? ` (« ${testCommand} »)` : " du projet s'il y en a"} et, s'il y en a un, le build ou la vérification de types. Corrige ce qui casse. Si une commande a besoin du réseau ou d'une installation, dis-le dans ton résumé au lieu de contourner.
 - Ne pas pouvoir tout vérifier dans le bac à sable n'est PAS un blocage : Clark relance les tests du projet hors du bac à sable dès que tu as fini. Termine alors par « BILAN : réussi » et dis ce qui n'a pas pu tourner. « BILAN : bloqué » est réservé à ce qui empêche de faire la consigne.
@@ -983,6 +984,11 @@ async function acceptNow(hub: Hub, id: number, t: DevTask): Promise<DevOutcome> 
   let sha: string | null;
   try {
     sha = await commitAll(t.worktree, `${t.title}\n\nTâche dev #${id} faite par Clark, acceptée par Charles.`);
+    // Rien à commiter, mais l'agent a déjà commité lui-même sur sa branche : c'est ce commit qu'on garde.
+    if (!sha) {
+      const head = (await git(t.worktree, ["rev-parse", "HEAD"])).trim();
+      if (t.base_commit && head !== t.base_commit) sha = head;
+    }
   } catch (err) {
     store.dev.update(id, { status: "review", error: `Commit impossible : ${err instanceof Error ? err.message : String(err)}` });
     return { error: `Commit impossible : ${err instanceof Error ? err.message : String(err)}` };
