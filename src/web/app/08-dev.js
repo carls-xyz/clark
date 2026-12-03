@@ -692,7 +692,7 @@ function renderDevThread(t) {
   // Ce que l'agent fait en ce moment : après le dernier message, comme une réponse qui s'écrit.
   const live =
     t.status === "working" && !t.waiting && t.steps?.length
-      ? `<li class="dev-thread-item dev-live"><p class="dev-thread-who"><strong>${esc(t.duo?.playing ?? ENGINE_NAMES[t.engine] ?? "L'agent")}</strong> · ${sprite("clark", { walking: true, size: 14 })} travaille</p>${renderSteps(t.steps)}</li>`
+      ? `<li class="dev-thread-item dev-live"><p class="dev-thread-who"><strong>${esc(t.duo?.playing ?? ENGINE_NAMES[t.engine] ?? "L'agent")}</strong> · ${sprite("clark", { walking: true, size: 14 })} travaille</p><p class="dev-live-last">Dernière action : <span>${esc(t.steps.at(-1).text)}</span></p><button type="button" class="link" data-activity-open>Voir l'activité</button></li>`
       : "";
   const items = list.length || live
     ? `<ol class="dev-thread-list">${list

@@ -10405,3 +10405,199 @@ ui-select-content.skin-menu {
 .health-tile-detail {
   overflow-wrap: anywhere;
 }
+
+/* ── Activité des agents : panneau à droite (tâche dev, conversation), en tiroir sur petit écran ── */
+@media (min-width: 901px) {
+  .app[data-activity="open"] {
+    grid-template-columns: var(--nav-w) minmax(0, 1fr) min(380px, 34vw);
+  }
+
+  .app[data-activity="open"][data-nav="rail"] {
+    grid-template-columns: 53px minmax(0, 1fr) min(380px, 34vw);
+  }
+
+  .app[data-activity="open"][data-nav="closed"] {
+    grid-template-columns: minmax(0, 1fr) min(380px, 34vw);
+  }
+}
+
+.activity {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100dvh;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.activity[hidden] {
+  display: none;
+}
+
+.activity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-item);
+  /* La mascotte est posée en haut à droite de la fenêtre : le bouton Fermer reste à côté, pas dessous. */
+  padding: 12px 64px 8px 16px;
+}
+
+.activity-title {
+  margin: 0;
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+.activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-tight);
+  padding: 0 12px var(--sp-item);
+  border-bottom: 1px solid var(--line);
+}
+
+.activity-filters .chip[aria-pressed="true"] {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.activity-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sp-item) 12px var(--sp-section);
+}
+
+.act-empty,
+.act-none {
+  margin: var(--sp-item) 4px;
+  font-size: var(--fs-small);
+}
+
+.act-round {
+  padding: var(--sp-item) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.act-round > summary {
+  padding: 4px;
+  border-radius: var(--r-tag);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.act-round > summary:hover {
+  background: var(--surface-2);
+}
+
+.act-who {
+  font-weight: 500;
+}
+
+.act-round[data-status="running"] .act-who::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 2px;
+}
+
+.act-trigger {
+  margin: 4px 4px var(--sp-tight);
+  color: var(--text-2);
+  font-size: var(--fs-meta);
+}
+
+.act-steps {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.act-line {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-item);
+  padding: 4px;
+  border-radius: var(--r-tag);
+  font-size: var(--fs-meta);
+}
+
+.act-line .t {
+  overflow: hidden;
+  font-family: var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.act-line .s {
+  color: var(--text-3);
+}
+
+.act-step[data-status="error"] .s,
+.act-step[data-status="denied"] .s,
+.act-step[data-status="awaiting_approval"] .s {
+  color: var(--warn-text);
+}
+
+.act-step[data-status="running"] .s {
+  color: var(--accent-text);
+}
+
+.act-step details > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.act-step details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.act-step details > summary:hover {
+  background: var(--surface-2);
+}
+
+.act-out {
+  max-height: 260px;
+  margin: 4px 0 var(--sp-item) 26px;
+  padding: var(--sp-item);
+  overflow: auto;
+  border-radius: var(--r-tag);
+  background: var(--surface);
+  font: 400 var(--fs-meta) / 1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Petit écran : un tiroir par-dessus la page. */
+@media (max-width: 900px) {
+  .activity {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 40;
+    width: min(100%, 420px);
+    box-shadow: -8px 0 28px rgb(0 0 0 / 0.18);
+  }
+}
+
+/* Dans la discussion : l'agent travaille, sa dernière action en une ligne (le détail est dans Activité). */
+.dev-live-last {
+  margin: 0 0 4px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-live-last span {
+  font-family: var(--mono);
+}
