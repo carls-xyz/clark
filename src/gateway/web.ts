@@ -57,14 +57,15 @@ import { hasVar, type McpInput } from "../mcp/servers.ts";
 import { sandboxEnabled } from "../engines/sandbox.ts";
 import { compareDevTask, keepComparedTask, startDevCompare, type CompareSide } from "../dev/compare.ts";
 import { designDir, type PreviewService } from "../dev/preview.ts";
-import { acceptDevTask, addProject, cancelWaitingTurn, dependsOn, devPatch, discardDevTask, isWaitingSlot, maxParallel, readDesignPick, messageDevTask, retouchDevTask, resumeDevTask, unblockDevTask, blockedNeed, retryDevTask, restoreDevRound, runDevTests, sendReviewComments, startDevTask, type DevOutcome, prewarmCopy } from "../dev/runner.ts";
+import { acceptDevTask, addProject, cancelWaitingTurn, dependsOn, devPatch, discardDevTask, isWaitingSlot, maxParallel, readDesignPick, messageDevTask, moveDevTask, retouchDevTask, resumeDevTask, unblockDevTask, blockedNeed, retryDevTask, restoreDevRound, runDevTests, sendReviewComments, startDevTask, type DevOutcome, prewarmCopy } from "../dev/runner.ts";
 import { discardGroup, integrateGroup, openPullRequest, prDraft, resolveGate, startDevGroup } from "../dev/groups.ts";
 import { canStop } from "../core/stops.ts";
 import { fixPr, markPrSeen, mergeBlocker, mergePr, prHeadline, refreshPr, type PrStatus } from "../dev/pr.ts";
 import { issueInstruction, listIssues, readIssue } from "../dev/issues.ts";
 import { validateCopyPaths } from "../dev/project-setup.ts";
 import { applyImport, exportConfig, planImport } from "../core/config-export.ts";
-import { DEV_REVIEW_PREFIX, devOfChat, devOfLabel, devPlanOfLabel, lastChangeAt } from "../dev/store.ts";
+import { wrongProjectIn } from "../dev/wrong-project.ts";
+import { DEV_REVIEW_PREFIX, devChat, devOfChat, devOfLabel, devPlanOfLabel, lastChangeAt } from "../dev/store.ts";
 import type { Store } from "../memory/store.ts";
 import type { DevTask } from "../dev/store.ts";
 import { probeMcp } from "../mcp/probe.ts";
@@ -338,6 +339,14 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       canArbitrate: t.status === "review" && t.review_state === "disagree" && Boolean(hub.judge),
       autopilot: Boolean(t.autopilot) || Boolean(t.group_id && store.dev.group(t.group_id)?.autopilot),
       groupId: t.group_id,
+      // Lancée sur le mauvais dépôt (l'agent l'a dit) : le projet à proposer pour la relancer.
+      suggestProject: (() => {
+        if (!["working", "review", "failed"].includes(t.status) || t.group_id || t.pr_of || t.existing_branch) return null;
+        const asked = hub.questions().filter((q) => journal.get(q.task_id)?.chat_id === devChat(t.id)).map((q) => q.question);
+        const said = readThread(t).slice(-4).filter((e) => e.who !== "toi").map((e) => e.text);
+        const hit = wrongProjectIn([t.blocked_on, readDuo(t)?.question ?? null, ...asked, ...said], t.project_id, store.dev.projects().map((p) => ({ id: p.id, name: p.name, path: p.path })));
+        return hit ? { id: hit.id, name: hit.name } : null;
+      })(),
       model: t.model,
       effort: t.effort,
       // Silencieux depuis (ms), si l'agent ne donne plus signe de vie ; et s'il peut être arrêté.
@@ -1884,6 +1893,8 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         if (r === "done") markComment(hub, id, e.comment!, "corrige");
         return devReply(r);
       }
+      // Changer de projet : la même consigne repart de zéro sur le bon dépôt (l'agent est arrêté s'il travaille).
+      if (body.action === "move") return devReply(await moveDevTask(hub, id, Number(body.projectId)));
       // Le fil comme une conversation : un message, quel que soit l'état de la tâche (voir messageDevTask).
       if (body.action === "message") {
         const design = readDesignPick(id, body.design);
