@@ -102,6 +102,7 @@
           <button type="button" class="head-new icon-btn" id="head-new" hidden>
             <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg>
           </button>
+          <button type="button" class="icon-btn activity-toggle" data-activity-toggle aria-controls="activity" aria-pressed="false" title="Activité des agents" aria-label="Activité des agents" hidden><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M1.5 8h3l1.5-4 3 8 1.5-4h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg></button>
         </header>
         <div class="notices" id="notices"></div>
         <div class="browser-live" id="browser-live" hidden></div>
@@ -182,6 +183,7 @@
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
           </button>
           <h1 class="view-title" tabindex="-1" id="t-detail"></h1>
+          <button type="button" class="icon-btn activity-toggle" data-activity-toggle aria-controls="activity" aria-pressed="false" title="Activité des agents" aria-label="Activité des agents" hidden><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M1.5 8h3l1.5-4 3 8 1.5-4h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg></button>
         </header>
         <!-- Mode design : l'aperçu d'une copie, hors du contenu redessiné (un cadre déplacé se recharge). -->
         <div class="design-host" id="design" hidden></div>
@@ -406,6 +408,15 @@
           <div class="page-body" id="settings"></div>
         </div>
       </main>
+      <!-- Activité des agents (tâche dev ou conversation) : à droite quand il y a la place, en tiroir sinon. -->
+      <aside class="activity" id="activity" aria-labelledby="activity-title" hidden>
+        <header class="activity-head">
+          <h2 class="activity-title" id="activity-title">Activité</h2>
+          <button type="button" class="icon-btn" data-activity-close aria-label="Fermer l'activité"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg></button>
+        </header>
+        <div class="activity-filters" role="group" aria-label="Filtrer les actions"></div>
+        <div class="activity-body" id="activity-body"></div>
+      </aside>
     </div>
 
     <!-- Clark, la mascotte : son état réel (travaille, t'attend, se repose…), et un clic pour lui parler. -->

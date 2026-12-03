@@ -65,6 +65,7 @@ import { issueInstruction, listIssues, readIssue } from "../dev/issues.ts";
 import { validateCopyPaths } from "../dev/project-setup.ts";
 import { applyImport, exportConfig, planImport } from "../core/config-export.ts";
 import { wrongProjectIn } from "../dev/wrong-project.ts";
+import { conversationActivity, devActivity, stepOutput } from "../core/activity.ts";
 import { DEV_REVIEW_PREFIX, devChat, devOfChat, devOfLabel, devPlanOfLabel, lastChangeAt } from "../dev/store.ts";
 import type { Store } from "../memory/store.ts";
 import type { DevTask } from "../dev/store.ts";
@@ -1118,6 +1119,23 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       if (draft) {
         const d = prDraft(hub, draft[1] === "tasks" ? "task" : "group", Number(draft[2]));
         return d ? json(res, 200, d) : json(res, 404, { error: "Pas de PR possible ici." });
+      }
+      // Panneau « Activité » : ce que les agents ont fait, tour par tour, pour une tâche dev ou une conversation.
+      if (path === "/api/agent-activity") {
+        const dev = Number(url.searchParams.get("dev"));
+        const conv = Number(url.searchParams.get("conversation"));
+        if (dev) {
+          const t = store.dev.get(dev);
+          if (!t) return json(res, 404, { error: "Tâche introuvable" });
+          return json(res, 200, { rounds: devActivity(store.db, dev, readThread(t)) });
+        }
+        if (conv) return json(res, 200, { rounds: conversationActivity(store.db, conv) });
+        return json(res, 400, { error: "Précise une tâche dev ou une conversation." });
+      }
+      const stepOut = path.match(/^\/api\/agent-activity\/steps\/(\d+)$/);
+      if (stepOut) {
+        const o = stepOutput(store.db, Number(stepOut[1]));
+        return o ? json(res, 200, o) : json(res, 404, { error: "Étape introuvable" });
       }
       const patch = path.match(/^\/api\/dev\/tasks\/(\d+)\/diff$/);
       if (patch) {

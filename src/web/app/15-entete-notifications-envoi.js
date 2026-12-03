@@ -141,6 +141,7 @@ function render() {
   renderMacOnly();
   renderCalendarCount();
   renderView();
+  renderActPanel();
   if (view === "inbox") scheduleHistory();
   notifyNew();
   firstRender = false;
