@@ -6,7 +6,7 @@ import { DEV_LABEL_PREFIX, DEV_QUESTION_PREFIX, DEV_REVIEW_PREFIX, devChat } fro
  * Le panneau « Activité » : tout ce que les agents ont fait pour une tâche dev ou une conversation, tour par
  * tour (une exécution d'agent = un tour), avec ses étapes. La discussion, elle, ne garde que les messages.
  */
-export type ActivityStep = { id: number; kind: StepKind; text: string; status: string; at: string; effect: string; output: boolean };
+export type ActivityStep = { id: number; kind: StepKind; text: string; status: string; at: string; effect: string; output: boolean; selfApproved: boolean };
 export type ActivityRound = {
   id: number;
   /** Le moteur qui a travaillé (claude, codex), ou l'agent de l'équipe à qui Clark a confié une partie. */
@@ -26,8 +26,8 @@ const MAX_STEPS = 200;
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 function stepsOf(db: DatabaseSync, taskId: number): ActivityStep[] {
-  const rows = db.prepare("SELECT * FROM steps WHERE task_id = ? ORDER BY id DESC LIMIT ?").all(taskId, MAX_STEPS) as (Step & { created_at: string })[];
-  return rows.reverse().map((s) => ({ id: s.id, ...stepView(s.tool, s.input), status: s.status, at: s.created_at, effect: s.effect, output: Boolean(s.output) }));
+  const rows = db.prepare("SELECT * FROM steps WHERE task_id = ? ORDER BY id DESC LIMIT ?").all(taskId, MAX_STEPS) as (Step & { created_at: string; approved_by: string | null })[];
+  return rows.reverse().map((s) => ({ id: s.id, ...stepView(s.tool, s.input), status: s.status, at: s.created_at, effect: s.effect, output: Boolean(s.output), selfApproved: s.approved_by === "clark" }));
 }
 
 const whatOf = (label: string): ActivityRound["what"] =>

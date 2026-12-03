@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import type { Access } from "../policy/permissions.ts";
-import type { Approver } from "../policy/permissions.ts";
+import { selfApproves, type Approver } from "../policy/permissions.ts";
 import { askedText, checkAlertText, describeStep, MESSAGE_MARK, planRecovery, resumePrompt, uncertainSteps, type Task } from "../tasks/journal.ts";
 import { executeTask, type Deps, type RunResult } from "./agent.ts";
 import { cleanTitle, NEW_CONVERSATION_NOTE, newConversationHours, OWNER_CHAT, titlePrompt, type Conversation, type ConversationSetup, type Message, type Role } from "./conversation.ts";
@@ -336,8 +336,15 @@ export function createHub(
   };
 
   /** Une demande d'accord : validée, refusée, sans réponse, ou annulée parce que l'agent a été arrêté. */
-  const ask = (chatId: number, taskId: number, agent: string | undefined, { tool, summary }: { tool: string; summary: string }) =>
-      new Promise<ApprovalOutcome>((resolve) => {
+  const ask = (chatId: number, taskId: number, agent: string | undefined, { tool, summary }: { tool: string; summary: string }) => {
+    // Réglage « Accords » : Clark donne lui-même cet accord ; c'est noté (dans le fil, discrètement, et sur l'étape).
+    if (selfApproves(process.env.CLARK_AUTO_ACCORDS?.trim(), tool, summary)) {
+      journal.markAutoApproved(taskId);
+      const first = summary.split("\n").find((l) => l.trim() && !l.endsWith(":")) ?? summary;
+      void say(chatId, `Autorisé seul${agent ? ` (${agent})` : ""} : ${short(first.trim(), 120)}`, "system", taskId, "quiet");
+      return Promise.resolve<ApprovalOutcome>("ok");
+    }
+    return new Promise<ApprovalOutcome>((resolve) => {
         const id = randomUUID().slice(0, 8);
         const now = Date.now();
         const timer = setTimeout(() => settle("expired"), APPROVAL_TIMEOUT_MS);
@@ -355,6 +362,7 @@ export function createHub(
         changed();
         void each((c) => c.askApproval?.(approval), "approval", approval.summary.split("\n")[0]);
       });
+  };
   const approverFor =
     (chatId: number, taskId: number, agent?: string): Approver =>
     (req) =>
