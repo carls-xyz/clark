@@ -1,4 +1,5 @@
 import type { EngineName } from "../config.ts";
+import { projectRule } from "./wrong-project.ts";
 import { addThread } from "./thread.ts";
 import type { Hub } from "../core/hub.ts";
 import { OWNER_CHAT } from "../core/hub.ts";
@@ -85,7 +86,7 @@ const none = (s: string | null) => !s || /^(aucune?|non|rien|-|—|néant)\.?$/i
 
 const intro = (t: DevTask, project: string, me: EngineName) =>
   `Tu es ${ENGINE_NAME[me]}, en binôme avec ${ENGINE_NAME[otherEngine(me)]} sur la tâche dev #${t.id} du projet « ${project} ». Vous êtes co-auteurs : vous réfléchissez ensemble et vous écrivez tous les deux, à tour de rôle, dans la même copie du dépôt : ${t.worktree}
-Consigne de Charles : ${t.instruction}`;
+Consigne de Charles : ${t.instruction}${projectRule(project) ? `\n${projectRule(project).replace(/^- /, "")}` : ""}`;
 
 const readRules = `Cette étape est en lecture seule : lis le projet autant qu'il faut (et AGENTS.md ou CLAUDE.md à la racine s'il existe), ne modifie rien.`;
 
