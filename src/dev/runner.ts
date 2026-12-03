@@ -92,6 +92,7 @@ Règles :
 - Un dossier de dépendances (node_modules, .venv…) peut être partagé avec le dépôt par un lien : lis-le, n'y écris jamais.
 - Vérifie ton travail toi-même avant de le rendre : lance les tests${testCommand ? ` (« ${testCommand} »)` : " du projet s'il y en a"} et, s'il y en a un, le build ou la vérification de types. Corrige ce qui casse. Si une commande a besoin du réseau ou d'une installation, dis-le dans ton résumé au lieu de contourner.
 - Ne pas pouvoir tout vérifier dans le bac à sable n'est PAS un blocage : Clark relance les tests du projet hors du bac à sable dès que tu as fini. Termine alors par « BILAN : réussi » et dis ce qui n'a pas pu tourner. « BILAN : bloqué » est réservé à ce qui empêche de faire la consigne.
+- Tu ne peux ni démarrer un serveur, ni ouvrir le Terminal ou un navigateur, ni regarder le rendu : ce n'est jamais un blocage. Fais le reste et dis ce qui reste à vérifier à la main (Camille a un aperçu dans Clark).
 - Une longue tâche : avance par étapes, vérifie au fur et à mesure.
 - Lis le code concerné avant de le changer, garde le style du projet, fais des changements ciblés.
 - À la fin, résume en quelques lignes : ce que tu as changé (fichiers), pourquoi, et ce qui reste à vérifier.
@@ -533,6 +534,25 @@ export async function collect(hub: Hub, id: number) {
   // L'agent dit lui-même qu'il a échoué ou qu'il est bloqué : pas de relecture d'un travail raté.
   const report = parseDevReport(run?.result);
   const deferredTests = report.outcome === "blocked" && Boolean(p.test_command) && isDeferredDevTestBlock(report.reason);
+  // Bloqué sur ce que son bac à sable ne fait pas (serveur, Terminal, navigateur…), ou réglage « Accords » sur
+  // « sauf » / « tout seul » : Clark le fait repartir lui-même, quelques fois au plus, au lieu d'attendre un clic.
+  if (run?.status === "done" && report.outcome === "blocked" && !deferredTests && t.auto_continues < AUTO_CONTINUES) {
+    const reason = report.reason?.trim() || "";
+    const sandbox = isSandboxLimit(reason);
+    const level = process.env.CLARK_AUTO_ACCORDS?.trim();
+    if (sandbox || level === "tout" || level === "sauf") {
+      store.dev.update(id, { auto_continues: t.auto_continues + 1, diff_stat: stat, summary: run.result });
+      addThread(hub, id, {
+        who: "clark",
+        kind: "message",
+        text: sandbox
+          ? `Repris seul : « ${short(reason, 160)} » ne se fait pas depuis le bac à sable de l'agent. Il termine sans, et dit ce qui reste à vérifier à la main.`
+          : `Repris seul (réglage Accords) : ${short(blockedNeed(reason), 160)}.`,
+      });
+      void runTurn(hub, id, sandbox ? sandboxPrompt(reason) : unblockPrompt(reason));
+      return;
+    }
+  }
   if (run?.status === "done" && !deferredTests && (report.outcome === "failed" || report.outcome === "blocked")) {
     const why = `${report.outcome === "blocked" ? "l'agent est bloqué" : "l'agent dit avoir échoué"}${report.reason ? ` : ${short(report.reason, 200)}` : ""}`;
     const blocked = report.outcome === "blocked" ? (report.reason?.trim() || "ton accord pour continuer") : null;
@@ -785,6 +805,22 @@ async function reopenDevTask(hub: Hub, id: number, msg: string, shown = msg): Pr
 /** Ce qu'attend l'agent, sans le « accord de Camille pour » qu'il écrit souvent en tête. */
 export const blockedNeed = (s: string) => s.replace(/^\s*(?:l'|un |ton |son )?accord de Camille\s*(?:pour|:)\s*/i, "").trim() || s.trim();
 
+/**
+ * Un blocage qui tient au bac à sable de l'agent, pas à une décision de l'utilisateur : démarrer un serveur,
+ * ouvrir le Terminal ou un navigateur, regarder le rendu, installer, aller sur le réseau. Un clic n'y change
+ * rien : l'agent doit finir sans et dire ce qui reste à vérifier.
+ */
+export function isSandboxLimit(reason: string | null): boolean {
+  const t = (reason ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return /\b(serveur|server|terminal|navigateur|browser|safari|simulateur|bac a sable|sandbox|reseau|network|hors du relais|capture d'ecran|visuel(le)?|rendu|installer|npm (install|ci)|demarr\w*|apercu|lancer l'app|localhost)\b/.test(t);
+}
+
+const sandboxPrompt = (reason: string) =>
+  `Tu t'es arrêté sur : ${reason}\n\nÇa ne se fait pas depuis ton bac à sable, et ce n'est pas un blocage : ne le redemande pas. Termine la consigne sans (vérifie ce que tu peux : tests, types, lecture du code), puis dis précisément ce qui reste à vérifier à la main — Camille a un aperçu dans Clark et Clark relance les tests du projet. Si le reste est fait, finis par « BILAN : réussi ».`;
+
+const unblockPrompt = (reason: string) =>
+  `Camille donne son accord pour : ${blockedNeed(reason)}. C'est autorisé, même hors des fichiers prévus au départ : fais-le maintenant, sans refaire ce qui est déjà fait, puis termine la consigne (tests compris) et finis par la ligne « BILAN : … ».`;
+
 /** Uniquement le cas où le bilan attribue le blocage de la vérification aux permissions locales. */
 export function isDeferredDevTestBlock(reason: string | null): boolean {
   const text = reason?.trim() ?? "";
@@ -803,11 +839,8 @@ export function unblockDevTask(hub: Hub, id: number): DevOutcome {
     }
     return retouchDevTask(hub, id, "Reprends la copie et termine ton travail. Si seule la suite complète est inaccessible dans ton environnement, note la limite et conclus « BILAN : réussi » si le travail est terminé. Clark se charge des tests configurés du projet. Signale tout test réellement en échec.");
   }
-  return retouchDevTask(
-    hub,
-    id,
-    `Camille donne son accord pour : ${blockedNeed(t.blocked_on)}. C'est autorisé, même hors des fichiers prévus au départ : fais-le maintenant, sans refaire ce qui est déjà fait, puis termine la consigne (tests compris) et finis par la ligne « BILAN : … ».`,
-  );
+  // « Autoriser » ne donne pas un serveur ni un navigateur au bac à sable : l'agent finit sans.
+  return retouchDevTask(hub, id, isSandboxLimit(t.blocked_on) ? sandboxPrompt(t.blocked_on) : unblockPrompt(t.blocked_on));
 }
 
 /**

@@ -1304,3 +1304,55 @@ test("question d'un agent arrêté ou fini : elle n'attend plus de réponse et d
   assert.deepEqual(hub.questions().map((q) => q.question), ["Je continue ?"]);
   assert.equal(store.questions.get(old)?.status, "expired");
 });
+
+test("agent bloqué sur une limite du bac à sable : Clark le fait finir sans, trois fois au plus, puis te demande", async () => {
+  const dir = repo("bac-a-sable");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const prompts: string[] = [];
+  const execute = (async (deps: any, taskId: number, opts: RunOptions) => {
+    prompts.push(opts.prompt);
+    const text = "Je ne peux pas vérifier le rendu.\nBILAN : bloqué — le serveur doit être démarré hors du relais avant la vérification visuelle";
+    deps.journal.finish(taskId, "done", text, 0);
+    return { text, costUsd: 0, status: "done" };
+  }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute });
+  const p = (await addProject(hub, { name: "bac", path: dir })) as any;
+  const t = startDevTask(hub, { projectId: p.id, instruction: "Corrige le menu" }) as any;
+  await until(() => store.dev.get(t.id)!.status === "failed");
+  assert.equal(prompts.length, 4, "le tour d'origine, puis trois reprises seules");
+  assert.match(prompts[1], /ne se fait pas depuis ton bac à sable, et ce n'est pas un blocage/);
+  assert.match(prompts[0], /Tu ne peux ni démarrer un serveur, ni ouvrir le Terminal/);
+  assert.equal(store.dev.get(t.id)!.blocked_on, "le serveur doit être démarré hors du relais avant la vérification visuelle");
+  assert.equal(JSON.parse(store.dev.get(t.id)!.thread ?? "[]").filter((e: any) => /^Repris seul/.test(e.text)).length, 3);
+  // « Autoriser et reprendre » : pour une limite du bac à sable, il dit de finir sans, pas « c'est autorisé ».
+  assert.equal(unblockDevTask(hub, t.id), "done");
+  await until(() => prompts.length === 5);
+  assert.match(prompts[4], /Termine la consigne sans/);
+});
+
+test("agent bloqué, réglage Accords « tout seul » : Clark donne lui-même l'accord demandé", async () => {
+  process.env.CLARK_AUTO_ACCORDS = "tout";
+  try {
+    const dir = repo("accord-seul");
+    const store = new Store(":memory:");
+    const journal = new TaskJournal(store.db);
+    const conversation = new Conversation(store.db);
+    const prompts: string[] = [];
+    const execute = (async (deps: any, taskId: number, opts: RunOptions) => {
+      prompts.push(opts.prompt);
+      const text = prompts.length === 1 ? "BILAN : bloqué — l'accord de Camille pour modifier src/utils.ts, hors du plan" : "Fait.\nBILAN : réussi";
+      deps.journal.finish(taskId, "done", text, 0);
+      return { text, costUsd: 0, status: "done" };
+    }) as unknown as typeof executeTask;
+    const hub = createHub({ config, store, journal, conversation }, { execute });
+    const p = (await addProject(hub, { name: "accord", path: dir })) as any;
+    const t = startDevTask(hub, { projectId: p.id, instruction: "Range les utilitaires" }) as any;
+    await until(() => store.dev.get(t.id)!.status === "review");
+    assert.match(prompts[1], /Camille donne son accord pour : modifier src\/utils\.ts, hors du plan/);
+    assert.ok(JSON.parse(store.dev.get(t.id)!.thread ?? "[]").some((e: any) => /^Repris seul \(réglage Accords\)/.test(e.text)));
+  } finally {
+    delete process.env.CLARK_AUTO_ACCORDS;
+  }
+});

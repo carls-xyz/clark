@@ -142,6 +142,7 @@ const writeRules = (testCommand: string | null) => `Règles :
 - Un seul agent écrit à la fois : c'est ton tour. Ne modifie que les fichiers de cette copie. N'utilise pas git : Clark garde un point de reprise à chaque tour.
 - Tes commandes tournent dans un bac à sable, sans réseau : pas d'installation de dépendances.
 - Vérifie ton travail : lance les tests${testCommand ? ` (« ${testCommand} »)` : " du projet s'il y en a"} et la vérification de types s'il y en a une.
+- Démarrer un serveur, ouvrir le Terminal ou un navigateur, regarder le rendu : impossible depuis le bac à sable, et jamais un blocage. Fais le reste, et note dans le carnet ce qui reste à vérifier à la main (Camille a un aperçu dans Clark).
 - Si seule la suite complète est inaccessible à cause du bac à sable, indique dans le carnet ce que tu as vérifié et ce qui reste à lancer. Clark exécute la commande de test configurée après les relais. Si ton travail est terminé, conclus « BILAN : réussi » ; un test réellement en échec doit rester signalé.
 - Termine par une section « CARNET : » en quelques lignes : ce que tu as changé (fichiers), pourquoi, ce que tu as testé, ce qui reste à faire. Si tu as modifié le travail de l'autre, dis quoi et pourquoi.
 - Dernière ligne exacte : « BILAN : réussi », « BILAN : échoué — la raison » ou « BILAN : bloqué — ce qu'il faut à Camille ».`;
