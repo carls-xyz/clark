@@ -939,6 +939,8 @@ export function createHub(
         if (a.taskId === taskId || journal.get(a.taskId)?.parent_id === taskId) a.settle("stopped");
       }
       journal.expireApprovals(taskId);
+      // Ses questions encore ouvertes ne seront plus lues : elles ne restent pas affichées.
+      for (const q of store.questions.pending()) if (q.task_id === taskId || journal.get(q.task_id)?.parent_id === taskId) store.questions.expire(q.id);
       const t = journal.get(taskId);
       void say(t && isDevChat(t.chat_id) ? t.chat_id : OWNER_CHAT, "Agent arrêté à ta demande.", "system", taskId);
       changed();
@@ -1081,8 +1083,14 @@ export function createHub(
       return "done";
     },
 
+    /** Les questions encore attendues : celles d'un agent qui ne tourne plus (arrêté, déplacé, fini) sont closes. */
     questions(): Question[] {
-      return store.questions.pending();
+      return store.questions.pending().filter((q) => {
+        const t = journal.get(q.task_id);
+        if (!t || t.status === "running" || t.status === "queued") return true;
+        store.questions.expire(q.id);
+        return false;
+      });
     },
 
     /** Réponse de l'utilisateur à une question d'agent. false si elle n'attend plus de réponse. */

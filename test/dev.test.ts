@@ -1202,6 +1202,7 @@ test("mauvais projet : repéré dans ce que dit l'agent, avec le nom d'un vrai p
   ];
   assert.equal(wrongProjectIn(["Je n'écris rien.\nBILAN : bloqué — mauvais projet : portfolio"], 4, projects)?.id, 1);
   assert.equal(wrongProjectIn(["Tâche #28 : la copie ouverte est celle de clark, pas du portfolio. Je ne peux ni cloner…"], 4, projects)?.id, 1);
+  assert.equal(wrongProjectIn(["Tâche #28 : la copie ouverte est celle de clark, pas du portfolio. Je ne peux ni cloner…"], 1, projects), null, "déjà sur le portfolio : surtout pas « Relancer sur clark »");
   assert.equal(wrongProjectIn(["mauvais projet : inconnu"], 4, projects), null, "un nom qu'on ne connaît pas");
   assert.equal(wrongProjectIn(["J'ai mis à jour la page portfolio du site."], 4, projects), null, "un mot du métier, pas un dépôt");
   assert.equal(wrongProjectIn([null, undefined, ""], 4, projects), null);
@@ -1287,4 +1288,19 @@ test("changer de projet : deux clics pendant l'arrêt, un seul déplacement", as
   assert.deepEqual([r1, r2], ["done", { error: "Le changement de projet est déjà en cours." }]);
   await until(() => store.dev.get(t.id)!.status === "review");
   assert.equal(JSON.parse(store.dev.get(t.id)!.thread ?? "[]").filter((e: any) => /déplacée/.test(e.text)).length, 1);
+});
+
+test("question d'un agent arrêté ou fini : elle n'attend plus de réponse et disparaît", async () => {
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const hub = createHub({ config, store, journal, conversation }, { execute: (async () => ({ text: "", costUsd: 0, status: "done" })) as unknown as typeof executeTask });
+  const running = journal.create(OWNER_CHAT, "dev:1", "tour");
+  journal.setStatus(running, "running");
+  const done = journal.create(OWNER_CHAT, "dev:2", "tour");
+  journal.finish(done, "done", "fini", 0);
+  store.questions.ask({ taskId: running, question: "Je continue ?" });
+  const old = store.questions.ask({ taskId: done, question: "Question d'un tour fini" });
+  assert.deepEqual(hub.questions().map((q) => q.question), ["Je continue ?"]);
+  assert.equal(store.questions.get(old)?.status, "expired");
 });
