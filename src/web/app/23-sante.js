@@ -63,6 +63,8 @@ function renderHealth() {
   const b = h.backup;
   const ago = (at) => (at ? `il y a ${hours(Math.max(0, Math.round((Date.now() - Date.parse(at)) / 3600000)))}` : "");
   const r = b.remote ?? { configured: false };
+  // Une erreur notée avant que Clark dise mieux ce qui s'est passé : la commande brute, illisible ici.
+  if (r.detail?.startsWith("Command failed:")) r.detail = "restic a échoué sans message";
   const d = b.drill;
   const backup = healthTile(
     "Sauvegarde",

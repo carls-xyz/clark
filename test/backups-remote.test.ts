@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
-import { BackupStatusStore, backupNow, checkDatabase, drill, prepareBundle, remoteBackup, remoteConfig, remoteFetch, resticEnv, verifyBundle, type ResticRun } from "../src/core/backup.ts";
+import { resticFailure, BackupStatusStore, backupNow, checkDatabase, drill, prepareBundle, remoteBackup, remoteConfig, remoteFetch, resticEnv, verifyBundle, type ResticRun } from "../src/core/backup.ts";
 import { Conversation } from "../src/core/conversation.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
@@ -228,4 +228,14 @@ test("page Santé : sauvegarde distante en échec ou mal réglée, exercice en �
   assert.deepEqual(ids({ remoteConfig: cfg, backup: () => ({ local: null, remote: { at: "2026-11-23T02:30:00Z", ok: true, detail: null, snapshots: 3 }, drill: null }) }), []);
   assert.deepEqual(ids({ remoteConfig: () => null, backup: () => ({ local: null, remote: null, drill: { at: "2026-11-22T03:00:00Z", ok: false, detail: "base abîmée", source: "locale" } }) }), ["exercice-sauvegarde"]);
   assert.deepEqual(ids({ remoteConfig: () => null, backup: () => ({ local: null, remote: null, drill: { at: "2026-11-14T03:00:00Z", ok: true, detail: null, source: "locale" } }) }), ["exercice-sauvegarde"], "9 jours sans exercice réussi");
+});
+
+test("restic en échec : sa dernière ligne d'erreur, sinon ce que veut dire son code, jamais la commande", () => {
+  const args = ["backup", "/Users/x/clark/data/backups/lot", "--tag", "clark", "--quiet"];
+  assert.equal(resticFailure(args, "repository is locked\nFatal: unable to create lock\n", { code: 11 }), "restic backup : Fatal: unable to create lock");
+  assert.equal(resticFailure(args, "", { code: 3 }), "restic backup : sauvegarde incomplète : des fichiers n'ont pas pu être lus (code 3)");
+  assert.equal(resticFailure(args, "", { code: 12 }), "restic backup : mot de passe du dépôt refusé (code 12)");
+  assert.equal(resticFailure(args, "", { code: 42 }), "restic backup : échec (code 42)");
+  assert.equal(resticFailure(args, "", { killed: true, signal: "SIGTERM" }), "restic backup arrêté (SIGTERM) : délai dépassé ou Mac en veille");
+  assert.ok(!resticFailure(args, "", { code: 1 }).includes("/Users/"), "pas de chemin ni de commande");
 });

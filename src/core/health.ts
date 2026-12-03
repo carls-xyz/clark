@@ -286,7 +286,7 @@ export function healthReport(hub: Hub, src: HealthSources) {
   const remoteCfg = (src.remoteConfig ?? remoteConfig)();
   const hoursSince = (at: string) => Math.round((now.getTime() - Date.parse(at)) / HOUR);
   if (remoteCfg && "error" in remoteCfg) problems.push({ id: "sauvegarde-distante", alert: "normal", level: "warn", text: `Sauvegarde distante mal réglée : ${remoteCfg.error}.` });
-  else if (remoteCfg && bs.remote && !bs.remote.ok) problems.push({ id: "sauvegarde-distante", alert: "normal", level: "warn", text: `Sauvegarde distante en échec : ${bs.remote.detail ?? "raison inconnue"}.` });
+  else if (remoteCfg && bs.remote && !bs.remote.ok) problems.push({ id: "sauvegarde-distante", alert: "normal", level: "warn", text: `Sauvegarde distante en échec : ${(bs.remote.detail?.startsWith("Command failed:") ? "restic a échoué sans message" : bs.remote.detail) ?? "raison inconnue"}.` });
   else if (remoteCfg && bs.remote?.ok && hoursSince(bs.remote.at) >= LIMITS.backupHours) problems.push({ id: "sauvegarde-distante", alert: "normal", level: "warn", text: `Dernière sauvegarde distante il y a ${hoursSince(bs.remote.at)} h.` });
   // Exercice de restauration : en échec, ou pas réussi depuis 8 jours.
   if (drillDay() !== null && bs.drill) {

@@ -173,11 +173,30 @@ export class BackupStatusStore {
 
 export type ResticRun = (args: string[], env: NodeJS.ProcessEnv) => Promise<string>;
 
+/** Ce que veut dire le code de sortie de restic, quand il s'arrête sans rien écrire. */
+const RESTIC_CODES: Record<number, string> = {
+  1: "erreur de restic",
+  3: "sauvegarde incomplète : des fichiers n'ont pas pu être lus",
+  10: "dépôt introuvable",
+  11: "dépôt verrouillé par une autre opération",
+  12: "mot de passe du dépôt refusé",
+  130: "interrompu",
+};
+
+/** Le message d'un restic en échec : sa dernière ligne d'erreur, sinon son code de sortie et ce qu'il veut dire. Jamais la commande. */
+export function resticFailure(args: string[], stderr: string, err: { code?: unknown; signal?: unknown; killed?: boolean }): string {
+  const said = stderr.trim().split("\n").filter(Boolean).at(-1);
+  if (said) return `restic ${args[0]} : ${said}`.slice(0, 300);
+  if (err.killed || err.signal) return `restic ${args[0]} arrêté${err.signal ? ` (${String(err.signal)})` : ""}${err.killed ? " : délai dépassé ou Mac en veille" : ""}`;
+  const code = typeof err.code === "number" ? err.code : null;
+  return code === null ? `restic ${args[0]} a échoué sans message` : `restic ${args[0]} : ${RESTIC_CODES[code] ?? "échec"} (code ${code})`;
+}
+
 /** Le vrai restic. La sortie d'erreur remonte dans le message (sans secret : rien n'est passé en argument). */
 export const realRestic: ResticRun = (args, env) =>
   new Promise((resolve, reject) => {
     execFile("restic", args, { env, timeout: 60 * 60_000, maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) reject(new Error((String(stderr).trim().split("\n").at(-1) || err.message).slice(0, 300)));
+      if (err) reject(new Error(resticFailure(args, String(stderr), err as { code?: unknown; signal?: unknown; killed?: boolean })));
       else resolve(String(stdout));
     });
   });

@@ -10399,3 +10399,9 @@ ui-select-content.skin-menu {
 .dev-thread-who svg {
   vertical-align: -2px;
 }
+
+
+/* Un chemin ou une erreur longue passe à la ligne au lieu de sortir de la carte. */
+.health-tile-detail {
+  overflow-wrap: anywhere;
+}
