@@ -31,13 +31,16 @@ export function wrongProjectIn(texts: (string | null | undefined)[], currentId: 
     const text = norm(raw);
     const marked = text.match(/mauvais projet\s*:\s*[«"]?\s*([\w.-]+)/);
     if (marked) {
-      const hit = others.find((p) => norm(p.name) === marked[1]);
+      const hit = others.find((p) => norm(p.name) === marked[1].replace(/[.-]+$/, ""));
       if (hit) return hit;
     }
-    // « la copie ouverte est celle de clark, pas du portfolio » : un autre projet nommé à côté de la copie ou du dépôt.
-    if (/\b(copie|depot)\b/.test(text) && /\bpas (le|la|du|de la|celle|celui)\b|n'est pas|ne contient pas/.test(text)) {
-      const named = others.filter((p) => new RegExp(`\\b${norm(p.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text));
-      if (named.length === 1) return named[0];
+    // « la copie ouverte est celle de clark, pas du portfolio » : le projet visé est celui qui suit « pas »
+    // (« pas du portfolio », « n'est pas le portfolio »), jamais celui qu'on vient de nommer comme étant la copie.
+    if (/\b(copie|depot)\b/.test(text)) {
+      for (const m of text.matchAll(/\bpas (?:le |la |les |du |de la |de l'|d'|de )?(?:projet |depot )?[«"]?\s*([\w.-]+)/g)) {
+        const hit = others.find((p) => norm(p.name) === m[1].replace(/[.-]+$/, ""));
+        if (hit) return hit;
+      }
     }
   }
   return null;
