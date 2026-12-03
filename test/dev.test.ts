@@ -8,7 +8,7 @@ import type { Config } from "../src/config.ts";
 import type { executeTask, RunOptions } from "../src/core/agent.ts";
 import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
-import { moveDevTask, acceptDevTask, addProject, devPatch, discardDevTask, retouchDevTask, retryDevTask, runDevTests, startDevTask, unblockDevTask } from "../src/dev/runner.ts";
+import { messageDevTask, isQuickQuestion, moveDevTask, acceptDevTask, addProject, devPatch, discardDevTask, retouchDevTask, retryDevTask, runDevTests, startDevTask, unblockDevTask } from "../src/dev/runner.ts";
 import { onStop } from "../src/core/stops.ts";
 import { DevStore } from "../src/dev/store.ts";
 import { wrongProjectIn } from "../src/dev/wrong-project.ts";
@@ -1355,4 +1355,39 @@ test("agent bloqué, réglage Accords « tout seul » : Clark donne lui-même l'
   } finally {
     delete process.env.CLARK_AUTO_ACCORDS;
   }
+});
+
+test("question pendant le travail : réponse tout de suite, à côté, sans attendre la fin du tour", async () => {
+  assert.equal(isQuickQuestion("c'est push ?"), true);
+  assert.equal(isQuickQuestion("Tu peux ajouter un test ?"), false, "une demande part avec le prochain tour");
+  assert.equal(isQuickQuestion("ajoute un test"), false);
+  const dir = repo("question-directe");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  let release!: () => void;
+  const busy = new Promise<void>((r) => (release = r));
+  const prompts: string[] = [];
+  const execute = (async (deps: any, taskId: number, opts: RunOptions) => {
+    prompts.push(opts.prompt);
+    if (opts.prompt.startsWith("[Question de Charles")) {
+      deps.journal.finish(taskId, "done", "Non : rien n'est poussé, la tâche n'est pas encore acceptée.", 0);
+      return { text: "Non.", costUsd: 0, status: "done" };
+    }
+    await busy;
+    deps.journal.finish(taskId, "done", "Fait.\nBILAN : réussi", 0);
+    return { text: "Fait.", costUsd: 0, status: "done" };
+  }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute });
+  const p = (await addProject(hub, { name: "q", path: dir })) as any;
+  const t = startDevTask(hub, { projectId: p.id, instruction: "Un long travail" }) as any;
+  await until(() => store.dev.get(t.id)!.status === "working" && prompts.length === 1);
+  assert.equal(await messageDevTask(hub, t.id, "c'est push ?"), "done");
+  await until(() => JSON.parse(store.dev.get(t.id)!.thread ?? "[]").some((e: any) => e.kind === "reponse"));
+  assert.equal(store.dev.get(t.id)!.status, "working", "le travail continue");
+  assert.match(prompts[1], /Pas de PR, rien n'est poussé sur GitHub\./);
+  const thread = JSON.parse(store.dev.get(t.id)!.thread ?? "[]");
+  assert.deepEqual(thread.slice(-2).map((e: any) => [e.who, e.kind, Boolean(e.pending)]), [["toi", "question", false], ["claude", "reponse", false]]);
+  release();
+  await until(() => store.dev.get(t.id)!.status === "review");
 });

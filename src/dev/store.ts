@@ -26,6 +26,8 @@ export const DEV_REVIEW_PREFIX = "devrev:";
 export const devReviewOfLabel = (label: string) => (label.startsWith(DEV_REVIEW_PREFIX) ? Number(label.slice(DEV_REVIEW_PREFIX.length)) || null : null);
 /** « Poser une question » depuis le fil d'une tâche : l'agent répond en lisant la copie (src/dev/thread.ts). */
 export const DEV_QUESTION_PREFIX = "devq:";
+/** Une question posée pendant que l'agent travaille : sa propre file, pour ne pas attendre la fin du tour en cours. */
+export const DEV_ASK_CHAT_BASE = 9_000_000;
 export const devQuestionOfLabel = (label: string) => (label.startsWith(DEV_QUESTION_PREFIX) ? Number(label.slice(DEV_QUESTION_PREFIX.length)) || null : null);
 /**
  * 8 000 000 : en dehors des fils des automatisations (5 000 000 + id). Les deux plages
