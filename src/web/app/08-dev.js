@@ -671,6 +671,22 @@ document.addEventListener("click", async (e) => {
   }
 });
 
+/**
+ * Ce que la tâche attend de l'utilisateur, en carte dans la discussion (au-dessus du champ, après le dernier
+ * message) : la question du binôme avant de coder, un accord, ou le désaccord entre l'auteur et son relecteur.
+ */
+function devRequest(t) {
+  if (t.duo?.phase === "question" && ["review", "failed"].includes(t.status))
+    return `<div class="ask dev-request"><p class="ask-title">Le binôme te pose une question avant de coder</p><div class="prose">${md(t.duo.question ?? "")}</div><p class="ask-why">Réponds juste en dessous : ta réponse part dans leur plan. Ou laisse-les choisir.</p><div class="ask-actions"><button type="button" class="btn secondary" data-dev-action="unblock">Laisse-les choisir</button></div></div>`;
+  if (t.blockedOn)
+    return `<div class="ask dev-request"><p class="ask-title">L'agent attend ton accord</p><p>${esc(t.blockedOn)}</p><p class="ask-why">Ou réponds-lui juste en dessous, avec une autre consigne.</p><div class="ask-actions"><button type="button" class="btn primary" data-dev-action="unblock">Autoriser et reprendre</button></div></div>`;
+  if (t.reviewState === "disagree" && t.status === "review") {
+    const reviewer = ENGINE_NAMES[t.reviewer] ?? t.reviewer;
+    return `<div class="ask dev-request"><p class="ask-title">${esc(ENGINE_NAMES[t.engine] ?? t.engine ?? "L'auteur")} et ${esc(reviewer)} ne sont pas d'accord</p><p class="ask-why">Après ${t.reviewRounds} tours : lis leurs arguments dans Relectures, puis accepte, retouche ou jette.</p>${renderArbiter(t)}</div>`;
+  }
+  return "";
+}
+
 function renderDevThread(t) {
   const list = t.thread ?? [];
   // Ce que l'agent fait en ce moment : après le dernier message, comme une réponse qui s'écrit.
@@ -706,7 +722,7 @@ function renderDevThread(t) {
   const move = t.suggestProject
     ? `<div class="ask dev-move" role="status"><p class="ask-title">Cette tâche vise ${esc(t.suggestProject.name)}, pas ${esc(t.project)}</p><p class="ask-why">L'agent travaille dans une copie de ${esc(t.project)}. Relancée sur ${esc(t.suggestProject.name)}, la même consigne repart de zéro dans le bon dépôt ; la discussion est gardée.</p><div class="ask-actions"><button type="button" class="btn primary" data-dev-move="${t.suggestProject.id}">Relancer sur ${esc(t.suggestProject.name)}</button></div></div>`
     : "";
-  return `<section class="dev-thread" aria-label="Discussion de la tâche"><p class="dev-decision-label">Discussion</p>${items}${move}${renderDevAsks(t)}${form}</section>`;
+  return `<section class="dev-thread" aria-label="Discussion de la tâche"><p class="dev-decision-label">Discussion</p>${items}${move}${devRequest(t)}${renderDevAsks(t)}${form}</section>`;
 }
 
 // Entrée envoie, Maj+Entrée va à la ligne, comme dans une conversation.
@@ -841,15 +857,9 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
               ? `<span>Relecture de ${esc(reviewer)} non aboutie</span>`
               : "",
   ].filter(Boolean);
-  const decide = t.duo?.phase === "question"
-    ? `<p><strong>Le binôme te pose une question avant de coder</strong></p><div class="prose">${md(t.duo.question ?? "")}</div><p class="quiet">Réponds dans le fil ci-dessous : ta réponse part dans leur plan. Ou laisse-les choisir.</p><div class="card-actions"><button type="button" class="btn secondary" data-dev-action="unblock">Laisse-les choisir</button></div>`
-    : t.blockedOn
-    ? `<p><strong>L'agent attend ton accord</strong> : ${esc(t.blockedOn)}</p><div class="card-actions"><button type="button" class="btn primary" data-dev-action="unblock">Autoriser et reprendre</button></div><p class="quiet">Ou écris une autre consigne dans Retouche.</p>`
-    : t.error
-      ? `<p class="goal-reason">${esc(t.error)}</p>`
-      : t.reviewState === "disagree"
-        ? `<p>${esc(ENGINE_NAMES[t.engine] ?? t.engine ?? "L'auteur")} et ${esc(reviewer)} ne sont pas d'accord après ${t.reviewRounds} tours : lis leurs arguments dans Relectures, puis accepte, retouche ou jette.</p>${renderArbiter(t)}`
-        : "";
+  // Ce qui attend une réponse (question du binôme, accord, désaccord) est dans la discussion, après le dernier
+  // message (devRequest) ; en haut ne reste que la raison d'un arrêt.
+  const decide = devRequest(t) || !t.error ? "" : `<p class="goal-reason">${esc(t.error)}</p>`;
   const tabs = [
     ["fichiers", files.length ? `Fichiers (${files.length})` : "Fichiers"],
     t.duo ? ["carnet", `Carnet du binôme${t.duo.notebook.length ? ` (${t.duo.notebook.length})` : ""}`] : null,
@@ -888,7 +898,8 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
     <p class="dev-context">${context}</p>
     ${devOriginNotes(t)}
     <section class="card dev-decision" aria-label="Décision">
-      ${t.summary && !(t.error && t.error.includes(t.summary.trim())) ? `<p class="dev-decision-label">Ce que l'agent a fait</p><p class="dev-gist">${esc(devGist(t.summary))}</p>` : ""}
+      ${/* Binôme encore à l'étape du plan : son dernier texte est une étape interne (« ACCORD »), pas un résumé. */ ""}
+      ${t.summary && !(t.error && t.error.includes(t.summary.trim())) && !["plan", "plan2", "merge", "validate", "question"].includes(t.duo?.phase) ? `<p class="dev-decision-label">Ce que l'agent a fait</p><p class="dev-gist">${esc(devGist(t.summary))}</p>` : ""}
       <p class="dev-facts">${facts.join("")}</p>
       ${devSetupBlock(t)}
       ${decide ? `<div class="dev-decide" role="status"><p class="dev-decision-label">À trancher</p>${decide}</div>` : ""}
@@ -948,7 +959,7 @@ function renderDevTask(t, nested = false) {
     ${t.status === "working" && t.stoppable ? `<div class="card-actions"><button type="button" class="btn secondary" data-dev-action="stop"${t.waiting ? " data-waiting" : ""}>${t.waiting ? "Annuler" : "Arrêter l'agent"}</button></div>` : ""}
     ${t.status === "working" && !t.waiting && t.steps.length && nested ? renderSteps(t.steps) : ""}
     ${
-      t.blockedOn
+      t.blockedOn && nested
         ? `<div class="dev-blocked" role="status"><p><strong>L'agent attend ton accord</strong> : ${esc(t.blockedOn)}</p><div class="card-actions"><button type="button" class="btn primary" data-dev-action="unblock">Autoriser et reprendre</button><button type="button" class="btn ghost" data-dev-action="discard">Jeter</button></div><p class="quiet">Ou réponds-lui dans la discussion, plus bas.</p></div>`
         : t.error
           ? `<p class="goal-reason">${esc(t.error)}</p>`
