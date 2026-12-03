@@ -177,3 +177,21 @@ export function createPolicy(opts: {
       : { behavior: "deny", message: "Charles a refusé (ou n'a pas répondu à temps). Propose une autre approche ou demande-lui." };
   };
 }
+
+/**
+ * Réglage « Accords » (Réglages › Autonomie) : Clark donne-t-il seul cet accord ?
+ * - demande : jamais, l'utilisateur clique ;
+ * - sauf : oui, sauf ce qui sort ou se défait mal (iMessage, suppressions, git push, sudo, envois réseau…) ;
+ * - tout : oui.
+ * Dans tous les cas, une action engageante du navigateur (payer, valider un formulaire, publier) reste
+ * demandée : c'est là que l'argent et les comptes publics de l'utilisateur sont en jeu.
+ */
+const RISKY_COMMAND =
+  /\b(rm|rmdir|unlink|trash|shred)\b|\bgit\s+(push|reset\s+--hard|clean\b|branch\s+-D)|\bsudo\b|\bgh\s+(pr\s+merge|release|repo\s+delete|api\b[^\n]*-X\s*(POST|PUT|PATCH|DELETE))|\bnpm\s+publish\b|\bcurl\b[^\n]*(-X\s*(POST|PUT|PATCH|DELETE)|--data|-d\s)|\bkill(all)?\b|\blaunchctl\b|\bdiskutil\b|\bosascript\b/i;
+export function selfApproves(level: string | undefined, tool: string, summary: string): boolean {
+  if (tool === "browser") return false;
+  if (level === "tout") return true;
+  if (level !== "sauf") return false;
+  if (tool === "send_imessage" || tool.includes("send") || tool.includes("delete") || tool.includes("publish")) return false;
+  return !RISKY_COMMAND.test(summary);
+}
