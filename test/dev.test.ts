@@ -1269,6 +1269,27 @@ test("changer de projet : un tour resté « en cours » sans agent derrière ne 
   assert.equal(store.dev.get(t.id)!.project_id, pb.id);
 });
 
+test("changer de projet : deux clics pendant l'arrêt, un seul déplacement", async () => {
+  const a = repo("double-a");
+  const b = repo("double-b");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const execute = (async (deps: any, taskId: number) => {
+    deps.journal.finish(taskId, "done", "Fait.\nBILAN : réussi", 0);
+    return { text: "Fait.", costUsd: 0, status: "done" };
+  }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute });
+  const pa = (await addProject(hub, { name: "un", path: a })) as any;
+  const pb = (await addProject(hub, { name: "deux", path: b })) as any;
+  const t = startDevTask(hub, { projectId: pa.id, instruction: "Une consigne" }) as any;
+  await until(() => store.dev.get(t.id)!.status === "review");
+  const [r1, r2] = await Promise.all([moveDevTask(hub, t.id, pb.id), moveDevTask(hub, t.id, pb.id)]);
+  assert.deepEqual([r1, r2], ["done", { error: "Le changement de projet est déjà en cours." }]);
+  await until(() => store.dev.get(t.id)!.status === "review");
+  assert.equal(JSON.parse(store.dev.get(t.id)!.thread ?? "[]").filter((e: any) => /déplacée/.test(e.text)).length, 1);
+});
+
 test("question d'un agent arrêté ou fini : elle n'attend plus de réponse et disparaît", async () => {
   const store = new Store(":memory:");
   const journal = new TaskJournal(store.db);

@@ -1071,7 +1071,20 @@ export async function retryDevTask(hub: Hub, id: number, choice: { engine?: Engi
  * « Changer de projet » : la tâche a été lancée sur le mauvais dépôt. L'agent (ou le binôme) est arrêté, la copie
  * retirée, et la même consigne repart de zéro sur le bon projet, avec le même moteur ; la discussion est gardée.
  */
+const moving = new Set<number>();
+
 export async function moveDevTask(hub: Hub, id: number, projectId: number): Promise<DevOutcome> {
+  // Deux clics pendant que l'agent s'arrête : un seul déplacement.
+  if (moving.has(id)) return { error: "Le changement de projet est déjà en cours." };
+  moving.add(id);
+  try {
+    return await moveNow(hub, id, projectId);
+  } finally {
+    moving.delete(id);
+  }
+}
+
+async function moveNow(hub: Hub, id: number, projectId: number): Promise<DevOutcome> {
   const { store, journal } = hub.deps;
   const t = store.dev.get(id);
   if (!t) return "missing";
@@ -1107,8 +1120,9 @@ export async function moveDevTask(hub: Hub, id: number, projectId: number): Prom
   store.dev.clearCheckpoints(id);
   const duo = readDuo(t);
   store.dev.update(id, { project_id: to.id, base_commit: null, blocked_on: null, pending_turn: null, ...(duo ? { duo: JSON.stringify(newDuo(duo.first)) } : {}) });
-  addThread(hub, id, { who: "clark", kind: "message", text: `Tâche déplacée de ${from?.name ?? "?"} vers ${to.name} : la même consigne repart de zéro sur ce dépôt.` });
-  return retryDevTask(hub, id, { engine: (t.engine as EngineName | null) ?? null, model: t.model, effort: t.effort });
+  const r = await retryDevTask(hub, id, { engine: (t.engine as EngineName | null) ?? null, model: t.model, effort: t.effort });
+  if (r === "done") addThread(hub, id, { who: "clark", kind: "message", text: `Tâche déplacée de ${from?.name ?? "?"} vers ${to.name} : la même consigne repart de zéro sur ce dépôt.` });
+  return r;
 }
 
 // ── Tests ──
