@@ -43,7 +43,7 @@ function activityWho(r) {
 }
 
 function activityStep(s) {
-  const line = `${stepIcon(s.kind)}<span class="t" title="${esc(s.text)}">${esc(s.text)}</span><span class="s">${ACTIVITY_STEP[s.status] ?? esc(s.status)}</span>`;
+  const line = `${stepIcon(s.kind)}<span class="t" title="${esc(s.text)}">${esc(s.text)}</span><span class="s">${s.selfApproved ? "autorisé seul · " : ""}${ACTIVITY_STEP[s.status] ?? esc(s.status)}</span>`;
   if (!s.output) return `<li class="act-step" data-status="${esc(s.status)}" data-kind="${esc(s.kind)}"><div class="act-line">${line}</div></li>`;
   const out = activityOutputs.get(s.id);
   return `<li class="act-step" data-status="${esc(s.status)}" data-kind="${esc(s.kind)}"><details data-act-step="${s.id}"${out !== undefined ? " open" : ""}><summary class="act-line">${line}</summary><pre class="act-out">${out === undefined ? "" : out === null ? "Chargement…" : esc(out)}</pre></details></li>`;

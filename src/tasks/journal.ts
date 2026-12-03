@@ -107,6 +107,8 @@ export class TaskJournal {
     this.addColumn("tasks", "checkpoint_at", "TEXT");
     this.addColumn("tasks", "engine", "TEXT");
     this.addColumn("steps", "attempt", "TEXT");
+    // « clark » : l'accord a été donné par Clark lui-même (réglage Accords), pas par un clic de l'utilisateur.
+    this.addColumn("steps", "approved_by", "TEXT");
     // D'où vient la demande (web, telegram, automation:<nom>, initiative:<titre>…), pour l'historique.
     this.addColumn("tasks", "source", "TEXT");
     // Fin de tour signalée par l'agent : « quiet » (rien de neuf) ou « failed » (raison dans outcome_note).
@@ -404,6 +406,11 @@ export class TaskJournal {
     if (!steps.length || steps.some((s) => s.status === "done" || s.status === "verified")) return null;
     const why = (s: Step) => (s.status === "denied" ? "refusé" : (s.output ?? "erreur").replace(/^erreur : /, "").replace(/\s+/g, " ").slice(0, 120));
     return [...new Set(steps.map(why))].slice(0, 3);
+  }
+
+  /** Les étapes qui attendaient un accord de cette tâche : Clark l'a donné seul (réglage Accords). */
+  markAutoApproved(taskId: number) {
+    this.db.prepare("UPDATE steps SET approved_by = 'clark' WHERE task_id = ? AND status = 'awaiting_approval'").run(taskId);
   }
 
   steps(taskId: number): Step[] {
