@@ -232,8 +232,17 @@ $("#composer").addEventListener("submit", async (e) => {
   try {
     const mode = $("#mode").value;
     if (mode === "dev" || mode === "dev-split" || mode === "dev-compare" || mode === "dev-binome") {
-      const projectId = Number($("#dev-project").value);
+      let projectId = Number($("#dev-project").value);
       if (!projectId) throw new Error("Ajoute d'abord un projet dans Réglages › Projets dev.");
+      // La consigne parle d'un autre projet que celui de la puce (« sur mon portfolio », puce sur clark) : on demande.
+      const named = projectNamedIn(text, projectId);
+      if (named) {
+        const chosen = (state.dev?.projects ?? []).find((p) => p.id === projectId);
+        if (await ask(`Ta consigne parle de ${named.name}`, `La tâche partirait sur « ${chosen?.name ?? "?"} », le projet choisi dans la barre. La lancer plutôt sur « ${named.name} » ?`, `Lancer sur ${named.name}`, `Garder ${chosen?.name ?? "ce projet"}`)) {
+          projectId = named.id;
+          $("#dev-project").value = String(named.id);
+        }
+      }
       const compare = mode === "dev-compare" ? comparePairs().find((x) => x.value === $("#compare-pair").value)?.sides : undefined;
       if (mode === "dev-compare" && !compare) throw new Error("Choisis les deux agents à comparer.");
       const autopilot = mode !== "dev-compare" && $("#dev-autopilot").checked;
@@ -286,6 +295,18 @@ $("#conv-search").addEventListener("input", (e) => {
 
 // « + » : la fenêtre « Nouvelle conversation » (34-nouvelle-conversation.js).
 $("#new-conversation").addEventListener("click", () => openNewConversation());
+
+/** Le projet nommé dans une consigne, quand ce n'est pas celui choisi (et que celui-ci n'y est pas nommé). */
+function projectNamedIn(text, chosenId) {
+  const norm = (x) => x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const t = norm(text);
+  const has = (p) => new RegExp(`\\b${norm(p.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(t);
+  const projects = state.dev?.projects ?? [];
+  const chosen = projects.find((p) => p.id === chosenId);
+  if (chosen && has(chosen)) return null;
+  const named = projects.filter((p) => p.id !== chosenId && has(p));
+  return named.length === 1 ? named[0] : null;
+}
 
 // Le choix du projet n'apparaît que pour une tâche dev.
 const MODE_NAMES = { team: "Équipe", goal: "Objectif", dev: "Tâche de code", "dev-split": "Tâche de code", "dev-compare": "Tâche de code", "dev-binome": "Tâche de code" };

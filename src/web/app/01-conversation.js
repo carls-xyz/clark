@@ -81,10 +81,12 @@ function renderApproval(a, { inTask = false } = {}) {
 }
 
 /** Question d'un agent : boutons pour les réponses proposées, et une réponse libre. */
-function renderQuestion(q) {
-  return `<section class="ask question" data-question="${q.id}" aria-label="Question de ${esc(q.agent ?? "Clark")}">
+function renderQuestion(q, { inTask = false } = {}) {
+  // L'agent d'une tâche dev : « l'agent » dans sa tâche, « Tâche dev #N » ailleurs (jamais son libellé interne).
+  const title = inTask ? "L'agent te pose une question" : q.devTask ? `Tâche dev #${q.devTask} : l'agent te pose une question` : q.agent ? `Le ${esc(q.agent)} te pose une question` : "Clark te pose une question";
+  return `<section class="ask question" data-question="${q.id}" aria-label="${q.devTask ? `Question de l'agent de la tâche #${q.devTask}` : `Question de ${esc(q.agent ?? "Clark")}`}">
     <div class="ask-head">
-      <h2 class="ask-title">${sprite(roleOfName(q.agent), { size: 18 })}${q.agent ? `Le ${esc(q.agent)} te pose une question` : "Clark te pose une question"}</h2>
+      <h2 class="ask-title">${sprite(q.devTask ? "code" : roleOfName(q.agent), { size: 18 })}${title}</h2>
       <span class="ask-expiry">sans réponse en 30 min, il continue sans</span>
     </div>
     <p class="question-text">${esc(q.question)}</p>

@@ -16,6 +16,7 @@ import { addWorktree, branchExists, commitAll, defaultBranch, freshBase, git, pa
 import { DEV_LABEL_PREFIX, devChat, type DevTask } from "./store.ts";
 import { ignoreLink, isIgnored, linkSharedDirs, prepareCopy } from "./project-setup.ts";
 import { dropCheckpoints, restore, snapshot } from "./checkpoints.ts";
+import { projectRule, setProjectSource } from "./wrong-project.ts";
 import { closePreviewFor, designDir, dropDesignShots } from "./preview.ts";
 import { killTree } from "../core/kill-tree.ts";
 import { loginShell } from "../core/platform.ts";
@@ -94,7 +95,7 @@ Règles :
 - Une longue tâche : avance par étapes, vérifie au fur et à mesure.
 - Lis le code concerné avant de le changer, garde le style du projet, fais des changements ciblés.
 - À la fin, résume en quelques lignes : ce que tu as changé (fichiers), pourquoi, et ce qui reste à vérifier.
-- Termine par une dernière ligne exacte : « BILAN : réussi », « BILAN : échoué — la raison » ou « BILAN : bloqué — ce qu'il faut à Camille ». Ne cache jamais un échec dans le texte.`;
+- Termine par une dernière ligne exacte : « BILAN : réussi », « BILAN : échoué — la raison » ou « BILAN : bloqué — ce qu'il faut à Camille ». Ne cache jamais un échec dans le texte.${projectRule(projectName) ? `\n${projectRule(projectName)}` : ""}`;
 }
 
 // Groupe ou comparaison : plusieurs branches au même titre dans la même milliseconde, d'où le suffixe.
@@ -233,7 +234,11 @@ const baseNote = new Map<number, string>();
 const conflictNote = new Map<number, string>();
 /** Tâche déjà acceptée, rouverte par un message de l'utilisateur : ce qui a été fait, et ce qu'il demande maintenant. */
 const reopenNote = new Map<number, string>();
+/** La liste des projets que la règle « mauvais projet » donne aux agents (lue à chaque tour). */
+const watchProjects = (hub: Hub) => setProjectSource(() => hub.deps.store.dev.projects().map((p) => ({ id: p.id, name: p.name, path: p.path })));
+
 async function prepareAndRun(hub: Hub, id: number) {
+  watchProjects(hub);
   const { store } = hub.deps;
   const t = store.dev.get(id)!;
   const p = store.dev.project(t.project_id)!;
@@ -1062,6 +1067,50 @@ export async function retryDevTask(hub: Hub, id: number, choice: { engine?: Engi
   return "done";
 }
 
+/**
+ * « Changer de projet » : la tâche a été lancée sur le mauvais dépôt. L'agent (ou le binôme) est arrêté, la copie
+ * retirée, et la même consigne repart de zéro sur le bon projet, avec le même moteur ; la discussion est gardée.
+ */
+export async function moveDevTask(hub: Hub, id: number, projectId: number): Promise<DevOutcome> {
+  const { store, journal } = hub.deps;
+  const t = store.dev.get(id);
+  if (!t) return "missing";
+  const to = store.dev.project(projectId);
+  if (!to) return { error: "Projet introuvable" };
+  const from = store.dev.project(t.project_id);
+  if (to.id === t.project_id) return { error: `La tâche est déjà sur ${to.name}.` };
+  if (t.group_id || t.pr_of || t.existing_branch || t.compare_with) return { error: "Seule une tâche simple change de projet." };
+  if (t.status === "accepted" || t.status === "discarded") return { error: "Une tâche acceptée ou jetée ne change plus de projet : écris-lui dans la discussion pour la relancer." };
+  if (t.status === "preparing") return { error: "La copie se prépare : réessaie dans quelques secondes." };
+  if (t.status === "waiting") {
+    store.dev.update(id, { project_id: to.id });
+    addThread(hub, id, { who: "clark", kind: "message", text: `Tâche déplacée de ${from?.name ?? "?"} vers ${to.name} : elle partira sur ce dépôt.` });
+    return "done";
+  }
+  // L'agent travaille : arrêté d'abord, puis on attend que son tour soit rangé.
+  const label = `${DEV_LABEL_PREFIX}${id}`;
+  cancelWaitingTurn(hub, id);
+  for (const run of journal.unfinished().filter((x) => x.chat_id === devChat(id))) {
+    // Rien ne tourne vraiment et la tâche ne travaille plus : un tour resté « en cours » (moteur tombé sans le
+    // fermer) est orphelin, on le ferme plutôt que de rester bloqué.
+    if (hub.stopTask(run.id) === "not_running" && store.dev.get(id)!.status !== "working") journal.finish(run.id, "failed", "Tour orphelin, fermé pour changer de projet.", 0);
+  }
+  for (let i = 0; i < 150 && (journal.unfinished().some((x) => x.chat_id === devChat(id)) || store.dev.get(id)!.status === "working"); i++) await new Promise((r) => setTimeout(r, 100));
+  if (journal.unfinished().some((x) => x.label === label)) return { error: "L'agent ne s'arrête pas : arrête-le, puis réessaie." };
+  if (store.dev.get(id)!.status === "working") store.dev.update(id, { status: "failed", error: "Arrêtée pour changer de projet." });
+  // La copie de l'ancien dépôt est retirée là-bas ; la tentative suivante part du nouveau.
+  if (from) {
+    await closePreviewFor(id);
+    if (existsSync(t.worktree)) await removeWorktree(from.path, t.worktree, t.branch, true).catch(() => {});
+    await dropCheckpoints(from.path, id);
+  }
+  store.dev.clearCheckpoints(id);
+  const duo = readDuo(t);
+  store.dev.update(id, { project_id: to.id, base_commit: null, blocked_on: null, pending_turn: null, ...(duo ? { duo: JSON.stringify(newDuo(duo.first)) } : {}) });
+  addThread(hub, id, { who: "clark", kind: "message", text: `Tâche déplacée de ${from?.name ?? "?"} vers ${to.name} : la même consigne repart de zéro sur ce dépôt.` });
+  return retryDevTask(hub, id, { engine: (t.engine as EngineName | null) ?? null, model: t.model, effort: t.effort });
+}
+
 // ── Tests ──
 
 const testing = new Set<number>();
@@ -1122,6 +1171,7 @@ export async function runDevTests(hub: Hub, id: number, timeoutMs = 10 * 60_000,
 /** Au démarrage : une copie en préparation a été interrompue ; un tour fini pendant la coupure est relu. */
 export function startDev(hub: Hub) {
   const { store, journal } = hub.deps;
+  watchProjects(hub);
   for (const t of store.dev.open()) {
     if (t.status === "preparing") store.dev.update(t.id, { status: "failed", error: "Clark a été coupé pendant la création de la copie." });
     else if (t.status === "working") {

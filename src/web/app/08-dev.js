@@ -337,6 +337,7 @@ function renderDevMore(t, project, nested) {
     nested && (t.checkpoints ?? []).length >= 2 ? `<ui-menu-item value="rounds">Tours de l'agent (${t.checkpoints.length})</ui-menu-item>` : "",
     !nested && !t.compareWith && !t.prOf && !t.onPrBranch ? `<ui-menu-item value="compare">Comparer avec un autre agent…</ui-menu-item>` : "",
     `<ui-menu-item value="retry">Réessayer de zéro…</ui-menu-item>`,
+    !nested && !t.groupId && !t.prOf && !t.onPrBranch && !t.compareWith && (state.dev?.projects ?? []).length > 1 ? `<ui-menu-item value="move">Changer de projet…</ui-menu-item>` : "",
     `<ui-menu-item value="info">Détails (branche, moteur, tours)</ui-menu-item>`,
     nested ? `<ui-menu-separator></ui-menu-separator>` : "",
     nested ? `<ui-menu-item value="discard" class="danger">Jeter</ui-menu-item>` : "",
@@ -352,6 +353,15 @@ function renderDevPanel(t) {
   if (devPanel.panel === "rounds") return renderCheckpoints(t).replace("<details ", "<details open ") + close;
   if (devPanel.panel === "retry") return renderRetry(t).replace("<details ", "<details open ") + close;
   if (devPanel.panel === "compare") return renderCompareForm(t).replace("<details ", "<details open ") + close;
+  if (devPanel.panel === "move") {
+    const others = (state.dev?.projects ?? []).filter((p) => p.name !== t.project);
+    return `<form class="auto-form dev-move-form" data-dev-move-form>
+      <label for="dev-move-${t.id}">Relancer la même consigne sur un autre projet</label>
+      <select id="dev-move-${t.id}" name="project">${others.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>
+      <p class="quiet field-hint">L'agent est arrêté et la copie de ${esc(t.project)} retirée ; la tâche repart de zéro sur le dépôt choisi. La discussion est gardée.</p>
+      <div class="card-actions"><button type="submit" class="btn primary">Relancer</button>${close}</div>
+    </form>`;
+  }
   return `<dl class="dev-info">
     <dt>Tâche</dt><dd>#${t.id}${t.attempts > 1 ? `, tentative ${t.attempts}` : ""}</dd>
     <dt>Branche</dt><dd><code>${esc(t.branch)}</code></dd>
@@ -359,6 +369,31 @@ function renderDevPanel(t) {
     <dt>Tours</dt><dd>${t.rounds}</dd>
   </dl>${close}`;
 }
+
+async function moveTask(card, projectId, button) {
+  button.disabled = true;
+  card.querySelector(".dev-move-error")?.remove();
+  try {
+    await post(`/api/dev/tasks/${card.dataset.dev}`, { action: "move", projectId });
+    devPanel = null;
+    renderView();
+  } catch (err) {
+    button.disabled = false;
+    button.closest("div, form").insertAdjacentHTML("beforeend", `<p class="inline-error dev-move-error" role="alert">${esc(err.message)}</p>`);
+  }
+}
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-dev-move]");
+  if (b) void moveTask(b.closest("[data-dev]"), Number(b.dataset.devMove), b);
+});
+
+document.addEventListener("submit", (e) => {
+  const form = e.target.closest?.("[data-dev-move-form]");
+  if (!form) return;
+  e.preventDefault();
+  void moveTask(form.closest("[data-dev]"), Number(form.elements.project.value), form.querySelector('button[type="submit"]'));
+});
 
 document.addEventListener("click", (e) => {
   if (!e.target.closest("[data-dev-panel-close]")) return;
@@ -371,7 +406,7 @@ document.addEventListener("action", (e) => {
   if (!menu) return;
   const id = Number(menu.dataset.devMore);
   const value = String(e.detail.value);
-  if (["rounds", "retry", "compare", "info"].includes(value)) {
+  if (["rounds", "retry", "compare", "info", "move"].includes(value)) {
     devPanel = devPanel?.id === id && devPanel.panel === value ? null : { id, panel: value };
     renderView();
     return;
@@ -667,7 +702,11 @@ function renderDevThread(t) {
           </div>
         </div>
       </form>`;
-  return `<section class="dev-thread" aria-label="Discussion de la tâche"><p class="dev-decision-label">Discussion</p>${items}${renderDevAsks(t)}${form}</section>`;
+  // L'agent a vu qu'il n'est pas dans le bon dépôt : la relance sur le bon projet, en un clic.
+  const move = t.suggestProject
+    ? `<div class="ask dev-move" role="status"><p class="ask-title">Cette tâche vise ${esc(t.suggestProject.name)}, pas ${esc(t.project)}</p><p class="ask-why">L'agent travaille dans une copie de ${esc(t.project)}. Relancée sur ${esc(t.suggestProject.name)}, la même consigne repart de zéro dans le bon dépôt ; la discussion est gardée.</p><div class="ask-actions"><button type="button" class="btn primary" data-dev-move="${t.suggestProject.id}">Relancer sur ${esc(t.suggestProject.name)}</button></div></div>`
+    : "";
+  return `<section class="dev-thread" aria-label="Discussion de la tâche"><p class="dev-decision-label">Discussion</p>${items}${move}${renderDevAsks(t)}${form}</section>`;
 }
 
 // Entrée envoie, Maj+Entrée va à la ligne, comme dans une conversation.
@@ -717,7 +756,7 @@ function renderDuoNotebook(t) {
 
 function renderDevAsks(t) {
   const { approvals, questions } = devAsks(t);
-  return approvals.length || questions.length ? `<div class="dev-asks">${approvals.map((a) => renderApproval(a, { inTask: true })).join("")}${questions.map(renderQuestion).join("")}</div>` : "";
+  return approvals.length || questions.length ? `<div class="dev-asks">${approvals.map((a) => renderApproval(a, { inTask: true })).join("")}${questions.map((q) => renderQuestion(q, { inTask: true })).join("")}</div>` : "";
 }
 
 /** État à lire d'un coup d'œil, partagé par la liste et la fiche de la tâche. */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, realpathSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -8,9 +8,10 @@ import type { Config } from "../src/config.ts";
 import type { executeTask, RunOptions } from "../src/core/agent.ts";
 import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
-import { acceptDevTask, addProject, devPatch, discardDevTask, retouchDevTask, retryDevTask, runDevTests, startDevTask, unblockDevTask } from "../src/dev/runner.ts";
+import { moveDevTask, acceptDevTask, addProject, devPatch, discardDevTask, retouchDevTask, retryDevTask, runDevTests, startDevTask, unblockDevTask } from "../src/dev/runner.ts";
 import { onStop } from "../src/core/stops.ts";
 import { DevStore } from "../src/dev/store.ts";
+import { wrongProjectIn } from "../src/dev/wrong-project.ts";
 import { snapshot } from "../src/gateway/web.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
@@ -1192,4 +1193,77 @@ test("demande d'accord d'un agent de code : rattachée à sa tâche, pour y rép
   assert.deepEqual(view.map((a: any) => [a.devTask, a.summary]), [[t.id, "Commande shell :\nnpm run build"]]);
   hub.resolveApproval(hub.approvals()[0].id, true);
   await until(() => store.dev.get(t.id)!.status === "review");
+});
+
+test("mauvais projet : repéré dans ce que dit l'agent, avec le nom d'un vrai projet", () => {
+  const projects = [
+    { id: 1, name: "portfolio", path: "/p" },
+    { id: 4, name: "clark", path: "/c" },
+  ];
+  assert.equal(wrongProjectIn(["Je n'écris rien.\nBILAN : bloqué — mauvais projet : portfolio"], 4, projects)?.id, 1);
+  assert.equal(wrongProjectIn(["Tâche #28 : la copie ouverte est celle de clark, pas du portfolio. Je ne peux ni cloner…"], 4, projects)?.id, 1);
+  assert.equal(wrongProjectIn(["mauvais projet : inconnu"], 4, projects), null, "un nom qu'on ne connaît pas");
+  assert.equal(wrongProjectIn(["J'ai mis à jour la page portfolio du site."], 4, projects), null, "un mot du métier, pas un dépôt");
+  assert.equal(wrongProjectIn([null, undefined, ""], 4, projects), null);
+});
+
+test("changer de projet : l'agent dit « mauvais projet », Clark propose le bon, la tâche repart de zéro sur ce dépôt", async () => {
+  const a = repo("projet-a");
+  const b = repo("projet-b");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const prompts: { prompt: string; cwd: string }[] = [];
+  const execute = (async (deps: any, taskId: number, opts: RunOptions) => {
+    prompts.push({ prompt: opts.prompt, cwd: opts.cwd! });
+    // Dans la copie de « vitrine » (projet a), la consigne vise « site » (projet b) : l'agent s'arrête et le dit.
+    const text = opts.prompt.includes("du dépôt « vitrine »") ? "La consigne vise l'autre dépôt.\nBILAN : bloqué — mauvais projet : site" : "Fait.\nBILAN : réussi";
+    if (!opts.prompt.includes("du dépôt « vitrine »")) writeFileSync(join(opts.cwd!, "page.txt"), "ok\n");
+    deps.journal.finish(taskId, "done", text, 0);
+    return { text, costUsd: 0, status: "done" };
+  }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute });
+  const pa = (await addProject(hub, { name: "vitrine", path: a })) as any;
+  const pb = (await addProject(hub, { name: "site", path: b })) as any;
+  const t = startDevTask(hub, { projectId: pa.id, instruction: "Sur le site, corrige la page d'accueil" }) as any;
+  await until(() => ["review", "failed"].includes(store.dev.get(t.id)!.status));
+  assert.match(prompts[0].prompt, /Projets de Camille dans Clark, autres que celui-ci : « site »/);
+  const first = store.dev.get(t.id)!;
+  const view = snapshot(hub).dev.tasks.find((x: any) => x.id === t.id);
+  assert.deepEqual(view?.suggestProject, { id: pb.id, name: "site" });
+
+  assert.deepEqual(await moveDevTask(hub, t.id, pa.id), { error: "La tâche est déjà sur vitrine." });
+  assert.equal(await moveDevTask(hub, t.id, pb.id), "done");
+  await until(() => store.dev.get(t.id)!.status === "review" && prompts.length === 2);
+  const moved = store.dev.get(t.id)!;
+  assert.equal(moved.project_id, pb.id);
+  assert.ok(moved.worktree !== first.worktree && !existsSync(first.worktree), "la copie de l'ancien dépôt est retirée");
+  assert.equal(realpathSync(sh(moved.worktree, "rev-parse", "--path-format=absolute", "--git-common-dir").trim()), realpathSync(join(b, ".git")), "la nouvelle copie vient du dépôt « site »");
+  assert.match(prompts[1].prompt, /du dépôt « site »/);
+  assert.equal(snapshot(hub).dev.tasks.find((x: any) => x.id === t.id)?.suggestProject, null, "plus rien à proposer");
+  assert.ok(JSON.parse(moved.thread ?? "[]").some((e: any) => /déplacée de vitrine vers site/.test(e.text)), "la discussion le dit");
+});
+
+test("changer de projet : un tour resté « en cours » sans agent derrière ne bloque pas", async () => {
+  const a = repo("orphelin-a");
+  const b = repo("orphelin-b");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  let calls = 0;
+  const execute = (async (deps: any, taskId: number) => {
+    calls++;
+    // Premier tour : le moteur tombe sans fermer son tour (il reste « en cours » dans le journal).
+    if (calls === 1) throw new Error("moteur tombé");
+    deps.journal.finish(taskId, "done", "Fait.\nBILAN : réussi", 0);
+    return { text: "Fait.", costUsd: 0, status: "done" };
+  }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute });
+  const pa = (await addProject(hub, { name: "un", path: a })) as any;
+  const pb = (await addProject(hub, { name: "deux", path: b })) as any;
+  const t = startDevTask(hub, { projectId: pa.id, instruction: "Une consigne" }) as any;
+  await until(() => store.dev.get(t.id)!.status === "failed");
+  assert.equal(await moveDevTask(hub, t.id, pb.id), "done");
+  await until(() => store.dev.get(t.id)!.status === "review");
+  assert.equal(store.dev.get(t.id)!.project_id, pb.id);
 });
