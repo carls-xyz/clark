@@ -1,5 +1,7 @@
 import { duoAfterTurn, duoAnswer, newDuo, readDuo, startDuo, type DuoDeps } from "./duo.ts";
-import { addThread, takePendingMessages } from "./thread.ts";
+import { addThread, markQuestionAnswered, takePendingMessages } from "./thread.ts";
+import { chooseForTier } from "../core/agent-tier.ts";
+import { stepView } from "../tasks/journal.ts";
 import type { Access } from "../policy/permissions.ts";
 import { doneAccepting, startAccepting } from "./accepting.ts";
 import { announceDev, crossReview } from "./binome.ts";
@@ -13,7 +15,7 @@ import { paths, type EngineName } from "../config.ts";
 import type { Hub } from "../core/hub.ts";
 import { OWNER_CHAT } from "../core/hub.ts";
 import { addWorktree, branchExists, commitAll, defaultBranch, freshBase, git, parseDevReport, previewConflicts, removeWorktree, repoRoot, resolvePrompt, snapshotCommit, worktreeDiff, type Diff } from "./git.ts";
-import { DEV_LABEL_PREFIX, devChat, type DevTask } from "./store.ts";
+import { DEV_ASK_CHAT_BASE, DEV_LABEL_PREFIX, DEV_QUESTION_PREFIX, devChat, type DevTask } from "./store.ts";
 import { ignoreLink, isIgnored, linkSharedDirs, prepareCopy } from "./project-setup.ts";
 import { dropCheckpoints, restore, snapshot } from "./checkpoints.ts";
 import { projectRule, setProjectSource } from "./wrong-project.ts";
@@ -724,6 +726,8 @@ export async function messageDevTask(hub: Hub, id: number, text: string, design:
   const shown = opts.shown?.trim() || msg;
   const said = (pending = false) => addThread(hub, id, { who: "toi", kind: "message", text: pending ? msg : shown, ...(pending ? { pending: true } : {}) });
   if (["waiting", "preparing", "working"].includes(t.status)) {
+    // Une simple question (« c'est push ? ») : réponse tout de suite, à côté du travail, sans l'attendre.
+    if (isQuickQuestion(msg)) return quickAnswer(hub, id, msg);
     said(true);
     return "done";
   }
@@ -749,6 +753,60 @@ export async function messageDevTask(hub: Hub, id: number, text: string, design:
     return retryDevTask(hub, id, { engine: (t.engine as EngineName | null) ?? null, model: t.model, effort: t.effort });
   }
   return reopenDevTask(hub, id, msg, shown);
+}
+
+/**
+ * Une question courte, pas une consigne : elle finit par « ? » et ne demande pas de changer quelque chose
+ * (« tu peux ajouter… ? » est une demande : elle part avec le prochain tour).
+ */
+export function isQuickQuestion(text: string): boolean {
+  const t = text.trim();
+  if (!t.endsWith("?") || t.length > 240) return false;
+  const n = t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return !/\b(peux-tu|pourrais-tu|tu peux|tu pourrais|ajoute|corrige|change|modifie|retire|supprime|remplace|mets|fais|refais|enleve|renomme)\b/.test(n);
+}
+
+const DEV_STATUS: Record<string, string> = { waiting: "en attente de son tour", preparing: "copie en préparation", working: "l'agent travaille", review: "à relire", failed: "arrêtée", accepted: "acceptée", discarded: "jetée" };
+
+/** La réponse immédiate à une question pendant le travail : un agent rapide, en lecture seule, avec les faits de la tâche. */
+function quickAnswer(hub: Hub, id: number, question: string): DevOutcome {
+  const { store, journal } = hub.deps;
+  const t = store.dev.get(id)!;
+  const p = store.dev.project(t.project_id);
+  const pr = t.pr_status ? (JSON.parse(t.pr_status) as { state?: string; number?: number | null }) : null;
+  const duo = readDuo(t);
+  const steps = journal
+    .recentSteps(journal.lastByLabel(`${DEV_LABEL_PREFIX}${id}`)?.id ?? 0, 6)
+    .map((s) => `- ${stepView(s.tool, s.input).text}`)
+    .join("\n");
+  const facts = [
+    `Projet : ${p?.name ?? "?"} · branche ${t.branch}`,
+    `État : ${DEV_STATUS[t.status] ?? t.status}${duo ? ` (binôme, étape ${duo.phase})` : ""}`,
+    t.commit ? `Commit gardé : ${t.commit.slice(0, 7)}` : "Aucun commit gardé pour l'instant : rien n'est sur la branche du dépôt tant que la tâche n'est pas acceptée.",
+    t.pr_url ? `PR : ${t.pr_url}${pr?.state ? ` (${pr.state === "OPEN" ? "ouverte" : pr.state === "MERGED" ? "fusionnée" : "fermée"})` : ""}` : "Pas de PR, rien n'est poussé sur GitHub.",
+    t.summary ? `Dernier résumé de l'agent :\n${short(t.summary.replace(/\n?\s*BILAN\s*:.*$/is, "").trim(), 1500)}` : "",
+    steps ? `Ses dernières actions :\n${steps}` : "",
+  ].filter(Boolean);
+  addThread(hub, id, { who: "toi", kind: "question", text: question, pending: true });
+  const engine = (t.engine === "claude" || t.engine === "codex" ? t.engine : "claude") as EngineName;
+  const pick = chooseForTier(hub, engine, "rapide");
+  const label = `${DEV_QUESTION_PREFIX}${id}`;
+  let taskId: number | null = null;
+  const prompt = `[Question de Charles sur la tâche dev #${id}, pendant que l'agent travaille]
+${facts.join("\n")}
+
+Question : ${question}
+
+Réponds en deux à quatre phrases, directement, à partir de ces faits. Ne lis un fichier de la copie (${t.worktree}) que si la réponse l'exige vraiment, et ne modifie rien : le travail continue à côté. Pas de « BILAN ».`;
+  void hub.enqueue(DEV_ASK_CHAT_BASE + id, prompt, label, label, { access: "read", engine, ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), onCreated: (x) => (taskId = x) }).then(() => {
+    const run = taskId ? journal.get(taskId) : undefined;
+    const answer = run?.status === "done" && run.result?.trim() ? run.result.trim() : `Pas de réponse${run?.result ? ` : ${short(run.result, 300)}` : ""}.`;
+    const now = store.dev.get(id);
+    if (!now) return;
+    markQuestionAnswered(hub, id);
+    addThread(hub, id, { who: run?.engine === "codex" ? "codex" : run?.engine === "claude" ? "claude" : "clark", kind: "reponse", text: short(answer, 6000) });
+  });
+  return "done";
 }
 
 /**

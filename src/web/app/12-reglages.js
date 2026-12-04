@@ -159,7 +159,9 @@ function buildAutonomy() {
   const list = (state.settings ?? []).filter((x) => x.section === "Autonomie");
   if (!list.length) return "";
   // Une ligne par réglage : le nom et ce qu'il change à gauche, le choix à droite.
-  const choice = (x) => `<div class="set-row set-line" data-setting-row="${x.key}">
+  // Plus de deux choix, ou des libellés longs : le texte au-dessus, les choix en dessous (sinon ils débordent).
+  const wide = (x) => x.options.length > 2 || x.options.reduce((n, [, l]) => n + l.length, 0) > 60;
+  const choice = (x) => `<div class="set-row set-line${wide(x) ? " set-line-wide" : ""}" data-setting-row="${x.key}">
       <div class="set-text"><span class="set-label" id="lbl-${x.key}">${esc(x.label)}</span><p class="quiet field-hint">${esc(x.hint)}</p><p class="inline-error" role="alert" hidden></p></div>
       <fieldset class="segmented" aria-labelledby="lbl-${x.key}">
         ${x.options.map(([k, l]) => `<label><input type="radio" name="set-${x.key}" value="${esc(k)}" data-setting="${x.key}"${k === x.value ? " checked" : ""} /><span>${esc(l)}</span></label>`).join("")}
