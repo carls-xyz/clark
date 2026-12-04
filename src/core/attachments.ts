@@ -111,6 +111,11 @@ export function attachmentContext(paths: unknown): { prompt: string; display: st
       shown.push(`Dossier joint : ${shortPath(path)}`);
     } else if (st.isFile()) {
       const size = st.size;
+      if (/\.(png|jpe?g|gif|webp)$/i.test(path)) {
+        blocks.push(`### Image : ${path} (${size} octets) — regarde-la avec Read et ce chemin absolu.`);
+        shown.push(`Image jointe : ${shortPath(path)}`);
+        continue;
+      }
       if (size <= MAX_FILE_BYTES && isText(path, size)) {
         const fence = "````";
         blocks.push(`### Fichier : ${path} (${size} octets)\n${fence}\n${readText(path, size)}\n${fence}`);

@@ -4,6 +4,7 @@ import { githubRepoOf, git } from "../dev/git.ts";
 import { duoView, readDuo } from "../dev/duo.ts";
 import type { Terminal } from "../terminal/terminal.ts";
 import { attachmentContext, pickPath } from "../core/attachments.ts";
+import { MAX_IMAGE_BYTES, readPastedImage, savePastedImage } from "../core/pasted-images.ts";
 import { arbiterOf, arbitrate, reviewNotes } from "../dev/binome.ts";
 
 /**
@@ -969,6 +970,15 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         res.end(readFileSync(resolve(PUBLIC, file[0])));
         return;
       }
+      // Une image collée dans le champ de message, pour sa vignette dans la bulle.
+      const pasted = path.match(/^\/api\/images\/([\w.-]+)$/);
+      if (pasted) {
+        const img = readPastedImage(paths.workspace, pasted[1]);
+        if (!img) throw new HttpError(404, "Image introuvable");
+        res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": img.type, "Cache-Control": "private, max-age=86400" });
+        res.end(img.bytes);
+        return;
+      }
       // Retour de Google après « Connecter Google » : le jeton est gardé dans data/google/, puis une page simple.
       if (path === "/oauth/google") {
         const page = (title: string, text: string) =>
@@ -1326,7 +1336,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     }
 
     // Import de configuration : un fichier plus gros qu'un message (mémoire comprise).
-    const body = await readJson(req, path.startsWith("/api/config/import") ? 5 * 1024 * 1024 : BODY_LIMIT);
+    const body = await readJson(req, path.startsWith("/api/config/import") ? 5 * 1024 * 1024 : path === "/api/images" ? Math.ceil(MAX_IMAGE_BYTES * 1.4) : BODY_LIMIT);
 
     // Terminal : seulement depuis cette interface (origine et hôte vérifiés), jamais par Telegram.
     if (path.startsWith("/api/terminal/")) {
@@ -1577,6 +1587,13 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     }
 
     // La fenêtre de choix du Finder, sur ce Mac : un fichier ou un dossier pour Clark (ou un projet).
+    // Image collée dans le champ : enregistrée dans le dossier de travail, jointe par son chemin.
+    if (path === "/api/images") {
+      const r = savePastedImage(paths.workspace, body.data);
+      if ("error" in r) throw new HttpError(400, r.error);
+      return json(res, 200, r);
+    }
+
     if (path === "/api/pick") {
       const kind = body.kind === "folder" ? "folder" : "file";
       try {
