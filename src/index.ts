@@ -7,7 +7,7 @@ import { Conversation } from "./core/conversation.ts";
 import { executeTask } from "./core/agent.ts";
 import { createHub, OWNER_CHAT } from "./core/hub.ts";
 import { wasStopped } from "./core/stops.ts";
-import { createCodexEngine, LOGIN_COMMAND, loginCodexWithKey } from "./engines/codex.ts";
+import { createCodexEngine, LOGIN_COMMAND, loginCodexWithKey, refreshCodexState } from "./engines/codex.ts";
 import { checkClaudeAuth, CLAUDE_LOGIN_COMMAND, setClaudeAuth } from "./engines/claude-auth.ts";
 import { onClaudeLimit, probeClaude } from "./engines/claude-probe.ts";
 import { canRestart, createLogins, RESTART_EXIT_CODE } from "./engines/login.ts";
@@ -112,22 +112,8 @@ const refreshClaude = async (): Promise<Quota | null> => {
   }
 };
 /** Codex : connexion, modèles et quota de ton compte ChatGPT. */
-const refreshCodex = async (): Promise<void> => {
-  const s = await codex.status();
-  hub.setConnection("codex", {
-    ready: s.ready,
-    account: s.account,
-    problem: s.ready ? null : s.problem === "not_logged_in" ? `pas connecté. Lance une fois : ${LOGIN_COMMAND}` : s.problem,
-  });
-  try {
-    hub.setCatalog("codex", { models: await codex.models(), readAt: Date.now() });
-  } catch (err) {
-    hub.setCatalog("codex", null, err instanceof Error ? err.message : String(err));
-  }
-  if (s.ready) await codex.quota().catch((err) => console.warn("[clark] quota Codex non relu :", err instanceof Error ? err.message : err));
-  // Codex pas connecté et pas utilisé : on ne le garde pas lancé entre deux relectures.
-  if (!s.ready && config.engine !== "codex" && !Object.values(config.roleEngines).includes("codex")) codex.close();
-};
+const refreshCodex = (): Promise<void> =>
+  refreshCodexState(codex, hub, { keepRunning: config.engine === "codex" || Object.values(config.roleEngines).includes("codex") });
 const refreshEngines = async () => {
   await Promise.all([refreshClaude().catch((err) => console.warn("[clark] Claude non relu :", err instanceof Error ? err.message : err)), refreshCodex()]);
 };
