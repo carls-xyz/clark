@@ -155,16 +155,11 @@ function renderWorking(running) {
   }
   const last = task.steps[task.steps.length - 1];
   const what = task.checkpoint ? esc(task.checkpoint) : last ? esc(last.text) : task.status === "queued" ? "en file d'attente" : "réfléchit";
-  // Seul : Clark lit (loupe) ou écrit (plume) selon sa dernière action.
-  const tool = last ? (last.effect === "read" ? "loupe" : "plume") : null;
   // Dans la conversation d'un agent (Mousse, un agent perso…), c'est lui qui travaille, pas Clark.
   const who = state.conversationAgent ? contactOf(state.conversationAgent) : { name: "Clark" };
   const role = agentRole(state.conversationAgent ?? null);
-  return `<section class="stage solo" aria-label="${esc(who.name)} au travail">
-    <ol class="stage-row">${actor({ role, name: who.name, status: task.status === "queued" ? "queued" : "running", tool })}</ol>
-    <p class="stage-say"><strong>${esc(who.name)} travaille</strong><span>${what}</span></p>
-    ${stageLog(task.steps)}
-  </section>`;
+  // Une seule ligne, l'étape en cours ; le détail se déplie au-dessus de la réponse une fois prête (37-etapes.js).
+  return `<p class="work-live" role="status">${sprite(role, { size: 16 })}<strong>${esc(who.name)}</strong><span class="work-live-what">${task.status === "queued" ? "en file d'attente" : what}</span><span class="work-live-dots" aria-hidden="true">…</span></p>`;
 }
 
 /**

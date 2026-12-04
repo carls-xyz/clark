@@ -223,6 +223,10 @@ function renderPastThread() {
 /** Les messages d'un fil : jours, notes du système regroupées, réponses de Clark. */
 function messagesHtml(messages) {
   let html = "";
+  // Le résumé replié des étapes, au-dessus de la première réponse de chaque tour (37-etapes.js).
+  const convId = pastId ?? state.conversationId;
+  loadWork(convId, messages);
+  const firsts = workFirsts(messages);
   let lastDay = null;
   let run = [];
   let prevRole = null;
@@ -244,10 +248,17 @@ function messagesHtml(messages) {
       html += `<div class="day">${dayLabel(d)}</div>`;
     }
     lastDay = d;
-    if (m.role === "system") run.push(m);
+    if (m.role === "system") {
+      if (firsts.has(m.id)) {
+        flush();
+        html += workBlock(m.taskId, convId);
+      }
+      run.push(m);
+    }
     else {
       flush();
-      html += renderMessage(m, m.role === "clark" && prevRole === `clark:${m.agent ?? ""}`);
+      const work = firsts.has(m.id) ? workBlock(m.taskId, convId) : "";
+      html += work + renderMessage(m, !work && m.role === "clark" && prevRole === `clark:${m.agent ?? ""}`);
     }
     prevRole = m.role === "system" ? prevRole : m.role === "clark" ? `clark:${m.agent ?? ""}` : m.role;
   }

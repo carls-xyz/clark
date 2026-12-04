@@ -10928,3 +10928,97 @@ ui-select-content.skin-menu {
   border-radius: var(--r-card);
   object-fit: cover;
 }
+
+/* ── Étapes d'une réponse : une ligne pendant le travail, un résumé replié au-dessus du résultat ── */
+.work-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 0 var(--msg-gap, 20px);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.work-live strong {
+  flex: none;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.work-live-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-live-dots {
+  flex: none;
+  margin-left: -6px;
+}
+
+.work {
+  margin: 0 0 8px 48px;
+  font-size: var(--fs-small);
+}
+
+.work > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 4px 8px 4px 4px;
+  border-radius: var(--r-tag);
+  color: var(--text-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.work > summary::-webkit-details-marker {
+  display: none;
+}
+
+.work > summary:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.work > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.work[open] > summary .act-chev {
+  transform: rotate(90deg);
+}
+
+.work-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-state {
+  flex: none;
+  color: var(--warn-text);
+}
+
+.work-body {
+  margin: 4px 0 0;
+  padding: 4px 8px;
+  border-left: 1px solid var(--line-strong);
+}
+
+.work-who {
+  margin: 8px 4px 2px;
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+}
+
+@media (max-width: 600px) {
+  .work {
+    margin-left: 0;
+  }
+}
