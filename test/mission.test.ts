@@ -214,7 +214,7 @@ test("fin de tour : le bilan factuel part dans la conversation d'où vient la mi
   assert.equal(told.task_id, parent, "rattaché à la demande d'origine");
   assert.match(told.text, /Vérifié : 1 fichier modifié/);
   assert.match(told.text, /Reste à vérifier : pas de commande de test pour ce projet/);
-  assert.match(told.text, /À toi : Vérifie/);
+  assert.match(told.text, /À toi : Regarde d'abord ce point \(pas de commande de test/);
   assert.equal(p.ok, true);
 });
 

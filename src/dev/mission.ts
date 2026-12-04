@@ -168,7 +168,7 @@ export function missionState(hub: Hub, t: DevTask): MissionState {
   const files = diff?.files.length ?? 0;
   const changed = files ? `${plural(files, "fichier modifié", "fichiers modifiés")} (+${diff!.added} −${diff!.removed})` : "aucun fichier modifié";
   if (files) done.push(changed);
-  else if (t.status === "review") todo.push("aucun fichier modifié : vérifie que le travail demandé est bien fait");
+  else if (t.status === "review") todo.push("aucun fichier modifié (le travail est-il fait ?)");
 
   if (tests?.running) todo.push("tests en cours");
   else if (tests) (tests.ok ? done : todo).push(tests.ok ? `tests réussis${p?.test_command ? ` (${p.test_command})` : ""}` : `tests en échec${tests.timedOut ? " (trop longs, arrêtés)" : tests.code != null ? ` (code ${tests.code})` : ""}`);
@@ -219,7 +219,7 @@ export function missionState(hub: Hub, t: DevTask): MissionState {
         : verdict === "arrêté"
           ? "Écris « reprends » dans le fil pour qu'il termine, ou jette la tâche."
           : verdict === "à vérifier"
-            ? `Vérifie : ${todo[0]}. Puis relis le diff et accepte, ou demande une retouche.`
+            ? `Regarde d'abord ce point (${todo[0]}), puis relis le diff et accepte, ou demande une retouche.`
             : verdict === "terminé"
               ? t.pr_url
                 ? "Relis la PR et fusionne-la quand elle te va."
