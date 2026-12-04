@@ -58,7 +58,7 @@ import { hasVar, type McpInput } from "../mcp/servers.ts";
 import { sandboxEnabled } from "../engines/sandbox.ts";
 import { compareDevTask, keepComparedTask, startDevCompare, type CompareSide } from "../dev/compare.ts";
 import { designDir, type PreviewService } from "../dev/preview.ts";
-import { startPreviewCheck } from "../dev/preview-check.ts";
+import { previewChecksOf, startPreviewCheck } from "../dev/preview-check.ts";
 import { acceptDevTask, addProject, cancelWaitingTurn, dependsOn, devPatch, discardDevTask, isWaitingSlot, maxParallel, readDesignPick, messageDevTask, moveDevTask, retouchDevTask, resumeDevTask, unblockDevTask, blockedNeed, retryDevTask, restoreDevRound, runDevTests, sendReviewComments, startDevTask, type DevOutcome, prewarmCopy } from "../dev/runner.ts";
 import { discardGroup, integrateGroup, openPullRequest, prDraft, resolveGate, startDevGroup } from "../dev/groups.ts";
 import { canStop } from "../core/stops.ts";
@@ -300,6 +300,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       blockedOn: t.status === "failed" && t.blocked_on ? blockedNeed(t.blocked_on) : null,
       // Où en est la mission, d'après les résultats enregistrés (src/dev/mission.ts) : verdict, vérifié, reste, action attendue.
       mission: missionState(hub, t),
+      // Vérifications de l'aperçu web (src/dev/preview-check.ts) : lancer, comprendre le blocage, reprendre, lire le bilan.
+      previewChecks: previewChecksOf(store.db, t.id).map((c) => ({ id: c.id, url: c.url, status: c.status, reason: c.reason, unblock: c.unblock, checks: c.checks, at: c.updated_at })),
       // Copie jamais préparée : « Reprendre » relance depuis le début.
       prepared: Boolean(t.base_commit),
       summary: t.summary,
@@ -1906,6 +1908,11 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       const r = body.binome === true ? startDevTask(hub, { ...input, duo: true }) : body.split === true ? startDevGroup(hub, input) : startDevTask(hub, input);
       // Pilote automatique, choisi par l'utilisateur au lancement : noté tout de suite, avant la première version.
       if (r.ok && body.autopilot === true) grouped ? store.dev.updateGroup(r.id, { autopilot: 1 }) : store.dev.update(r.id, { autopilot: 1 });
+      // Lancée depuis la conversation : elle y reste le point de retour (la carte de la mission suit ce message).
+      if (r.ok && !grouped && body.from === "conversation") {
+        const name = store.dev.project(input.projectId)?.name ?? "?";
+        await hub.postAs(OWNER_CHAT, `Je m'y mets : tâche dev #${r.id} sur ${name}${body.binome === true ? ", en binôme" : ""}. Je te dis ici où elle en est.`, "code");
+      }
       return r.ok ? json(res, 201, r) : json(res, 400, { ...r, field: "instruction" });
     }
     const devGroup = path.match(/^\/api\/dev\/groups\/(\d+)$/);

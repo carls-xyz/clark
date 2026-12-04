@@ -35,6 +35,9 @@ function renderDetailView() {
     ...(commentDraft && root.querySelector("[data-comment-form]") ? [`[data-dev="${commentDraft.task}"] [data-comment-form]`] : []),
     ...[...root.querySelectorAll(".dev-retry[open]")].map((d) => `[data-dev="${d.closest("[data-dev]").dataset.dev}"] .dev-retry`),
     ...[...root.querySelectorAll(".dev-compare-open[open]")].map((d) => `[data-dev="${d.closest("[data-dev]").dataset.dev}"] .dev-compare-open`),
+    // Mission (38-mission.js) : une vérification d'aperçu en cours de saisie, son formulaire ouvert.
+    ...[...root.querySelectorAll("[data-preview-form]")].filter((f) => f.elements.url.value || f.elements.checks.value || f.contains(document.activeElement)).map((f) => `[data-preview-form="${f.dataset.previewForm}"]`),
+    ...[...root.querySelectorAll("details.mission-preview[open]")].map((d) => `[data-dev="${d.closest("[data-dev]").dataset.dev}"] details.mission-preview`),
     ...[...root.querySelectorAll("[data-gate-form]")].filter((f) => f.elements.resolution.value || f.contains(document.activeElement)).map((f) => `[data-gate="${f.closest("[data-gate]").dataset.gate}"]`),
   ];
   for (const d of root.querySelectorAll("[data-dev-diff][open]")) openDiffTasks.add(d.closest("[data-dev]").dataset.dev);

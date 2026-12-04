@@ -248,8 +248,10 @@ $("#composer").addEventListener("submit", async (e) => {
       const compare = mode === "dev-compare" ? comparePairs().find((x) => x.value === $("#compare-pair").value)?.sides : undefined;
       if (mode === "dev-compare" && !compare) throw new Error("Choisis les deux agents à comparer.");
       const autopilot = mode !== "dev-compare" && $("#dev-autopilot").checked;
-      const r = await postDevTask({ projectId, instruction: text, engine: "", split: mode === "dev-split", binome: mode === "dev-binome", autopilot, ...(compare ? { compare } : {}) });
-      if (r) location.hash = mode === "dev-split" ? `#groupe/${r.id}` : `#dev/${r.id}`;
+      // Depuis une conversation, elle reste le point de retour : on y reste, la carte de la tâche s'y affiche.
+      const fromChat = view === "chat" && !pastId && (mode === "dev" || mode === "dev-binome");
+      const r = await postDevTask({ projectId, instruction: text, engine: "", split: mode === "dev-split", binome: mode === "dev-binome", autopilot, ...(compare ? { compare } : {}), ...(fromChat ? { from: "conversation" } : {}) });
+      if (r && !fromChat) location.hash = mode === "dev-split" ? `#groupe/${r.id}` : `#dev/${r.id}`;
     } else {
       // Écrire dans une conversation passée la reprend : elle redevient l'ouverte, avec son fil.
       if (pastId) {
