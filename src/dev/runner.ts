@@ -934,10 +934,22 @@ Réponds en deux à quatre phrases, directement, à partir de ces faits. Ne lis 
  * Une tâche acceptée rouvre : nouvelle copie sur sa branche (sa PR ouverte se met à jour à la prochaine
  * acceptation). Sa PR déjà fusionnée ou fermée : nouvelle branche depuis la base à jour, qui contient ce travail.
  */
+/** Un groupe dont il ne reste rien à réunir : intégré ou jeté, et sa PR (s'il en a une) fusionnée ou fermée. */
+export function groupFinished(hub: Hub, groupId: number): boolean {
+  const g = hub.deps.store.dev.group(groupId);
+  if (!g) return true;
+  if (g.status !== "integrated" && g.status !== "discarded") return false;
+  const state = g.pr_status ? (JSON.parse(g.pr_status) as { state?: string }).state : null;
+  return !g.pr_url || (state !== undefined && state !== null && state !== "OPEN");
+}
+
 async function reopenDevTask(hub: Hub, id: number, msg: string, shown = msg): Promise<DevOutcome> {
   const { store, journal } = hub.deps;
   const t = store.dev.get(id)!;
-  if (t.group_id || t.pr_of) return { error: "Écris plutôt dans la tâche principale : celle-ci fait partie d'un ensemble." };
+  if (t.pr_of) return { error: "Écris plutôt dans la tâche principale : celle-ci fait partie d'un ensemble." };
+  // Une tâche d'un groupe encore en cours se reprend depuis le groupe ; d'un groupe fini (intégré ou jeté,
+  // sa PR fusionnée ou fermée), il n'y a plus rien à réunir : elle se détache et rouvre comme une autre.
+  if (t.group_id && !groupFinished(hub, t.group_id)) return { error: "Elle fait partie d'un groupe encore en cours : une suite se demande depuis le groupe ou sa PR." };
   if (journal.unfinished().some((x) => x.label === `${DEV_LABEL_PREFIX}${id}`)) return { error: "L'agent travaille encore sur cette tâche." };
   const p = store.dev.project(t.project_id);
   if (!p) return "missing";
@@ -971,6 +983,7 @@ async function reopenDevTask(hub: Hub, id: number, msg: string, shown = msg): Pr
     auto_continues: 0,
     test_fixes: 0,
   });
+  if (t.group_id) store.db.prepare("UPDATE dev_tasks SET group_id = NULL WHERE id = ?").run(id);
   // Une copie neuve, ailleurs : l'agent repart d'une conversation neuve, avec le résumé de ce qu'il avait fait.
   store.clearSession(devChat(id));
   void prepareAndRun(hub, id);

@@ -59,7 +59,7 @@ import { sandboxEnabled } from "../engines/sandbox.ts";
 import { compareDevTask, keepComparedTask, startDevCompare, type CompareSide } from "../dev/compare.ts";
 import { designDir, type PreviewService } from "../dev/preview.ts";
 import { previewChecksOf, startPreviewCheck } from "../dev/preview-check.ts";
-import { acceptDevTask, addProject, cancelWaitingTurn, dependsOn, devPatch, discardDevTask, isWaitingSlot, maxParallel, readDesignPick, messageDevTask, moveDevTask, retouchDevTask, resumeDevTask, unblockDevTask, blockedNeed, retryDevTask, restoreDevRound, runDevTests, sendReviewComments, startDevTask, type DevOutcome, prewarmCopy } from "../dev/runner.ts";
+import { groupFinished, acceptDevTask, addProject, cancelWaitingTurn, dependsOn, devPatch, discardDevTask, isWaitingSlot, maxParallel, readDesignPick, messageDevTask, moveDevTask, retouchDevTask, resumeDevTask, unblockDevTask, blockedNeed, retryDevTask, restoreDevRound, runDevTests, sendReviewComments, startDevTask, type DevOutcome, prewarmCopy } from "../dev/runner.ts";
 import { discardGroup, integrateGroup, openPullRequest, prDraft, resolveGate, startDevGroup } from "../dev/groups.ts";
 import { canStop } from "../core/stops.ts";
 import { checkExistingPr } from "../dev/existing-pr.ts";
@@ -348,6 +348,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       canArbitrate: t.status === "review" && t.review_state === "disagree" && Boolean(hub.judge),
       autopilot: Boolean(t.autopilot) || Boolean(t.group_id && store.dev.group(t.group_id)?.autopilot),
       groupId: t.group_id,
+      // Groupe encore en cours : la suite se demande depuis le groupe (une tâche d'un groupe fini rouvre seule).
+      groupOpen: t.group_id ? !groupFinished(hub, t.group_id) : false,
       // Lancée sur le mauvais dépôt (l'agent l'a dit) : le projet à proposer pour la relancer.
       suggestProject: (() => {
         if (!["working", "review", "failed"].includes(t.status) || t.group_id || t.pr_of || t.existing_branch) return null;

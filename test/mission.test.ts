@@ -303,3 +303,31 @@ test("mission : deux tâches ressemblent autant à la demande, Clark demande laq
   const vague = statusReply(hub, p.id, "Où en est le travail ?")!;
   assert.match(vague.text, /^Je ne sais pas de quelle tâche tu parles\./);
 });
+
+test("tâche acceptée d'un groupe fini : la discussion la rouvre ; groupe encore en cours : refus qui dit où écrire", async () => {
+  const { hub, store, prompts } = setup(writes);
+  const p = (await addProject(hub, { name: "groupe", path: repo("groupe") })) as any;
+  const group = (status: string, prState: string | null) => {
+    const g = store.dev.createGroup({ projectId: p.id, title: "Auto-amélioration", instruction: "Corrige l'erreur du journal", engine: null, planWorktree: join(root, "plan") });
+    store.dev.updateGroup(g, { status: status as any, pr_url: prState ? "https://github.com/demo/x/pull/142" : null, pr_status: prState ? JSON.stringify({ state: prState }) : null });
+    return g;
+  };
+  const accepted = (g: number) => {
+    const id = store.dev.create({ projectId: p.id, title: "Identifier la ligne de journal", instruction: "Identifier la ligne de journal et la corriger", engine: null, branch: `clark/journal-${g}`, worktree: join(root, `w-${g}`), status: "accepted", groupId: g } as any);
+    // Comme la vraie : sa propre PR, fusionnée.
+    store.db.prepare("UPDATE dev_tasks SET group_id = ?, pr_url = 'https://github.com/demo/x/pull/143', pr_status = ? WHERE id = ?").run(g, JSON.stringify({ state: "MERGED", number: 143 }), id);
+    return id;
+  };
+
+  const done = accepted(group("integrated", "MERGED"));
+  const turns = prompts.length;
+  assert.equal(await messageDevTask(hub, done, "Ajoute aussi un test pour le cas vide"), "done");
+  assert.equal(store.dev.get(done)!.group_id, null, "détachée du groupe fini");
+  await until(() => prompts.length > turns);
+  await until(() => store.dev.get(done)!.status === "review");
+
+  const busy = accepted(group("integrated", "OPEN"));
+  const r = await messageDevTask(hub, busy, "Ajoute aussi un test");
+  assert.match((r as { error: string }).error, /groupe encore en cours/);
+  assert.equal(store.dev.get(busy)!.status, "accepted");
+});
