@@ -45,6 +45,14 @@ else if (a === "pr" && b === "create") {
   state.prs[n] = { head, createdSha: sha(head), title: arg("--title") };
   save();
   out(`https://github.com/demo/site-demo/pull/${n}\n`);
+} else if (a === "pr" && b === "list") {
+  // Les PR ouvertes (pas fusionnées, pas fermées), les plus récentes d'abord.
+  out(
+    Object.entries(state.prs)
+      .filter(([, pr]) => !pr.merged && !pr.closed)
+      .map(([n, pr]) => ({ number: Number(n), title: pr.title ?? `PR ${n}`, url: `https://github.com/demo/site-demo/pull/${n}`, headRefName: pr.head, baseRefName: "main", isDraft: false }))
+      .sort((x, y) => y.number - x.number),
+  );
 } else if (a === "pr" && b === "view") {
   const n = Number(String(args[2]).split("/").pop());
   const pr = state.prs[n] ?? { head: "main", createdSha: null };

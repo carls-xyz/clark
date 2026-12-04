@@ -21,6 +21,7 @@ import { dropCheckpoints, restore, snapshot } from "./checkpoints.ts";
 import { projectRule, setProjectSource } from "./wrong-project.ts";
 import { closePreviewFor, designDir, dropDesignShots } from "./preview.ts";
 import { killTree } from "../core/kill-tree.ts";
+import { checkExistingPr } from "./existing-pr.ts";
 import { loginShell } from "../core/platform.ts";
 
 /**
@@ -732,6 +733,13 @@ export async function messageDevTask(hub: Hub, id: number, text: string, design:
     said(true);
     return "done";
   }
+  // « Publie ce travail » alors que sa PR est déjà ouverte : la réponse tout de suite, sans relancer l'agent
+  // ni le binôme. Une correction en plus : elle se fait sur la branche de cette PR.
+  const duoQuestion = (t.status === "review" || t.status === "failed") && readDuo(t)?.phase === "question";
+  if (!duoQuestion) {
+    const handled = await existingPrInThread(hub, t, msg, shown);
+    if (handled) return handled;
+  }
   if (t.status === "review" || t.status === "failed") {
     // La question du binôme : le message est la réponse, le code commence.
     if (readDuo(t)?.phase === "question") {
@@ -754,6 +762,40 @@ export async function messageDevTask(hub: Hub, id: number, text: string, design:
     return retryDevTask(hub, id, { engine: (t.engine as EngineName | null) ?? null, model: t.model, effort: t.effort });
   }
   return reopenDevTask(hub, id, msg, shown);
+}
+
+/**
+ * Avant de relancer une tâche pour publier ou suivre une PR : les PR ouvertes du dépôt (src/dev/existing-pr.ts).
+ * null : rien de tel, le message suit son chemin habituel (la correction sur la branche de la PR comprise).
+ */
+async function existingPrInThread(hub: Hub, t: DevTask, msg: string, shown: string): Promise<DevOutcome | null> {
+  const { store } = hub.deps;
+  const v = await checkExistingPr(hub, { projectId: t.project_id, text: msg, branches: [t.branch] });
+  if (v.kind === "none") return null;
+  const said = () => addThread(hub, t.id, { who: "toi", kind: "message", text: shown });
+  if (v.kind === "fix") {
+    // La PR de cette tâche : la retouche (ou la réouverture) part de sa branche, et l'accepter met la PR à jour.
+    if (v.pr.branch === t.branch) {
+      store.dev.update(t.id, { pr_url: v.pr.url, existing_branch: 1 });
+      return null;
+    }
+    // La PR d'un autre travail : une tâche sur sa branche, pas une nouvelle branche ni une nouvelle PR.
+    const tracked = store.dev.watchedPrs().find((x) => x.project_id === t.project_id && x.url === v.pr.url);
+    const r = startDevTask(hub, { projectId: t.project_id, instruction: msg, title: `PR #${v.pr.number} : ${short(msg.split("\n")[0], 60)}`, onBranch: v.pr.branch, prUrl: v.pr.url, ...(tracked ? { prOf: `${tracked.kind}:${tracked.id}` } : {}) });
+    if (!r.ok) return { error: r.error };
+    said();
+    addThread(hub, t.id, { who: "clark", kind: "reponse", text: `La PR #${v.pr.number} (${v.pr.url}) est déjà ouverte, sur la branche ${v.pr.branch} : la correction part dans la tâche dev #${r.id}, sur cette branche. L'accepter met la PR à jour, sans nouvelle PR.` });
+    return "done";
+  }
+  said();
+  if (v.kind === "ask") {
+    addThread(hub, t.id, { who: "clark", kind: "reponse", text: `${v.question}\nRéponds avec le numéro (${v.options.join(", ")}) : je ne relance rien avant.` });
+    return "done";
+  }
+  // Publier seulement : la PR est là. Si c'est celle de cette tâche, Clark la suit désormais.
+  if (v.pr.branch === t.branch && !t.pr_url) store.dev.update(t.id, { pr_url: v.pr.url, ...(v.status ? { pr_status: JSON.stringify(v.status) } : {}) });
+  addThread(hub, t.id, { who: "clark", kind: "reponse", text: v.text });
+  return "done";
 }
 
 /**
