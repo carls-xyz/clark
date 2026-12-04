@@ -8,6 +8,7 @@ import { NICKNAMES } from "./contacts.ts";
 import { agentLabel, delegationsOf, missionPrompt, type Delegation } from "./delegation.ts";
 import { startDevTask } from "../dev/runner.ts";
 import { fixPr, prFixOfMission } from "../dev/pr.ts";
+import { checkExistingPr } from "../dev/existing-pr.ts";
 
 /**
  * Exécute les missions que Clark confie à son équipe (outil delegate) et les tâches de code
@@ -43,6 +44,23 @@ export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
       const job = pr.what === "conflict" ? "je résous le conflit" : "je corrige la CI";
       await hub.postAs(parent.chat_id, `Je m'y mets : ${job} de la PR #${pr.number}, sur sa propre branche (tâche de code #${f.id}). Tu relis le diff ; l'accepter met la PR à jour, sans nouvelle PR.`, "code", parent.id);
       return delegations.finish(d.id, "done", `Tâche de suivi #${f.id} lancée sur la branche de la PR #${pr.number} (${pr.what === "conflict" ? "conflit" : "CI"}). Accepter la tâche pousse le commit sur la PR ; aucune autre PR n'est ouverte.`);
+    }
+    // Publier ou suivre un travail dont la PR est déjà ouverte : pas d'agent pour le redécouvrir.
+    const known = store.db.prepare("SELECT branch FROM dev_tasks WHERE project_id = ? AND status != 'discarded'").all(match[0].id) as { branch: string }[];
+    const open = await checkExistingPr(hub, { projectId: match[0].id, text: d.mission, branches: known.map((k) => k.branch) });
+    if (open.kind === "answer") {
+      await hub.postAs(parent.chat_id, open.text, "code", parent.id);
+      return delegations.finish(d.id, "done", `Rien lancé : ${open.text}`);
+    }
+    if (open.kind === "ask")
+      return delegations.finish(d.id, "done", `Rien lancé. ${open.question} Pose la question à Camille (ask_camille, réponses : ${open.options.join(", ")}), puis relance la mission en citant le numéro de la PR.`);
+    if (open.kind === "fix") {
+      const tracked = store.dev.watchedPrs().find((x) => x.project_id === match[0].id && x.url === open.pr.url);
+      const f = startDevTask(hub, { projectId: match[0].id, instruction: d.mission, onBranch: open.pr.branch, prUrl: open.pr.url, ...(tracked ? { prOf: `${tracked.kind}:${tracked.id}` } : {}) });
+      if (!f.ok) return delegations.finish(d.id, "failed", `Tâche de code refusée : ${f.error}`);
+      delegations.setChild(d.id, f.id);
+      await hub.postAs(parent.chat_id, `La PR #${open.pr.number} est déjà ouverte (${open.pr.url}) : je fais la correction sur sa branche ${open.pr.branch} (tâche de code #${f.id}). Tu relis le diff ; l'accepter met la PR à jour, sans nouvelle PR.`, "code", parent.id);
+      return delegations.finish(d.id, "done", `Tâche de code #${f.id} lancée sur la branche de la PR #${open.pr.number} (${open.pr.branch}). Accepter la tâche pousse le commit sur cette PR ; aucune autre PR n'est ouverte.`);
     }
     const r = startDevTask(hub, { projectId: match[0].id, instruction: d.mission });
     if (!r.ok) return delegations.finish(d.id, "failed", `Tâche de code refusée : ${r.error}`);
