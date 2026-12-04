@@ -898,6 +898,7 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
     <p class="dev-context">${context}</p>
     ${devOriginNotes(t)}
     <section class="card dev-decision" aria-label="Décision">
+      ${missionSummary(t)}
       ${/* Binôme encore à l'étape du plan : son dernier texte est une étape interne (« ACCORD »), pas un résumé. */ ""}
       ${t.summary && !(t.error && t.error.includes(t.summary.trim())) && !["plan", "plan2", "merge", "validate", "question"].includes(t.duo?.phase) ? `<p class="dev-decision-label">Ce que l'agent a fait</p><p class="dev-gist">${esc(devGist(t.summary))}</p>` : ""}
       <p class="dev-facts">${facts.join("")}</p>
@@ -905,6 +906,7 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
       ${decide ? `<div class="dev-decide" role="status"><p class="dev-decision-label">À trancher</p>${decide}</div>` : ""}
       <div class="card-actions">
         ${t.status === "failed" && t.error && !t.blockedOn ? `<button type="button" class="btn primary" data-dev-action="resume">${t.prepared ? "Reprendre" : "Relancer depuis le début"}</button>` : ""}
+        ${t.status === "failed" && t.blockedOn ? `<button type="button" class="btn primary" data-mission-resume="${t.id}">Reprendre</button>` : ""}
         ${t.status === "review" ? (t.compareWith ? `<button type="button" class="btn primary" data-dev-keep="${t.id}">Garder celle-ci</button>` : `<button type="button" class="btn primary" data-dev-action="accept"${openPointsAttrs(t)}>${t.prOf ? "Accepter et mettre à jour la PR" : "Accepter"}</button>`) : ""}
         ${state.dev?.preview?.taskId === t.id || !files.length ? "" : `<button type="button" class="btn secondary" data-design-open>Aperçu</button>`}
         <button type="button" class="btn ghost" data-dev-action="discard">Jeter</button>
@@ -913,6 +915,7 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
       ${designPick?.taskId === t.id ? renderDesignPick(designPick) : ""}
       ${devPanel?.id === t.id ? renderDevPanel(t) : ""}
     </section>
+    ${files.length || (t.previewChecks ?? []).length ? missionPreview(t) : ""}
     ${renderDevThread(t)}
     ${t.compareWith ? renderCompare(t) : ""}
     <div class="dev-tabs" role="tablist" aria-label="Détail de la tâche">${tabs

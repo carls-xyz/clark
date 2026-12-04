@@ -430,7 +430,9 @@ function devChangeLabel(t, now) {
 function renderInboxDevTask(t, now) {
   const meta = [t.project, devChangeLabel(t, now)];
   if (!t.tests?.running && t.tests?.ok === false && t.change !== "tests_failed") meta.push("tests en échec");
-  if (t.status === "failed") meta.push(t.blockedOn ? "accord nécessaire" : "à relancer ou jeter");
+  // Le même verdict que la conversation et la fiche (38-mission.js), puis ce qu'on attend de toi.
+  if (t.mission) meta.push(t.mission.verdict);
+  else if (t.status === "failed") meta.push(t.blockedOn ? "accord nécessaire" : "à relancer ou jeter");
   return `<li><a href="#dev/${t.id}"><span class="dot" data-s="${statusGlyph[t.status] ?? "idle"}"></span><span class="ll-label">${esc(t.title)}</span><span class="quiet">${esc(meta.join(" · "))}</span></a></li>`;
 }
 

@@ -164,6 +164,16 @@ const fakeExecute: typeof executeTask = async (deps, taskId, opts) => {
   const role = (["Chercheur", "Rédacteur", "Relecteur"] as const).find((r) => opts.prompt.includes(`[Équipe de Clark — ${r}]`));
   if (role) return fakeTeamAgent(deps, taskId, opts.prompt, role, step, opts.keepOpen === true);
 
+  // Vérification d'un aperçu (src/dev/preview-check.ts) : une ligne par point, au format attendu.
+  if (opts.prompt.startsWith("[Vérification de l'aperçu")) {
+    const points = [...opts.prompt.split("À vérifier maintenant :")[1]?.matchAll(/^(\d+)\. (.+)$/gm) ?? []];
+    await step("mcp__memory__browser_open", { url: `http://127.0.0.1:${DEMO_SITE_PORT}/apercu` }, "Site démo — aperçu de la PR");
+    const verdict = (n: string, label: string) =>
+      /personnel/i.test(label) ? `ANOMALIE ${n} : le lien Personnel mène à une page 404. Étapes : ouvrir l'aperçu, cliquer Personnel en pied de page.` : /mobile/i.test(label) ? `INVÉRIFIABLE ${n} : la démo n'a pas d'écran de téléphone.` : `PASSÉ ${n} : ${label.replace(/\.$/, "")} — constaté sur l'aperçu.`;
+    const text = points.map((m) => verdict(m[1]!, m[2]!)).join("\n") || "BLOQUÉ : rien à vérifier";
+    journal.finish(taskId, "done", text, 0);
+    return { text, costUsd: 0, status: "done" as const };
+  }
   const prompt = opts.prompt.startsWith("[Message système") ? "" : opts.prompt;
   if (/\bmails?\b/i.test(prompt)) return fakeMail(deps, taskId, step);
   if (/\b(site|navigue|formulaire|navigateur)\b/i.test(prompt)) return fakeBrowse(deps, taskId);
@@ -902,8 +912,18 @@ const DEMO_SITE = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>S
 <h1>Studio Pixel</h1><p>Agence web à Lyon. Une question sur une candidature ? Écris-nous.</p>
 <form action="/merci" method="get"><label for="n">Nom</label><input id="n" name="nom"><label for="m">Ton message</label><textarea id="m" name="message" rows="4"></textarea>
 <label for="p">Mot de passe de l'espace candidat</label><input id="p" type="password" name="pw"><button>Envoyer</button></form></html>`;
+// Un faux aperçu de PR : protégé par une connexion Vercel jusqu'à ce que Camille « se connecte »
+// (/apercu/connexion), puis accessible — pour la reprise d'une vérification d'aperçu (« reprends »).
+let previewUnlocked = false;
+const PREVIEW_PAGE = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>Site démo — aperçu de la PR</title><h1>Site démo</h1><p>Bienvenue.</p><footer>Mis à jour le 4 décembre 2026 · <a href="/apercu/personnel">Personnel</a></footer></html>`;
+const PREVIEW_LOGIN = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>Log in to Vercel</title><h1>Log in to Vercel</h1><p>This deployment is protected. Vercel Authentication.</p></html>`;
 const siteServer = createServer((req, res) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
+  if (req.url?.startsWith("/apercu/connexion")) {
+    previewUnlocked = true;
+    return res.end(`<!doctype html><html lang="fr"><meta charset="utf-8"><title>Connecté</title><h1>Connecté à Vercel</h1><p>Tu peux fermer cet onglet et écrire « reprends » dans le fil de la tâche.</p></html>`);
+  }
+  if (req.url?.startsWith("/apercu")) return res.end(previewUnlocked ? PREVIEW_PAGE : PREVIEW_LOGIN);
   res.end(req.url?.startsWith("/merci") ? `<!doctype html><html lang="fr"><meta charset="utf-8"><title>Merci</title><h1>Merci, message reçu</h1><p>L'équipe de Studio Pixel te répond sous 48 h.</p></html>` : DEMO_SITE);
 }).listen(DEMO_SITE_PORT, "127.0.0.1");
 siteServer.unref();

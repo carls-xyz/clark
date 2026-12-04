@@ -227,6 +227,9 @@ function messagesHtml(messages) {
   const convId = pastId ?? state.conversationId;
   loadWork(convId, messages);
   const firsts = workFirsts(messages);
+  // Les cartes de mission (38-mission.js) : sous le dernier message qui parle de chaque tâche.
+  const mentions = missionMentions(messages);
+  const cardsAfter = (m) => (mentions.get(m.id) ?? []).map((id) => missionCard(devTaskById(id))).join("");
   let lastDay = null;
   let run = [];
   let prevRole = null;
@@ -254,11 +257,15 @@ function messagesHtml(messages) {
         html += workBlock(m.taskId, convId);
       }
       run.push(m);
+      if (mentions.has(m.id)) {
+        flush();
+        html += cardsAfter(m);
+      }
     }
     else {
       flush();
       const work = firsts.has(m.id) ? workBlock(m.taskId, convId) : "";
-      html += work + renderMessage(m, !work && m.role === "clark" && prevRole === `clark:${m.agent ?? ""}`);
+      html += work + renderMessage(m, !work && m.role === "clark" && prevRole === `clark:${m.agent ?? ""}`) + cardsAfter(m);
     }
     prevRole = m.role === "system" ? prevRole : m.role === "clark" ? `clark:${m.agent ?? ""}` : m.role;
   }
@@ -283,12 +290,17 @@ function finishThread(html, messages, nearBottom, running, approvals) {
     const input = c.querySelector("input");
     return input && (input.value || c.contains(document.activeElement));
   });
+  // Pareil pour une question ou une retouche en cours de saisie dans une carte de mission (38-mission.js).
+  for (const f of thread.querySelectorAll("[data-mission-form]")) {
+    const area = f.querySelector("textarea");
+    if (area && (area.value || f.contains(document.activeElement))) kept.push(f);
+  }
   const focused = kept.find((c) => c.contains(document.activeElement)) ? document.activeElement : null;
   const caret = hasCaret(focused) ? [focused.selectionStart, focused.selectionEnd] : null;
   const threadKey = focusKey(thread);
   thread.innerHTML = html;
   for (const card of kept) {
-    const fresh = thread.querySelector(`[data-question="${card.dataset.question}"]`);
+    const fresh = thread.querySelector(card.dataset.missionForm ? `[data-mission-form="${card.dataset.missionForm}"]` : `[data-question="${card.dataset.question}"]`);
     if (fresh) fresh.replaceWith(card);
   }
   for (const card of keptPosts) {
