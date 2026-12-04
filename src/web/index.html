@@ -108,6 +108,8 @@
         <div class="browser-live" id="browser-live" hidden></div>
         <div class="thread" id="thread"></div>
         <p class="visually-hidden" id="announce" aria-live="polite"></p>
+        <!-- Une demande d'accord en attente reste ici, au-dessus du champ, même si elle est loin dans le fil. -->
+        <section class="ask-bar" id="ask-bar" aria-label="Clark attend ton accord" hidden></section>
         <form class="composer" id="composer">
           <div class="composer-box">
             <label class="visually-hidden" for="input">Message pour Clark</label>

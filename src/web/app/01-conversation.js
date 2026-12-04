@@ -33,7 +33,11 @@ function renderMessage(m, cont = false) {
   const fresh = !firstRender && !seen.has(m.id) ? " is-new" : "";
   if (m.role === "user") {
     const via = m.source === "telegram" ? " · Telegram" : m.source === "imessage" ? " · iMessage" : m.source === "cli" ? " · terminal" : "";
-    return `<div class="msg user${fresh}"><div class="bubble">${esc(m.text)}</div><div class="meta">${time(d)}${via}${branchButton(m)}</div></div>`;
+    // Les images jointes (collées dans le champ) : en vignettes sous la bulle, plutôt que leur chemin.
+    const shots = [];
+    const text = m.text.replace(/\n?Image jointe : \S*\/images\/(colle-\d{8}-\d{6}-[0-9a-f]{6}\.(?:png|jpg|gif|webp))/g, (_, name) => (shots.push(name), "")).trim();
+    const gallery = shots.length ? `<div class="msg-images">${shots.map((n) => `<a href="/api/images/${n}" target="_blank" rel="noopener"><img src="/api/images/${n}" alt="Image jointe" loading="lazy" /></a>`).join("")}</div>` : "";
+    return `<div class="msg user${fresh}">${text ? `<div class="bubble">${esc(text)}</div>` : ""}${gallery}<div class="meta">${time(d)}${via}${branchButton(m)}</div></div>`;
   }
   if (m.role === "clark") {
     const v = state.voice;
