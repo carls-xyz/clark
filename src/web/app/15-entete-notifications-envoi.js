@@ -143,6 +143,7 @@ function render() {
   renderView();
   renderActPanel();
   renderAskBar();
+  markMotion();
   if (view === "inbox") scheduleHistory();
   notifyNew();
   firstRender = false;

@@ -11262,3 +11262,39 @@ ui-select-content.skin-menu {
 .mission-exchange p + p {
   margin-top: 4px;
 }
+
+/* ── Mouvement des changements qui comptent (39-mouvement.js) : bref, une seule courbe, transform et
+   opacité seulement ; l'état de repos est l'état final, rien ne dépend de l'animation pour être lu. ── */
+[data-motion="full"] [data-enter="start"],
+[data-motion="full"] [data-enter="result"] {
+  animation: enter 220ms var(--ease) both;
+}
+
+[data-motion="full"] [data-enter="ask"] {
+  animation: enter-up 200ms var(--ease) both;
+}
+
+[data-motion="full"] [data-dev-progress][data-enter="relay"] > *,
+[data-motion="full"] .work-live[data-enter="relay"] .work-live-what {
+  animation: relay 180ms var(--ease) both;
+}
+
+[data-motion="full"] [data-enter="change"] .mission-tag,
+[data-motion="full"] [data-enter="change"] .mission-line,
+[data-motion="full"] [data-enter="change"] .mission-expected {
+  animation: relay 200ms var(--ease) both;
+}
+
+@keyframes enter-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes relay {
+  from {
+    opacity: 0.35;
+    transform: translateY(2px);
+  }
+}
