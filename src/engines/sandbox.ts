@@ -41,7 +41,7 @@ export function sharedReadPaths(cwd: string): string[] {
   return out;
 }
 
-export function claudeSandbox(extraRead: string[] = []): SandboxSettings | undefined {
+export function claudeSandbox(extraRead: string[] = [], opts: { git?: boolean } = {}): SandboxSettings | undefined {
   if (!sandboxEnabled()) return undefined;
   const open = [real(paths.workspace), real(paths.coreMemory)];
   return {
@@ -56,5 +56,8 @@ export function claudeSandbox(extraRead: string[] = []): SandboxSettings | undef
     },
     // Pas de réseau ; mais ouvrir un port local est permis (les tests lancent souvent un serveur de test sur 127.0.0.1).
     network: { allowedDomains: [], allowLocalBinding: true },
+    // Tâche de code : git et gh tournent hors du bac à sable (réseau, .git du dépôt d'origine), après l'accord
+    // de la politique de Clark (automatique avec le réglage Accords sur « tout seul »).
+    ...(opts.git ? { excludedCommands: ["git:*", "gh:*"] } : {}),
   };
 }

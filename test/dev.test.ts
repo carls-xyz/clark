@@ -1357,6 +1357,28 @@ test("agent bloqué, réglage Accords « tout seul » : Clark donne lui-même l'
   }
 });
 
+test("agent qui commite lui-même : accepter garde son commit (plus de « rien à garder »)", async () => {
+  const dir = repo("commit-agent");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const execute = (async (deps: any, taskId: number, opts: RunOptions) => {
+    writeFileSync(join(opts.cwd!, "note.txt"), "fait par l'agent\n");
+    execFileSync("git", ["add", "note.txt"], { cwd: opts.cwd! });
+    execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.email=a@b.c", "-c", "user.name=Agent", "commit", "-q", "-m", "Note de l'agent"], { cwd: opts.cwd! });
+    deps.journal.finish(taskId, "done", "Commité.\nBILAN : réussi", 0);
+    return { text: "Commité.", costUsd: 0, status: "done" };
+  }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute });
+  const p = (await addProject(hub, { name: "commit", path: dir })) as any;
+  const t = startDevTask(hub, { projectId: p.id, instruction: "Ajoute une note et commite" }) as any;
+  await until(() => store.dev.get(t.id)!.status === "review");
+  assert.equal(await acceptDevTask(hub, t.id), "done");
+  const done = store.dev.get(t.id)!;
+  assert.ok(done.commit, "le commit de l'agent est gardé");
+  assert.equal(sh(dir, "log", "-1", "--format=%s", done.branch), "Note de l'agent");
+});
+
 test("question pendant le travail : réponse tout de suite, à côté, sans attendre la fin du tour", async () => {
   assert.equal(isQuickQuestion("c'est push ?"), true);
   assert.equal(isQuickQuestion("Tu peux ajouter un test ?"), false, "une demande part avec le prochain tour");

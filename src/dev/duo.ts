@@ -139,7 +139,8 @@ const notebookText = (d: Duo) =>
   d.notebook.length ? d.notebook.map((e) => `- ${ENGINE_NAME[e.engine]}, ${DUO_PHASE_LABEL[e.phase]} : ${clip(e.text, 1200)}`).join("\n") : "(vide)";
 
 const writeRules = (testCommand: string | null) => `Règles :
-- Un seul agent écrit à la fois : c'est ton tour. Ne modifie que les fichiers de cette copie. N'utilise pas git : Clark garde un point de reprise à chaque tour.
+- Un seul agent écrit à la fois : c'est ton tour. Ne modifie que les fichiers de cette copie. Clark garde un point de reprise à chaque tour.
+- Tu peux utiliser git et gh (commit, push de ta branche, PR) : ces commandes sortent du bac à sable et passent par l'accord de Charles, souvent donné d'office ; si le bac à sable en refuse une, demande à la lancer hors du bac à sable. Jamais de push forcé, jamais de push sur la branche principale : la fusion passe par la PR.
 - Tes commandes tournent dans un bac à sable, sans réseau : pas d'installation de dépendances.
 - Vérifie ton travail : lance les tests${testCommand ? ` (« ${testCommand} »)` : " du projet s'il y en a"} et la vérification de types s'il y en a une.
 - Démarrer un serveur, ouvrir le Terminal ou un navigateur, regarder le rendu : impossible depuis le bac à sable, et jamais un blocage. Fais le reste, et note dans le carnet ce qui reste à vérifier à la main (Charles a un aperçu dans Clark).

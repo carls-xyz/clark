@@ -145,13 +145,23 @@ export function createPolicy(opts: {
   attempt?: string;
   /** Tâche de code dans le bac à sable : le shell passe sans bouton (le bac à sable le confine). */
   autoBash?: boolean;
+  /** Branche principale du projet (tâche de code) : jamais de push dessus, même avec l'accord. */
+  baseBranch?: string;
 }): CanUseTool {
   const { store, journal, taskId, roots, approve } = opts;
   const access = opts.access ?? "write";
 
   return async (toolName, input, { toolUseID }) => {
-    const tier = toolName === "Bash" && opts.autoBash ? "workspace" : classify(toolName, input, roots);
+    const cmd = toolName === "Bash" ? String(input.command ?? "") : "";
+    // git et gh sortent du bac à sable (réseau, .git du dépôt) : ils passent par l'accord, même en tâche de code.
+    const tier = toolName === "Bash" && opts.autoBash && !isGitCommand(cmd) ? "workspace" : classify(toolName, input, roots);
     const step = { taskId, toolUseId: toolUseID, tool: toolName, input, tier, attempt: opts.attempt };
+    const noGit = cmd ? forbiddenGit(cmd, opts.baseBranch) : null;
+    if (noGit) {
+      journal.recordStep({ ...step, status: "denied" });
+      store.audit(toolName, "denied-git", input);
+      return { behavior: "deny", message: noGit };
+    }
 
     if (access === "read" && effectOf(toolName) === "write") {
       journal.recordStep({ ...step, status: "denied" });
@@ -194,4 +204,32 @@ export function selfApproves(level: string | undefined, tool: string, summary: s
   if (level !== "sauf") return false;
   if (tool === "send_imessage" || tool.includes("send") || tool.includes("delete") || tool.includes("publish")) return false;
   return !RISKY_COMMAND.test(summary);
+}
+
+/**
+ * git et gh dans une tâche de code : ils sortent du bac à sable (le réseau, et le .git du dépôt d'origine
+ * que la copie partage), donc passent par l'accord (automatique avec le réglage Accords sur « tout seul »).
+ * Vrai si chaque commande de l'appel est un git ou un gh (« git add -A && git commit -m … && git push »).
+ */
+export function isGitCommand(cmd: string): boolean {
+  const parts = cmd.split(/&&|\|\||;|\n/).map((p) => p.trim().replace(/^(\w+=\S*\s+)+/, "")).filter(Boolean);
+  return parts.length > 0 && parts.every((p) => /^(git|gh)\s/.test(p) || p === "git" || p === "gh");
+}
+
+/**
+ * Le garde-fou qui tient quel que soit le réglage : pas de push forcé, et rien poussé directement sur la
+ * branche principale (main, master ou la base du projet) — un agent pousse sa branche, la fusion passe par la PR.
+ * null : permis.
+ */
+export function forbiddenGit(cmd: string, base = "main"): string | null {
+  for (const part of cmd.split(/&&|\|\||;|\n/)) {
+    const p = part.trim();
+    if (!/^git\s+push\b/.test(p)) continue;
+    if (/\s(--force(-with-lease)?|-f)(\s|=|$)|\s\+\S/.test(p)) return "Pas de push forcé : pousse sans --force (ou demande à Charles).";
+    const targets = new Set(["main", "master", base]);
+    const words = p.split(/\s+/).slice(2).filter((w) => !w.startsWith("-"));
+    const refs = words.slice(1).flatMap((w) => w.split(":")).map((w) => w.replace(/^refs\/heads\//, "").replace(/^HEAD$/, ""));
+    if (refs.some((r) => targets.has(r))) return `Pas de push sur ${base} : pousse ta branche, la fusion passe par la PR.`;
+  }
+  return null;
 }

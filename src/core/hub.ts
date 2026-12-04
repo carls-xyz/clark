@@ -619,7 +619,7 @@ export function createHub(
           prompt,
           ...(cwdOf(label) ? { cwd: cwdOf(label) } : {}),
           // Une tâche de code : tour long, tests et build possibles dans le bac à sable.
-          ...(devOfLabel(label) ? { codeTask: true } : {}),
+          ...(devOfLabel(label) ? { codeTask: true, baseBranch: store.dev.project(store.dev.get(devOfLabel(label)!)?.project_id ?? 0)?.base_branch ?? "main" } : {}),
           // Le tour de veille repart toujours de zéro : il ne reprend pas ta conversation.
           // Le tour de veille et les avis du groupe repartent de zéro : ils ne reprennent pas ta conversation.
           resume: label === HEARTBEAT_LABEL || label === "brief" || isIdeaLabel(label) || opts.parentId !== undefined ? undefined : (store.getSession(chatId) ?? undefined), // lu au moment d'exécuter
@@ -697,7 +697,7 @@ export function createHub(
     const cwd = cwdOf(task.label);
     return {
       run: engine && executors[engine] ? executors[engine]! : execute,
-      extra: { ...(cwd ? { cwd } : {}), ...(dev ? { codeTask: true } : {}), ...(dev?.model ? { model: dev.model } : {}), ...(dev?.effort ? { effort: dev.effort } : {}) },
+      extra: { ...(cwd ? { cwd } : {}), ...(dev ? { codeTask: true, baseBranch: store.dev.project(dev.project_id)?.base_branch ?? "main" } : {}), ...(dev?.model ? { model: dev.model } : {}), ...(dev?.effort ? { effort: dev.effort } : {}) },
     };
   };
 
