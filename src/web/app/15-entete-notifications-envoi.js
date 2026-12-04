@@ -362,8 +362,17 @@ async function postDevTask(body) {
   if (res.status !== 409 || !x) throw new Error(data.error || `Erreur ${res.status}`);
   if (x.kind === "ask") throw new Error(x.text);
   if (x.kind === "report") {
+    if (!x.id) {
+      if (await ask("Où en sont les tâches", x.text, "Ouvrir Dev", "Fermer")) location.hash = "#dev";
+      return null;
+    }
     if (await ask(`Où en est la tâche #${x.id}`, x.text, `Ouvrir la tâche #${x.id}`, "Fermer")) location.hash = `#dev/${x.id}`;
     return null;
+  }
+  // Plusieurs tâches à égalité : rien n'est choisi à ta place.
+  if (x.kind === "several") {
+    const launch = await ask("Plusieurs tâches ressemblent à cette mission", x.text, "Lancer une nouvelle tâche", "Ne rien lancer");
+    return launch ? post("/api/dev/tasks", { ...body, force: true }) : null;
   }
   if (x.kind === "pr") {
     const open = await ask(`La PR #${x.number} est déjà ouverte`, x.text, "Lancer quand même", "Ne rien lancer");

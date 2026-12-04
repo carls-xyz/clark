@@ -51,26 +51,58 @@ export function liveTasks(hub: Hub, projectId: number): DevTask[] {
 }
 
 /**
- * La tâche vivante qui porte déjà cette mission : citée (#28), sinon celle dont la consigne partage
- * l'essentiel des mots de la demande (au moins trois, et les deux tiers des mots de la demande).
+ * Les tâches vivantes qui peuvent porter cette mission : celles citées (#28), sinon celles dont la consigne
+ * partage l'essentiel des mots de la demande (au moins trois). Plusieurs à égalité : toutes, pour que Clark
+ * demande laquelle reprendre au lieu de prendre la première.
  */
-export function findMissionTask(hub: Hub, projectId: number, text: string, opts: { project?: string } = {}): DevTask | null {
+export function missionCandidates(hub: Hub, projectId: number, text: string, opts: { project?: string; min?: number } = {}): DevTask[] {
+  // Au moins trois mots en commun pour reprendre une tâche ; une simple lecture (statut) se contente de deux.
+  const min = opts.min ?? 3;
   const live = liveTasks(hub, projectId);
   const cited = citedTasks(text);
-  if (cited.length) return live.find((t) => cited.includes(t.id)) ?? hub.deps.store.dev.get(cited[0]) ?? null;
+  if (cited.length) {
+    const hits = cited.map((id) => live.find((t) => t.id === id) ?? hub.deps.store.dev.get(id)).filter((t): t is DevTask => Boolean(t));
+    return [...new Map(hits.map((t) => [t.id, t])).values()];
+  }
   const asked = words(text);
   for (const w of words(opts.project ?? "")) asked.delete(w);
-  if (asked.size < 3) return null;
-  let best: { t: DevTask; score: number } | null = null;
+  if (asked.size < min) return [];
+  const scored: { t: DevTask; score: number }[] = [];
   for (const t of live) {
     const have = words(`${t.title} ${t.instruction}`);
     const score = [...asked].filter((w) => have.has(w)).length;
     // Assez de mots en commun, rapportés à la demande ou à la consigne de la tâche (une demande plus détaillée
     // que la consigne d'origine reste la même mission).
     const close = score >= Math.ceil(asked.size * (2 / 3)) || (have.size > 0 && score >= Math.ceil(Math.min(have.size, 8) * 0.75));
-    if (score >= 3 && close && (!best || score > best.score)) best = { t, score };
+    if (score >= min && close) scored.push({ t, score });
   }
-  return best?.t ?? null;
+  const best = Math.max(0, ...scored.map((x) => x.score));
+  return scored.filter((x) => x.score === best).map((x) => x.t);
+}
+
+/** La seule tâche qui porte la mission, ou null (aucune, ou plusieurs à égalité : à demander). */
+export function findMissionTask(hub: Hub, projectId: number, text: string, opts: { project?: string } = {}): DevTask | null {
+  const c = missionCandidates(hub, projectId, text, opts);
+  return c.length === 1 ? c[0] : null;
+}
+
+/** Une ligne par tâche : numéro, titre, verdict — pour demander laquelle, ou faire le tour. */
+export const missionLine = (hub: Hub, t: DevTask) => `#${t.id} « ${t.title} » (${missionState(hub, t).verdict})`;
+
+/**
+ * La réponse à une demande de statut, sans agent : la tâche visée ; plusieurs possibles, le point de chacune
+ * et la question de laquelle ; aucune reconnue, le tour des tâches en cours du projet (jamais une au hasard).
+ * null : aucune tâche vivante sur ce projet.
+ */
+export function statusReply(hub: Hub, projectId: number, text: string, opts: { project?: string } = {}): { text: string; ids: number[] } | null {
+  const c = missionCandidates(hub, projectId, text, { ...opts, min: 2 });
+  if (c.length === 1) return { text: missionReport(hub, c[0]), ids: [c[0].id] };
+  if (c.length > 1) return { text: `Plusieurs tâches peuvent correspondre :\n${c.map((t) => `- ${missionLine(hub, t)} : ${missionState(hub, t).headline}`).join("\n")}\nDis-moi laquelle (son numéro) si tu veux le détail.`, ids: c.map((t) => t.id) };
+  const live = liveTasks(hub, projectId);
+  if (!live.length) return null;
+  if (live.length === 1) return { text: missionReport(hub, live[0]), ids: [live[0].id] };
+  const shown = live.slice(0, 5);
+  return { text: `Je ne sais pas de quelle tâche tu parles. Celles en cours sur ${opts.project ?? "ce projet"} :\n${shown.map((t) => `- ${missionLine(hub, t)}`).join("\n")}\nDis-moi laquelle (son numéro).`, ids: shown.map((t) => t.id) };
 }
 
 // ── Lecture directe, agent ou binôme ──
@@ -88,10 +120,15 @@ export function missionRoute(text: string, opts: { bothEngines: boolean }): Miss
   if (/\b(un seul agent|seul agent|sans binome|pas de binome)\b/.test(n)) return "agent";
   if (/\b(en binome|a deux moteurs|les deux moteurs|claude et codex|codex et claude)\b/.test(n)) return opts.bothEngines ? "binome" : "agent";
   if (!opts.bothEngines) return "agent";
-  const wordCount = n.split(/\s+/).filter(Boolean).length;
-  const parts = text.split("\n").filter((l) => /^\s*(?:[-*•]|\d+[.)])\s+/.test(l)).length;
+  // L'ampleur se dit (refonte, nouvelle fonctionnalité, migration…) ; la longueur seule ne suffit pas : une
+  // consigne détaillée ou une liste de petites corrections reste un travail pour un agent.
   const broad = /\b(refonte|refondre|nouvelle fonctionnalite|nouveau module|architecture|de zero|from scratch|plusieurs pages|tout le site|toute l'appli|migration)\b/.test(n);
-  return broad || wordCount >= 80 || parts >= 4 ? "binome" : "agent";
+  if (broad) return "binome";
+  const wordCount = n.split(/\s+/).filter(Boolean).length;
+  const parts = text.split("\n").filter((l) => /^\s*(?:[-*•]|\d+[.)])\s+/.test(l));
+  const partWords = parts.map((l) => l.trim().split(/\s+/).length - 1);
+  const substantial = parts.length >= 5 && partWords.reduce((a, b) => a + b, 0) / parts.length >= 12;
+  return wordCount >= 150 && substantial ? "binome" : "agent";
 }
 
 // ── L'état de la mission, depuis les résultats enregistrés ──

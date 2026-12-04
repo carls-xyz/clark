@@ -10,7 +10,7 @@ import { Conversation } from "../src/core/conversation.ts";
 import { delegationsOf } from "../src/core/delegation.ts";
 import { runDelegation } from "../src/core/delegation-runner.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
-import { citedTasks, isStatusRequest, missionReport, missionRoute, missionState, readBlockContext, remainingOf } from "../src/dev/mission.ts";
+import { citedTasks, isStatusRequest, missionCandidates, missionReport, missionRoute, missionState, readBlockContext, remainingOf, statusReply } from "../src/dev/mission.ts";
 import { addProject, messageDevTask, startDevTask } from "../src/dev/runner.ts";
 import { DevStore } from "../src/dev/store.ts";
 import { readThread } from "../src/dev/thread.ts";
@@ -259,4 +259,47 @@ test("page Dev : une mission qui a déjà sa tâche est signalée avant de lance
   } finally {
     await web.close();
   }
+});
+
+test("binôme : la longueur seule ne suffit pas ; une liste de petites corrections reste pour un agent", () => {
+  const both = { bothEngines: true };
+  const long = `Corrige le lien du pied de page. ${"Il doit pointer vers la page contact et rester souligné au survol, comme les autres liens du site. ".repeat(6)}`;
+  assert.ok(long.split(/\s+/).length >= 80);
+  assert.equal(missionRoute(long, both), "agent", "80 mots d'une seule correction");
+  const checklist = "Petites retouches :\n- corrige la faute dans le titre\n- renomme le bouton Envoyer\n- aligne le logo\n- change la couleur du lien\n- retire l'espace en trop";
+  assert.equal(missionRoute(checklist, both), "agent", "quatre puces ou plus, toutes courtes");
+  const big = `Nouvelle page de réservation, en plusieurs parties :\n${Array.from({ length: 5 }, (_, i) => `- partie ${i + 1} : le formulaire de réservation avec ses champs, la validation côté client et côté serveur, les messages d'erreur clairs et l'enregistrement en base, puis l'envoi d'un récapitulatif par mail au client avec les détails`).join("\n")}`;
+  assert.equal(missionRoute(big.replace("Nouvelle page", "Ajoute une page"), both), "binome", "long et fait de parties substantielles");
+  assert.equal(missionRoute("Refonte de la page projets", both), "binome", "l'ampleur dite");
+  assert.equal(missionRoute("Refonte de la page projets", { bothEngines: false }), "agent");
+});
+
+test("mission : deux tâches ressemblent autant à la demande, Clark demande laquelle au lieu de prendre la première", async () => {
+  const { hub, store, journal, prompts } = setup(writes);
+  const p = (await addProject(hub, { name: "atelier", path: repo("egalite") })) as any;
+  const mk = (title: string) => store.dev.create({ projectId: p.id, title, instruction: title, engine: null, branch: `b-${Math.random()}`, worktree: join(root, "x"), status: "review" });
+  const a = mk("Corrige le filtre des commandes par date");
+  const b = mk("Corrige le filtre des commandes par client");
+  const ask = "Corrige le filtre des commandes";
+  assert.deepEqual(missionCandidates(hub, p.id, ask).map((t) => t.id).sort(), [a, b].sort());
+  assert.deepEqual(missionCandidates(hub, p.id, "Corrige le filtre des commandes par client").map((t) => t.id), [b], "une seule tâche plus proche : celle-là");
+
+  const tasks = store.dev.list().length;
+  const turns = prompts.length;
+  const delegations = delegationsOf(store.db);
+  const id = delegations.add(journal.create(OWNER_CHAT, "chat", ask), "code", ask, "atelier");
+  await runDelegation(hub, delegations.claim()!);
+  const result = delegations.get(id)!.result ?? "";
+  assert.match(result, /^Rien lancé\. Plusieurs tâches portent déjà une mission proche : #\d+ .*#\d+ /);
+  assert.match(result, /ask_camille, réponses : Tâche #\d+, Tâche #\d+, Une nouvelle tâche/);
+  assert.equal(store.dev.list().length, tasks, "aucune tâche créée");
+  assert.equal(prompts.length, turns, "aucune tâche reprise");
+
+  // Une demande de statut ambiguë : le point de chacune, pas une au hasard.
+  const reply = statusReply(hub, p.id, "Où en est le filtre des commandes ?")!;
+  assert.match(reply.text, /^Plusieurs tâches peuvent correspondre :/);
+  assert.equal(reply.ids.length, 2);
+  // Aucune reconnue et plusieurs en cours : le tour des tâches, et la question.
+  const vague = statusReply(hub, p.id, "Où en est le travail ?")!;
+  assert.match(vague.text, /^Je ne sais pas de quelle tâche tu parles\./);
 });

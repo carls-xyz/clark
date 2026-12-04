@@ -63,7 +63,7 @@ import { acceptDevTask, addProject, cancelWaitingTurn, dependsOn, devPatch, disc
 import { discardGroup, integrateGroup, openPullRequest, prDraft, resolveGate, startDevGroup } from "../dev/groups.ts";
 import { canStop } from "../core/stops.ts";
 import { checkExistingPr } from "../dev/existing-pr.ts";
-import { findMissionTask, isStatusRequest, liveTasks, missionReport, missionState } from "../dev/mission.ts";
+import { isStatusRequest, liveTasks, missionCandidates, missionLine, missionState, statusReply } from "../dev/mission.ts";
 import { fixPr, markPrSeen, mergeBlocker, mergePr, prHeadline, refreshPr, type PrStatus } from "../dev/pr.ts";
 import { issueInstruction, listIssues, readIssue } from "../dev/issues.ts";
 import { validateCopyPaths } from "../dev/project-setup.ts";
@@ -1879,8 +1879,8 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         if (project) {
           const live = liveTasks(hub, project.id);
           if (isStatusRequest(input.instruction)) {
-            const t = findMissionTask(hub, project.id, input.instruction, { project: project.name }) ?? live[0];
-            if (t) return json(res, 409, { error: `Rien lancé : c'est une demande de statut.\n${missionReport(hub, t)}`, existing: { kind: "report", id: t.id, text: missionReport(hub, t) } });
+            const reply = statusReply(hub, project.id, input.instruction, { project: project.name });
+            if (reply) return json(res, 409, { error: `Rien lancé : c'est une demande de statut.\n${reply.text}`, existing: { kind: "report", id: reply.ids.length === 1 ? reply.ids[0] : null, text: reply.text } });
           }
           const open = await checkExistingPr(hub, { projectId: project.id, text: input.instruction, branches: live.map((t) => t.branch) });
           if (open.kind === "answer") return json(res, 409, { error: open.text, existing: { kind: "pr", number: open.pr.number, url: open.pr.url, text: open.text } });
@@ -1889,7 +1889,12 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
             const r = startDevTask(hub, { ...input, onBranch: open.pr.branch, prUrl: open.pr.url, title: input.title ?? `PR #${open.pr.number} : ${short(input.instruction.split("\n")[0], 60)}` });
             return r.ok ? json(res, 201, { ...r, note: `Sur la branche de la PR #${open.pr.number} : l'accepter met la PR à jour.` }) : json(res, 400, { ...r, field: "instruction" });
           }
-          const same = findMissionTask(hub, project.id, input.instruction, { project: project.name });
+          const candidates = missionCandidates(hub, project.id, input.instruction, { project: project.name });
+          if (candidates.length > 1) {
+            const text = `Plusieurs tâches ressemblent à cette mission : ${candidates.slice(0, 4).map((t) => missionLine(hub, t)).join(", ")}. Ouvre celle à reprendre, ou lance une nouvelle tâche.`;
+            return json(res, 409, { error: text, existing: { kind: "several", ids: candidates.slice(0, 4).map((t) => t.id), text } });
+          }
+          const same = candidates[0];
           if (same) {
             const st = missionState(hub, same);
             return json(res, 409, { error: `La tâche #${same.id} (« ${same.title} », ${st.verdict}) porte déjà cette mission.`, existing: { kind: "task", id: same.id, title: same.title, verdict: st.verdict, text: st.headline } });
