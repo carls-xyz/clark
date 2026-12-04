@@ -13,8 +13,8 @@ import { parisParts } from "../scheduler/automations.ts";
  * Quand il agit seul, il le note dans un journal (« j'ai fait X parce que Y »), le dit dans le
  * fil, et l'utilisateur peut annuler. Garde-fous fixes, quel que soit le réglage :
  *  - pas la nuit (22 h – 8 h), et pas plus de N décisions seul par jour ;
- *  - tout ce qui sort (mail, message, formulaire, publication) passe toujours par son accord,
- *    l'argent, les mots de passe et les suppressions définitives restent interdits ;
+ *  - ces décisions-là n'envoient rien vers l'extérieur ; l'argent et les mots de passe restent interdits,
+ *    une suppression définitive lui est toujours demandée (même avec Accords sur « tout seul ») ;
  *  - une correction de souvenir lui est toujours demandée.
  */
 export type AutoKind = "veille" | "lancer" | "souvenir";
