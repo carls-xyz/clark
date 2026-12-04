@@ -503,7 +503,7 @@ export function stepView(tool: string, rawInput: string): { kind: StepKind; text
     case "ask_camille":
       return { kind: "message", text: `question à Camille : ${cut(str("question"), 200)}` };
     case "send_mail":
-      return { kind: "mail", text: `mail à ${cut(str("to"), 120)}, en attente de ton accord` };
+      return { kind: "mail", text: `envoie un mail à ${cut(str("to"), 120)}` };
     case "mail_search":
       return { kind: "mail", text: `recherche dans tes mails : ${cut(str("query"), 120)}` };
     case "mail_read":
@@ -566,7 +566,7 @@ export function stepView(tool: string, rawInput: string): { kind: StepKind; text
     case "messages_read":
       return { kind: "message", text: "lit tes iMessages" };
     case "send_imessage":
-      return { kind: "message", text: "iMessage, en attente de ton accord" };
+      return { kind: "message", text: "envoie un iMessage" };
     case "browser_open":
       return { kind: "web", text: `ouvre ${host(str("url"))}` };
     case "browser_read":

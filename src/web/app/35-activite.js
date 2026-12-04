@@ -283,8 +283,8 @@ document.addEventListener(
     } catch {
       activityOutputs.set(id, "Sortie indisponible.");
     }
-    const live = document.querySelector(`[data-act-step="${id}"] .act-out`);
-    if (live) live.textContent = activityOutputs.get(id);
+    // La même étape peut être ouverte dans Activité et dans le fil : toutes ses sorties se remplissent.
+    for (const live of document.querySelectorAll(`[data-act-step="${id}"] .act-out`)) live.textContent = activityOutputs.get(id);
   },
   true,
 );
