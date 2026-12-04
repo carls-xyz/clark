@@ -1,6 +1,6 @@
 import type { LoginEngine, Logins } from "../engines/login.ts";
 import { addThread, askDevTask, commentEntry, markComment, noteChangeRequest, noteDevTask, readThread, whoName } from "../dev/thread.ts";
-import { git } from "../dev/git.ts";
+import { githubRepoOf, git } from "../dev/git.ts";
 import { duoView, readDuo } from "../dev/duo.ts";
 import type { Terminal } from "../terminal/terminal.ts";
 import { attachmentContext, pickPath } from "../core/attachments.ts";
@@ -524,6 +524,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
         copy: p.copy_paths ? JSON.parse(p.copy_paths) : [],
         preview: { command: p.preview_command, path: p.preview_path },
         autoMerge: p.auto_merge === "on",
+        repo: githubRepoOf(p.path),
       })),
       parallel: maxParallel(),
       // Mode design : l'aperçu ouvert (une tâche à la fois).
