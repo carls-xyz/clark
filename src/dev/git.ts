@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -233,4 +233,22 @@ export async function snapshotCommit(dir: string): Promise<string> {
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+const repoCache = new Map<string, string | null>();
+/**
+ * Le dépôt GitHub d'un projet (« carls-xyz/portfolio »), lu dans son .git/config (remote origin), gardé en
+ * mémoire. null : pas de remote origin sur GitHub.
+ */
+export function githubRepoOf(path: string): string | null {
+  if (repoCache.has(path)) return repoCache.get(path)!;
+  let repo: string | null = null;
+  try {
+    const conf = readFileSync(join(path, ".git", "config"), "utf8");
+    const origin = conf.match(/\[remote "origin"\][^[]*?url\s*=\s*(\S+)/);
+    const m = origin?.[1].match(/github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?$/);
+    repo = m ? m[1] : null;
+  } catch {}
+  repoCache.set(path, repo);
+  return repo;
 }
