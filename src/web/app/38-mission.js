@@ -49,7 +49,12 @@ function missionLastExchange(t) {
   if (!mine) return "";
   // La réponse la plus récente depuis ton message (le bilan, s'il est arrivé après « je m'y remets »).
   const reply = thread.slice(mine[1] + 1).filter((e) => e.who !== "toi" && e.who !== "github").at(-1);
-  const gist = (s) => (s.length > 220 ? `${s.slice(0, 219)}…` : s).replace(/\s+/g, " ");
+  // Un extrait en texte simple : sans la mise en forme Markdown (gras, code, puces) qui s'afficherait brute.
+  const plain = (s) => s.replace(/(\*\*|__|`)/g, "").replace(/^\s*[-*•]\s+/gm, "").replace(/\s+/g, " ").trim();
+  const gist = (s) => {
+    const p = plain(s);
+    return p.length > 220 ? `${p.slice(0, 219)}…` : p;
+  };
   return `<div class="mission-exchange">
     <p><span class="quiet">Toi :</span> ${esc(gist(mine[0].text))}</p>
     ${reply ? `<p><span class="quiet">${esc(reply.name ?? "L'agent")} :</span> ${esc(gist(reply.text))} <a href="#dev/${t.id}">Lire en entier</a></p>` : `<p class="quiet">${["waiting", "preparing", "working"].includes(t.status) ? "Il lira ton message à son prochain tour." : "Il te répond dans le fil de la tâche…"}</p>`}
