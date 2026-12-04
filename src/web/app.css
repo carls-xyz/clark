@@ -11022,3 +11022,19 @@ ui-select-content.skin-menu {
     margin-left: 0;
   }
 }
+
+/* Bouton Activité : au bord droit de l'en-tête, à côté de la mascotte (qui flotte en haut à droite). */
+.view-head .activity-toggle {
+  margin-left: auto;
+}
+
+.view-head .head-new:not([hidden]) + .activity-toggle {
+  margin-left: 0;
+}
+
+/* Panneau ouvert : la mascotte est au-dessus du panneau, l'en-tête de la conversation va jusqu'à son bord. */
+@media (min-width: 901px) {
+  #app[data-activity="open"] .view-head {
+    padding-right: 24px;
+  }
+}
