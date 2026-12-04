@@ -142,6 +142,7 @@ function render() {
   renderCalendarCount();
   renderView();
   renderActPanel();
+  renderAskBar();
   if (view === "inbox") scheduleHistory();
   notifyNew();
   firstRender = false;
@@ -354,9 +355,9 @@ function renderAttachments() {
   row.hidden = !attachments.length;
   row.innerHTML = attachments
     .map(
-      (a, i) => `<span class="attach-chip" title="${esc(a.path)}">
-        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">${a.kind === "folder" ? '<path d="M2 4.5h4l1.3 1.5H14v6.5H2z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" fill="none" />' : '<path d="M4 2h5l3 3v9H4zM9 2v3h3" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" fill="none" />'}</svg>
-        <span class="attach-name">${esc(baseName(a.path))}</span>
+      (a, i) => `<span class="attach-chip${a.thumb ? " is-image" : ""}" title="${esc(a.path)}">
+        ${a.thumb ? `<img class="attach-thumb" src="${esc(a.thumb)}" alt="" />` : `<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">${a.kind === "folder" ? '<path d="M2 4.5h4l1.3 1.5H14v6.5H2z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" fill="none" />' : '<path d="M4 2h5l3 3v9H4zM9 2v3h3" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" fill="none" />'}</svg>`}
+        <span class="attach-name">${a.kind === "image" ? "Image collée" : esc(baseName(a.path))}</span>
         <button type="button" class="attach-x" data-attach-remove="${i}" aria-label="Retirer ${esc(baseName(a.path))}"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg></button>
       </span>`,
     )
@@ -380,6 +381,57 @@ async function attachFromMac(kind) {
   }
   input.focus();
 }
+
+// Coller ou déposer une image dans le champ : elle est enregistrée par Clark, puis jointe comme un fichier.
+const readAsDataUrl = (file) =>
+  new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(new Error("Image illisible"));
+    r.readAsDataURL(file);
+  });
+
+async function attachImages(files) {
+  sendError.hidden = true;
+  for (const file of files) {
+    if (attachments.length >= 5) {
+      sendError.textContent = "5 pièces jointes au plus.";
+      sendError.hidden = false;
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      sendError.textContent = "Image trop lourde (10 Mo au plus).";
+      sendError.hidden = false;
+      continue;
+    }
+    try {
+      const data = await readAsDataUrl(file);
+      const r = await post("/api/images", { data });
+      attachments.push({ path: r.path, kind: "image", thumb: data });
+      renderAttachments();
+    } catch (err) {
+      sendError.textContent = err.message;
+      sendError.hidden = false;
+    }
+  }
+}
+
+const imageFiles = (list) => [...(list ?? [])].filter((f) => /^image\/(png|jpeg|gif|webp)$/.test(f.type));
+input.addEventListener("paste", (e) => {
+  const files = imageFiles([...(e.clipboardData?.items ?? [])].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean));
+  if (!files.length) return;
+  e.preventDefault();
+  void attachImages(files);
+});
+$("#composer").addEventListener("dragover", (e) => {
+  if ([...(e.dataTransfer?.items ?? [])].some((i) => i.kind === "file" && i.type.startsWith("image/"))) e.preventDefault();
+});
+$("#composer").addEventListener("drop", (e) => {
+  const files = imageFiles(e.dataTransfer?.files);
+  if (!files.length) return;
+  e.preventDefault();
+  void attachImages(files);
+});
 
 $("#attach-row").addEventListener("click", (e) => {
   const x = e.target.closest("[data-attach-remove]");

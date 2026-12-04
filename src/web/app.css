@@ -5850,6 +5850,28 @@ ui-menu-separator {
   flex: none;
 }
 
+.head-titles {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.head-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.head-meta {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .head-sub {
   min-width: 0;
   overflow: hidden;
@@ -10777,4 +10799,132 @@ ui-select-content.skin-menu {
 
 .set-line-wide > .segmented {
   align-self: flex-start;
+}
+
+/* ── Bandeau d'accord : soudé au champ de message, mêmes bords, s'ouvre vers le haut ── */
+.ask-bar {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 8px 32px 0;
+}
+
+.ask-bar[hidden] {
+  display: none;
+}
+
+.ask-bar:not([hidden]) + .composer {
+  padding-top: 6px;
+}
+
+/* Mêmes bords que le champ sur petit écran (voir le bloc 900 px plus haut). */
+@media (max-width: 900px) {
+  .ask-bar {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+}
+
+.ask-bar-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-item) 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+
+.ask-bar-inner.is-open {
+  display: block;
+}
+
+.ask-bar-text {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.ask-bar-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+.ask-bar-title .quiet {
+  font-weight: 400;
+}
+
+.ask-bar-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-text);
+}
+
+.ask-bar-what {
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ask-bar-what.is-code {
+  font-family: var(--mono);
+}
+
+.ask-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ask-bar-next {
+  border: 1px solid var(--line-strong);
+}
+
+.ask-bar-body {
+  max-height: min(40vh, 320px);
+}
+
+.ask-bar-inner .inline-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Images collées : vignette dans la pièce jointe, puis sous la bulle une fois envoyées. */
+.attach-chip.is-image {
+  padding-left: 4px;
+}
+
+.attach-thumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.msg-images {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: min(80%, 560px);
+  margin-top: 6px;
+}
+
+.msg-images img {
+  display: block;
+  max-width: 240px;
+  max-height: 180px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  object-fit: cover;
 }
