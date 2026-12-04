@@ -171,7 +171,7 @@ export function missionState(hub: Hub, t: DevTask): MissionState {
   else if (t.status === "review") todo.push("aucun fichier modifié (le travail est-il fait ?)");
 
   if (tests?.running) todo.push("tests en cours");
-  else if (tests) (tests.ok ? done : todo).push(tests.ok ? `tests réussis${p?.test_command ? ` (${p.test_command})` : ""}` : `tests en échec${tests.timedOut ? " (trop longs, arrêtés)" : tests.code != null ? ` (code ${tests.code})` : ""}`);
+  else if (tests) (tests.ok ? done : todo).push(tests.ok ? "tests réussis" : `tests en échec${tests.timedOut ? " (trop longs, arrêtés)" : tests.code != null ? ` (code ${tests.code})` : ""}`);
   else if (p?.test_command && files) todo.push("tests pas encore lancés");
   else if (!p?.test_command && files) todo.push("pas de commande de test pour ce projet : rien n'a été testé");
 

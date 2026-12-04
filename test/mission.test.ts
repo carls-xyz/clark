@@ -103,7 +103,7 @@ test("état : terminé, à vérifier, bloqué — tiré des résultats enregistr
   const green = mk({ diff_stat: diff, tests: JSON.stringify({ ok: true, at: new Date().toISOString() }) });
   const s2 = missionState(hub, green);
   assert.equal(s2.verdict, "terminé");
-  assert.deepEqual(s2.done, ["2 fichiers modifiés (+4 −1)", "tests réussis (npm test)"]);
+  assert.deepEqual(s2.done, ["2 fichiers modifiés (+4 −1)", "tests réussis"]);
   assert.match(s2.expected ?? "", /Relis le diff et accepte/);
 
   const red = mk({ diff_stat: diff, tests: JSON.stringify({ ok: false, code: 1 }) });
