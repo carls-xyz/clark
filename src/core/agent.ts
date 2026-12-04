@@ -44,6 +44,8 @@ export type RunOptions = {
    * la copie seulement) pour que l'agent lance lui-même tests et build.
    */
   codeTask?: boolean;
+  /** Tâche de code : la branche principale du projet (jamais de push dessus, même avec l'accord). */
+  baseBranch?: string;
 };
 
 /** Étapes par tour : une conversation reste courte, une tâche de code peut être longue. */
@@ -153,7 +155,7 @@ puis redémarre-moi. (Ou ajoute ANTHROPIC_API_KEY dans .env pour passer par l'AP
     let sessionSeen = false;
 
     const claudeChoice = store.choices.get("claude");
-    const sandbox = claudeSandbox(opts.codeTask && opts.cwd ? sharedReadPaths(opts.cwd) : []);
+    const sandbox = claudeSandbox(opts.codeTask && opts.cwd ? sharedReadPaths(opts.cwd) : [], { git: Boolean(opts.codeTask) });
     const abort = new AbortController();
     const offStop = onStop(taskId, () => abort.abort());
     const effort = opts.effort ?? claudeChoice.effort;
@@ -179,7 +181,7 @@ puis redémarre-moi. (Ou ajoute ANTHROPIC_API_KEY dans .env pour passer par l'AP
             ...claudeMcpConfig(store.mcp.enabled()),
             memory: memoryServer(store, { taskId, readOnly: opts.access === "read", onProgress: () => journal.touch() }),
           },
-          canUseTool: createPolicy({ store, journal, taskId, roots: ROOTS, approve: opts.approve, access: opts.access, attempt: opts.attempt, autoBash: Boolean(opts.codeTask && sandbox) }),
+          canUseTool: createPolicy({ store, journal, taskId, roots: ROOTS, approve: opts.approve, access: opts.access, attempt: opts.attempt, autoBash: Boolean(opts.codeTask && sandbox), ...(opts.baseBranch ? { baseBranch: opts.baseBranch } : {}) }),
           ...(subscription ? {} : { maxBudgetUsd: Math.min(config.maxUsdPerTask, remaining) }),
           // Dossier Claude propre à Clark : sa connexion, ses sessions, rien de ta config perso.
           env: claudeEnv(),
