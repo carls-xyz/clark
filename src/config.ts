@@ -3,7 +3,11 @@ import { resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
 
-if (existsSync(resolve(ROOT, ".env"))) process.loadEnvFile(resolve(ROOT, ".env"));
+// Le fichier de réglages : celui de CLARK_ENV_FILE s'il est donné (le même que relit et écrit
+// src/core/env-file.ts), sinon .env à la racine. Les tests le pointent vers un fichier vide pour
+// ignorer les réglages locaux de l'utilisateur.
+const ENV_FILE = process.env.CLARK_ENV_FILE?.trim() || resolve(ROOT, ".env");
+if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
 function number(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();
