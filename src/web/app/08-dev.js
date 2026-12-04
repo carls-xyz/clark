@@ -704,10 +704,11 @@ function renderDevThread(t) {
         )
         .join("")}${live}</ol>`
     : "";
-  // Une sous-tâche acceptée, ou un suivi de PR accepté, se reprend depuis sa tâche principale.
-  const closed = t.status === "accepted" && (t.groupId || t.prOf);
+  // Une sous-tâche d'un groupe encore en cours, ou un suivi de PR, acceptés : la suite se demande ailleurs,
+  // et on dit où (jamais une discussion sans rien pour écrire ni explication).
+  const closed = t.status === "accepted" && (t.groupOpen || t.prOf);
   const form = closed
-    ? ""
+    ? `<p class="quiet dev-chat-closed">${t.prOf ? "Ce suivi de PR est accepté : écris dans la tâche qui porte la PR." : `Elle fait partie d'un groupe encore en cours : une suite se demande depuis <a href="#groupe/${t.groupId}">le groupe</a> ou sa PR.`}</p>`
     : `<form class="dev-chat" data-dev-message>
         <div class="composer-box">
           <label class="visually-hidden" for="dev-msg-${t.id}">Ton message</label>
