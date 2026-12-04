@@ -1,0 +1,262 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import type { Config } from "../src/config.ts";
+import type { executeTask, RunOptions } from "../src/core/agent.ts";
+import { Conversation } from "../src/core/conversation.ts";
+import { delegationsOf } from "../src/core/delegation.ts";
+import { runDelegation } from "../src/core/delegation-runner.ts";
+import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
+import { citedTasks, isStatusRequest, missionReport, missionRoute, missionState, readBlockContext, remainingOf } from "../src/dev/mission.ts";
+import { addProject, messageDevTask, startDevTask } from "../src/dev/runner.ts";
+import { DevStore } from "../src/dev/store.ts";
+import { readThread } from "../src/dev/thread.ts";
+import { Store } from "../src/memory/store.ts";
+import { createServer, request } from "node:http";
+import { startWeb } from "../src/gateway/web.ts";
+import { TaskJournal } from "../src/tasks/journal.ts";
+
+/**
+ * Une mission confiée, retrouvée plus tard : où elle en est (lu dans les résultats, pas dans ce que dit
+ * l'agent), la tâche existante réutilisée plutôt qu'une seconde copie, et « reprends » qui repart du bon
+ * point, même après un redémarrage.
+ */
+
+const root = mkdtempSync(join(tmpdir(), "clark-mission-"));
+process.env.CLARK_DEV_DIR = join(root, "worktrees");
+after(() => rmSync(root, { recursive: true, force: true }));
+const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+function repo(name: string) {
+  const dir = join(root, name);
+  execFileSync("mkdir", ["-p", dir]);
+  sh(dir, "init", "-q", "-b", "main");
+  sh(dir, "config", "user.email", "test@example.com");
+  sh(dir, "config", "user.name", "Test");
+  writeFileSync(join(dir, "app.txt"), "ligne 1\n");
+  sh(dir, "add", ".");
+  sh(dir, "commit", "-q", "-m", "départ");
+  return dir;
+}
+
+const config = { telegram: null, hasApiKey: true, engine: "claude", codexModel: null, engineAuto: false, heartbeatMinutes: 0, roleEngines: {}, webPort: 0, model: "m", maxUsdPerTask: 1, maxUsdPerDay: 5, briefHour: null } as Config;
+
+const until = async (check: () => boolean, ms = 20_000) => {
+  const end = Date.now() + ms;
+  while (!check() && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(check(), "condition jamais atteinte");
+};
+
+function setup(agent: (cwd: string, prompt: string) => { result?: string } = () => ({}), store = new Store(":memory:")) {
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const prompts: string[] = [];
+  const fake = (async (deps: any, taskId: number, opts: RunOptions) => {
+    prompts.push(opts.prompt);
+    const r = agent(opts.cwd!, opts.prompt);
+    deps.journal.finish(taskId, "done", r.result ?? "Fait.\nBILAN : réussi", 0);
+    return { text: "fini", costUsd: 0, status: "done" };
+  }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute: fake, executors: { claude: fake, codex: fake } });
+  return { store, journal, conversation, hub, prompts };
+}
+
+test("intention : statut ou suivi (lecture), correction (agent), travail large à deux moteurs (binôme)", () => {
+  for (const s of ["Où en est la tâche du portfolio ?", "Fais-moi le point sur le formulaire", "c'est fini ?", "quel est l'état de la mission vision"]) assert.ok(isStatusRequest(s), s);
+  for (const s of ["Corrige le bouton du formulaire", "Où en est le bug ? corrige-le", "Ajoute un pied de page"]) assert.ok(!isStatusRequest(s), s);
+  assert.equal(missionRoute("Où en est la tâche #28 ?", { bothEngines: true }), "lecture");
+  assert.equal(missionRoute("Corrige la couleur du lien survolé dans style.css", { bothEngines: true }), "agent");
+  assert.equal(missionRoute("Refonte de la page projets : filtres, tri et pagination", { bothEngines: true }), "binome");
+  assert.equal(missionRoute("Refonte de la page projets : filtres, tri et pagination", { bothEngines: false }), "agent", "pas de binôme sans les deux moteurs");
+  assert.equal(missionRoute("Corrige le lien, en binôme", { bothEngines: true }), "binome", "demandé explicitement");
+  assert.equal(missionRoute("Refonte complète, un seul agent", { bothEngines: true }), "agent");
+  assert.deepEqual(citedTasks("et la tâche #28, et tâche dev 12"), [28, 12]);
+});
+
+test("reste à faire : relu dans le compte rendu de l'agent", () => {
+  assert.deepEqual(remainingOf("J'ai fait le menu.\n\nReste à faire :\n- brancher le formulaire\n- vérifier sur mobile\n\nBILAN : bloqué — clé API"), ["brancher le formulaire", "vérifier sur mobile"]);
+  assert.deepEqual(remainingOf("Il reste à vérifier l'aperçu."), ["vérifier l'aperçu."]);
+  assert.deepEqual(remainingOf(null), []);
+});
+
+test("état : terminé, à vérifier, bloqué — tiré des résultats enregistrés, jamais de l'affirmation de l'agent", async () => {
+  const { hub, store } = setup();
+  const p = (await addProject(hub, { name: "site", path: repo("etat") })) as any;
+  const mk = (fields: Record<string, unknown>) => {
+    const id = store.dev.create({ projectId: p.id, title: "Pied de page", instruction: "Ajoute un pied de page", engine: null, branch: `b-${Math.random()}`, worktree: join(root, "x"), status: "review" });
+    store.dev.update(id, fields as any);
+    return store.dev.get(id)!;
+  };
+  const diff = JSON.stringify({ files: [{ path: "a" }, { path: "b" }], added: 4, removed: 1 });
+
+  // L'agent dit « tests verts », mais aucun test n'a tourné et le projet n'a pas de commande : à vérifier.
+  const claimed = mk({ diff_stat: diff, summary: "Tout marche, les tests passent.\nBILAN : réussi" });
+  const s1 = missionState(hub, claimed);
+  assert.equal(s1.verdict, "à vérifier");
+  assert.match(s1.todo.join(), /rien n'a été testé/);
+  assert.match(s1.headline, /^2 fichiers modifiés \(\+4 −1\) · reste à vérifier/);
+
+  store.db.prepare("UPDATE projects SET test_command = 'npm test' WHERE id = ?").run(p.id);
+  const green = mk({ diff_stat: diff, tests: JSON.stringify({ ok: true, at: new Date().toISOString() }) });
+  const s2 = missionState(hub, green);
+  assert.equal(s2.verdict, "terminé");
+  assert.deepEqual(s2.done, ["2 fichiers modifiés (+4 −1)", "tests réussis"]);
+  assert.match(s2.expected ?? "", /Relis le diff et accepte/);
+
+  const red = mk({ diff_stat: diff, tests: JSON.stringify({ ok: false, code: 1 }) });
+  assert.equal(missionState(hub, red).verdict, "à vérifier");
+  assert.match(missionState(hub, red).todo.join(), /tests en échec \(code 1\)/);
+
+  const stuck = mk({ status: "failed", blocked_on: "la clé API de Stripe (STRIPE_KEY) dans .env", diff_stat: diff });
+  const s3 = missionState(hub, stuck);
+  assert.equal(s3.verdict, "bloqué");
+  assert.match(s3.expected ?? "", /^La clé API de Stripe.*puis écris « reprends » dans le fil/);
+  assert.match(missionReport(hub, stuck), /— bloqué\.\n.*\nBloqué : la clé API de Stripe/s);
+});
+
+test("bloqué puis « reprends » dans le fil : le contexte survit au redémarrage ; toujours bloqué, il dit ce qui manque", async () => {
+  let turn = 0;
+  const store = new Store(":memory:");
+  const { hub, prompts } = setup((cwd) => {
+    turn++;
+    writeFileSync(join(cwd, "app.txt"), `tour ${turn}\n`);
+    return turn <= 2
+      ? { result: "J'ai câblé le formulaire.\n\nReste à faire :\n- envoyer le paiement de test\n- vérifier le reçu\n\nBILAN : bloqué — la clé STRIPE_KEY dans .env" }
+      : { result: "Paiement de test envoyé, reçu vérifié.\nBILAN : réussi" };
+  }, store);
+  const p = (await addProject(hub, { name: "boutique", path: repo("boutique") })) as any;
+  const r = startDevTask(hub, { projectId: p.id, instruction: "Branche le paiement Stripe du panier" }) as any;
+  await until(() => store.dev.get(r.id)!.status === "failed");
+  const ctx = readBlockContext(store.dev.get(r.id)!)!;
+  assert.equal(ctx.cause, "la clé STRIPE_KEY dans .env");
+  assert.deepEqual(ctx.remaining, ["envoyer le paiement de test", "vérifier le reçu"]);
+  assert.match(readThread(store.dev.get(r.id)!).at(-1)!.text, /Bloqué : la clé STRIPE_KEY.*\nIl restait : envoyer le paiement de test ; vérifier le reçu\.\nPour débloquer : .*« reprends »/s);
+
+  // Redémarrage : un nouveau magasin sur la même base relit le contexte.
+  new DevStore(store.db);
+  const before = prompts.length;
+  assert.equal(await messageDevTask(hub, r.id, "C'est bon, reprends"), "done");
+  await until(() => prompts.length > before);
+  assert.match(prompts.at(-1)!, /Il te restait : \n- envoyer le paiement de test\n- vérifier le reçu/);
+  // Le même blocage revient : Clark le dit, avec ce qui manque précisément.
+  await until(() => store.dev.get(r.id)!.status === "failed");
+  assert.equal(readBlockContext(store.dev.get(r.id)!)!.repeats, 1);
+  assert.match(readThread(store.dev.get(r.id)!).at(-1)!.text, /Toujours bloqué après la reprise\. Il manque précisément : la clé STRIPE_KEY dans \.env/);
+
+  const again = prompts.length;
+  assert.equal(await messageDevTask(hub, r.id, "reprends"), "done");
+  await until(() => store.dev.get(r.id)!.status === "review");
+  assert.equal(prompts.length, again + 1, "un seul tour, pas de nouvelle tâche");
+  assert.equal(store.dev.get(r.id)!.blocked_on, null);
+});
+
+const writes = (cwd: string) => {
+  writeFileSync(join(cwd, "app.txt"), `ligne 1\nligne ${Math.random()}\n`);
+  return {};
+};
+
+test("fil : « où en est-on ? » se lit dans les résultats, sans tour d'agent ; « reprends » sur une tâche à relire ne relance rien", async () => {
+  const { hub, store, prompts } = setup(writes);
+  const p = (await addProject(hub, { name: "vitrine", path: repo("vitrine") })) as any;
+  const r = startDevTask(hub, { projectId: p.id, instruction: "Ajoute un pied de page avec la date" }) as any;
+  await until(() => store.dev.get(r.id)!.status === "review");
+  const turns = prompts.length;
+  assert.equal(await messageDevTask(hub, r.id, "Où en est cette tâche ?"), "done");
+  assert.match(readThread(store.dev.get(r.id)!).at(-1)!.text, /^Tâche dev #\d+ \(vitrine\) : « Ajoute un pied de page avec la date » — à vérifier\./);
+  assert.equal(await messageDevTask(hub, r.id, "reprends"), "done");
+  assert.match(readThread(store.dev.get(r.id)!).at(-1)!.text, /^Rien n'est en pause ici\./);
+  assert.equal(prompts.length, turns, "aucun agent relancé");
+});
+
+test("conversation : une mission qui a déjà sa tâche continue dedans ; un statut se lit sans agent", async () => {
+  const { hub, store, journal, conversation, prompts } = setup(writes);
+  const p = (await addProject(hub, { name: "portfolio", path: repo("portfolio") })) as any;
+  const r = startDevTask(hub, { projectId: p.id, instruction: "Corrige le filtre des projets par technologie sur la page projets" }) as any;
+  await until(() => store.dev.get(r.id)!.status === "review");
+  const tasks = store.dev.list().length;
+  const delegations = delegationsOf(store.db);
+
+  const ask = (mission: string) => delegations.add(journal.create(OWNER_CHAT, "chat", mission), "code", mission, "portfolio");
+  const statusId = ask("Où en est le filtre des projets ?");
+  await runDelegation(hub, delegations.claim()!);
+  assert.match(delegations.get(statusId)!.result ?? "", /^Rien lancé \(lecture directe\) : Tâche dev #\d+ \(portfolio\)/);
+  assert.equal(store.dev.list().length, tasks);
+
+  const turns = prompts.length;
+  const againId = ask("Corrige le filtre des projets par technologie : garde aussi la sélection dans l'adresse");
+  await runDelegation(hub, delegations.claim()!);
+  assert.match(delegations.get(againId)!.result ?? "", new RegExp(`continue dans la tâche de code #${r.id}`));
+  assert.equal(store.dev.list().length, tasks, "pas de seconde copie");
+  await until(() => prompts.length > turns);
+  assert.ok(conversation.messagesOf(conversation.current(OWNER_CHAT)).some((m) => new RegExp(`déjà sa tâche de code #${r.id}`).test(m.text)));
+
+  // Une mission sans rapport : une nouvelle tâche.
+  ask("Ajoute une page de contact avec un formulaire");
+  await runDelegation(hub, delegations.claim()!);
+  assert.equal(store.dev.list().length, tasks + 1);
+});
+
+test("fin de tour : le bilan factuel part dans la conversation d'où vient la mission", async () => {
+  const { hub, store, journal, conversation } = setup(writes);
+  const p = (await addProject(hub, { name: "blog", path: repo("blog") })) as any;
+  const delegations = delegationsOf(store.db);
+  const mission = "Ajoute la date de publication sous chaque article du blog";
+  const parent = journal.create(OWNER_CHAT, "chat", mission);
+  delegations.add(parent, "code", mission, "blog");
+  await runDelegation(hub, delegations.claim()!);
+  const id = store.dev.list()[0].id;
+  await until(() => store.dev.get(id)!.status === "review");
+  await until(() => conversation.messagesOf(conversation.current(OWNER_CHAT)).some((m) => /prête à relire/.test(m.text)));
+  const told = conversation.messagesOf(conversation.current(OWNER_CHAT)).find((m) => /prête à relire/.test(m.text))!;
+  assert.equal(told.task_id, parent, "rattaché à la demande d'origine");
+  assert.match(told.text, /Vérifié : 1 fichier modifié/);
+  assert.match(told.text, /Reste à vérifier : pas de commande de test pour ce projet/);
+  assert.match(told.text, /À toi : Regarde d'abord : pas de commande de test/);
+  assert.equal(p.ok, true);
+});
+
+async function freePort(): Promise<number> {
+  const srv = createServer();
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  const port = (srv.address() as { port: number }).port;
+  await new Promise<void>((r) => srv.close(() => r()));
+  return port;
+}
+
+test("page Dev : une mission qui a déjà sa tâche est signalée avant de lancer ; « lancer quand même » la crée", async () => {
+  const { hub, store } = setup(writes);
+  const p = (await addProject(hub, { name: "atelier", path: repo("atelier") })) as any;
+  const r = startDevTask(hub, { projectId: p.id, instruction: "Corrige le tri des commandes par date dans le tableau" }) as any;
+  await until(() => store.dev.get(r.id)!.status === "review");
+  const port = await freePort();
+  const web = await startWeb(hub, { port });
+  const send = (body: unknown) =>
+    new Promise<{ status: number; data: any }>((resolve, reject) => {
+      const req = request({ host: "127.0.0.1", port, path: "/api/dev/tasks", method: "POST", headers: { Host: `127.0.0.1:${port}`, Origin: `http://127.0.0.1:${port}`, "Content-Type": "application/json" } }, (res) => {
+        let raw = "";
+        res.on("data", (c) => (raw += c));
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, data: JSON.parse(raw || "{}") }));
+      });
+      req.on("error", reject);
+      req.end(JSON.stringify(body));
+    });
+  try {
+    const tasks = store.dev.list().length;
+    const same = await send({ projectId: p.id, instruction: "Corrige le tri des commandes par date dans le tableau de bord" });
+    assert.equal(same.status, 409);
+    assert.equal(same.data.existing.kind, "task");
+    assert.equal(same.data.existing.id, r.id);
+    const status = await send({ projectId: p.id, instruction: "Où en est le tri des commandes ?" });
+    assert.equal(status.status, 409);
+    assert.equal(status.data.existing.kind, "report");
+    assert.equal(store.dev.list().length, tasks, "rien lancé");
+    const forced = await send({ projectId: p.id, instruction: "Corrige le tri des commandes par date dans le tableau de bord", force: true });
+    assert.equal(forced.status, 201);
+    assert.equal(store.dev.list().length, tasks + 1);
+  } finally {
+    await web.close();
+  }
+});

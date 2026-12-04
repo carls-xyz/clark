@@ -9,6 +9,8 @@ import { agentLabel, delegationsOf, missionPrompt, type Delegation } from "./del
 import { startDevTask } from "../dev/runner.ts";
 import { fixPr, prFixOfMission } from "../dev/pr.ts";
 import { checkExistingPr } from "../dev/existing-pr.ts";
+import { findMissionTask, isStatusRequest, liveTasks, missionReport, missionRoute } from "../dev/mission.ts";
+import { messageDevTask } from "../dev/runner.ts";
 
 /**
  * Exécute les missions que Clark confie à son équipe (outil delegate) et les tâches de code
@@ -45,6 +47,15 @@ export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
       await hub.postAs(parent.chat_id, `Je m'y mets : ${job} de la PR #${pr.number}, sur sa propre branche (tâche de code #${f.id}). Tu relis le diff ; l'accepter met la PR à jour, sans nouvelle PR.`, "code", parent.id);
       return delegations.finish(d.id, "done", `Tâche de suivi #${f.id} lancée sur la branche de la PR #${pr.number} (${pr.what === "conflict" ? "conflit" : "CI"}). Accepter la tâche pousse le commit sur la PR ; aucune autre PR n'est ouverte.`);
     }
+    // Statut ou suivi d'une mission : une lecture directe des résultats enregistrés, pas d'agent.
+    if (isStatusRequest(d.mission)) {
+      const t = findMissionTask(hub, match[0].id, d.mission, { project: match[0].name }) ?? liveTasks(hub, match[0].id)[0] ?? null;
+      if (t) {
+        const report = missionReport(hub, t);
+        await hub.postAs(parent.chat_id, report, "code", parent.id);
+        return delegations.finish(d.id, "done", `Rien lancé (lecture directe) : ${report}`);
+      }
+    }
     // Publier ou suivre un travail dont la PR est déjà ouverte : pas d'agent pour le redécouvrir.
     const known = store.db.prepare("SELECT branch FROM dev_tasks WHERE project_id = ? AND status != 'discarded'").all(match[0].id) as { branch: string }[];
     const open = await checkExistingPr(hub, { projectId: match[0].id, text: d.mission, branches: known.map((k) => k.branch) });
@@ -62,11 +73,24 @@ export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
       await hub.postAs(parent.chat_id, `La PR #${open.pr.number} est déjà ouverte (${open.pr.url}) : je fais la correction sur sa branche ${open.pr.branch} (tâche de code #${f.id}). Tu relis le diff ; l'accepter met la PR à jour, sans nouvelle PR.`, "code", parent.id);
       return delegations.finish(d.id, "done", `Tâche de code #${f.id} lancée sur la branche de la PR #${open.pr.number} (${open.pr.branch}). Accepter la tâche pousse le commit sur cette PR ; aucune autre PR n'est ouverte.`);
     }
-    const r = startDevTask(hub, { projectId: match[0].id, instruction: d.mission });
+    // La mission a déjà sa tâche (en cours, à relire, arrêtée) : elle y continue, pas de deuxième copie.
+    const existing = findMissionTask(hub, match[0].id, d.mission, { project: match[0].name });
+    if (existing) {
+      const r = await messageDevTask(hub, existing.id, d.mission);
+      if (r === "done") {
+        delegations.setChild(d.id, existing.id);
+        await hub.postAs(parent.chat_id, `Cette mission a déjà sa tâche de code #${existing.id} (« ${existing.title} ») : je la continue dedans plutôt que d'en lancer une autre.`, "code", parent.id);
+        return delegations.finish(d.id, "done", `Rien de nouveau lancé : la mission continue dans la tâche de code #${existing.id}, qui la portait déjà.`);
+      }
+    }
+    // Une correction circonscrite : un agent ; un travail plus large : le binôme, si les deux moteurs sont là.
+    const route = missionRoute(d.mission, { bothEngines: hub.canRun("claude") && hub.canRun("codex") });
+    const r = startDevTask(hub, { projectId: match[0].id, instruction: d.mission, ...(route === "binome" ? { duo: true } : {}) });
     if (!r.ok) return delegations.finish(d.id, "failed", `Tâche de code refusée : ${r.error}`);
     delegations.setChild(d.id, r.id);
-    await hub.postAs(parent.chat_id, `Je m'y mets : tâche de code #${r.id} sur ${match[0].name}, sur sa propre branche. Tu relis le diff avant de garder quoi que ce soit.`, "code", parent.id);
-    return delegations.finish(d.id, "done", `Tâche de code #${r.id} lancée par Boulon (Code) sur ${match[0].name}. Elle travaille en arrière-plan ; Camille sera prévenu quand elle sera prête à relire.`);
+    const who = route === "binome" ? "en binôme (Claude et Codex, dans une seule copie)" : "avec un agent";
+    await hub.postAs(parent.chat_id, `Je m'y mets ${who} : tâche de code #${r.id} sur ${match[0].name}, sur sa propre branche. Tu relis le diff avant de garder quoi que ce soit.`, "code", parent.id);
+    return delegations.finish(d.id, "done", `Tâche de code #${r.id} lancée ${who} sur ${match[0].name}. Elle travaille en arrière-plan ; Camille sera prévenu quand elle sera prête à relire.`);
   }
   const role = d.role;
   // Un agent perso lit seulement (fixé par le code) ; un agent supprimé entre-temps ne part pas.
