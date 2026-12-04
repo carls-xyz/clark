@@ -5,6 +5,7 @@ import { goalChat } from "../src/core/goals.ts";
 import { IDEAS_CHAT } from "../src/core/ideas.ts";
 import { OWNER_CHAT } from "../src/core/hub.ts";
 import { devChat, devCritiqueChat, devGroupChat, devReviewChat, moveCritiqueChats } from "../src/dev/store.ts";
+import { devPreviewChat } from "../src/dev/preview-check.ts";
 import { Store } from "../src/memory/store.ts";
 import { automationChat } from "../src/scheduler/automations.ts";
 import { HEARTBEAT_CHAT } from "../src/scheduler/heartbeat.ts";
@@ -17,6 +18,7 @@ test("fils à part : aucune conversation n'en partage une autre (numéros 1 à 9
     ["plan de groupe", devGroupChat],
     ["relecture", devReviewChat],
     ["critique", devCritiqueChat],
+    ["vérification d'aperçu", devPreviewChat],
     ["automatisation", (id) => automationChat({ id, chat_id: null })],
   ];
   const owner = new Map<number, string>([
