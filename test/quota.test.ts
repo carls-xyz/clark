@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { format } from "node:util";
 import { waitFor } from "./_wait.ts";
 import type { Config } from "../src/config.ts";
 import type { executeTask } from "../src/core/agent.ts";
 import { Conversation } from "../src/core/conversation.ts";
+import { countErrors } from "../src/core/health.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { TEAM_LABEL } from "../src/core/team.ts";
 import type { Transport } from "../src/engines/codex-app-server.ts";
-import { createCodexEngine } from "../src/engines/codex.ts";
+import { createCodexEngine, refreshCodexState } from "../src/engines/codex.ts";
 import { mergeQuota, readQuota, tightest, windowLabel, type Quota } from "../src/engines/quota.ts";
 import { snapshot } from "../src/gateway/web.ts";
 import { Store } from "../src/memory/store.ts";
@@ -224,6 +226,101 @@ test("moteur Codex : une relecture du quota qui échoue le signale au lieu de re
   fail = true;
   await assert.rejects(engine.quota(), /injoignable/);
   assert.equal(engine.lastQuota()!.reached, true, "la dernière lecture reste affichée");
+});
+
+test("relecture périodique du quota Codex (refreshCodexState) : une panne réseau écrit une ligne par série, pas une par relecture ; une autre cause reste signalée", async () => {
+  // Message réel du Codex App Server quand chatgpt.com ne répond pas (Mac hors ligne, réveil…).
+  const NETWORK = "failed to fetch codex rate limits: error sending request for url (https://chatgpt.com/backend-api/wham/usage)";
+  const OLD_SIGNATURE = "8ec289b32f"; // la ligne répétée relevée par l'auto-amélioration, une par quart d'heure
+  let toClark: (l: string) => void = () => {};
+  let mode: "ok" | "network" | "empty" | "http401" | "http500" = "ok";
+  let reads = 0;
+  const transport: Transport = {
+    write(line) {
+      const m = JSON.parse(line);
+      const answer = (x: unknown) => queueMicrotask(() => toClark(JSON.stringify({ id: m.id, ...(x as object) })));
+      if (m.method === "initialize") answer({ result: {} });
+      else if (m.method === "account/read") answer({ result: { account: { type: "chatgpt", planType: "plus" } } });
+      else if (m.method === "model/list") answer({ result: { data: [] } });
+      else if (m.method === "account/rateLimits/read") {
+        if (mode === "network") answer({ error: { code: -32603, message: NETWORK } });
+        else if (mode === "empty") answer({ result: {} }); // réponse sans chiffres : autre cause d'échec
+        else if (mode === "http401") answer({ error: { code: -32603, message: "failed to fetch codex rate limits: HTTP status 401" } });
+        else if (mode === "http500") answer({ error: { code: -32603, message: "failed to fetch codex rate limits: HTTP status 500" } });
+        else answer({ result: response(reads++ === 0 ? 38 : 45) });
+      }
+    },
+    onLine: (fn) => (toClark = fn),
+    onExit: () => {},
+    close: () => {},
+  };
+  const seen: (Quota | null)[] = [];
+  const engine = createCodexEngine({ transport: () => transport, onQuota: (q) => seen.push(q) });
+  const connections: unknown[] = [];
+  const hub = { setConnection: (_n: string, c: unknown) => void connections.push(c), setCatalog: () => {} } as unknown as Parameters<typeof refreshCodexState>[1];
+  // Le point d'entrée de production : celui que refreshEngines appelle au démarrage et tous les quarts d'heure.
+  const tick = () => refreshCodexState(engine, hub, { keepRunning: true });
+
+  // Ce que Clark écrit au journal, rendu comme Node l'écrit (util.format, objets Error compris).
+  const lines: string[] = [];
+  const original = { log: console.log, warn: console.warn, error: console.error };
+  for (const level of ["log", "warn", "error"] as const) console[level] = (...args: unknown[]) => void lines.push(format(...args));
+  const log = () => lines.join("\n") + "\n";
+  try {
+    await tick();
+    assert.equal(engine.lastQuota()!.windows[0].usedPercent, 38);
+    assert.deepEqual(connections.at(-1), { ready: true, account: "ChatGPT plus", problem: null });
+
+    // Un jour de rafale : 9 relectures d'affilée en échec (2 h 15 hors ligne, une par quart d'heure).
+    mode = "network";
+    for (let i = 0; i < 9; i++) await tick(); // l'échec ne remonte pas en exception
+    assert.equal(engine.lastQuota()!.windows[0].usedPercent, 38, "la dernière lecture reste affichée");
+
+    const during = countErrors(log());
+    assert.ok(!during.some((e) => e.signature === OLD_SIGNATURE), "plus de ligne répétée à chaque relecture");
+    assert.equal(during.length, 1, "la panne reste signalée, une seule fois");
+    assert.equal(during[0].count, 1);
+    assert.match(during[0].text, /échec de la relecture du quota Codex/);
+    assert.match(during[0].text, /error sending request/, "la vraie raison reste dans la ligne");
+
+    // Une AUTRE cause suit, sans lecture réussie entre les deux : elle est écrite à son tour (Santé la voit).
+    mode = "empty";
+    await tick();
+    await tick();
+    const other = countErrors(log()).find((e) => /chiffres de quota/.test(e.text));
+    assert.ok(other, "le nouvel échec reste signalé");
+    assert.equal(other.count, 1, "une fois pour sa série, pas une par relecture");
+
+    // Deux causes qui ne diffèrent que par un chiffre (401 puis 500) : la signature de Santé les regroupe,
+    // mais ce sont deux causes, donc deux lignes.
+    mode = "http401";
+    await tick();
+    await tick();
+    mode = "http500";
+    await tick();
+    const http = countErrors(log()).filter((e) => /HTTP status/.test(e.text));
+    assert.equal(http.length, 1, "même signature Santé pour 401 et 500");
+    assert.equal(http[0].count, 2, "le 500 qui suit le 401 est signalé, le 401 répété ne l'est qu'une fois");
+    assert.ok(lines.some((l) => /HTTP status 500/.test(l)), "la nouvelle cause est écrite telle quelle");
+    mode = "network";
+    await tick();
+    assert.equal(countErrors(log()).find((e) => /error sending request/.test(e.text))!.count, 2, "la panne réseau qui revient est de nouveau signalée");
+
+    // Retour du réseau : le quota est relu et publié, la fin de la série est notée (sans compter comme erreur).
+    mode = "ok";
+    await tick();
+    assert.equal(engine.lastQuota()!.windows[0].usedPercent, 45);
+    assert.equal(seen.at(-1)!.windows[0].usedPercent, 45);
+    assert.ok(lines.some((l) => /quota Codex relu de nouveau.*15 relectures/.test(l)), "le nombre de relectures manquées est gardé");
+    assert.equal(countErrors(log()).length, 3, "la ligne de retour n'est pas une erreur");
+
+    // Une nouvelle panne, plus tard : de nouveau visible dans Santé.
+    mode = "network";
+    await tick();
+    assert.equal(countErrors(log()).find((e) => /error sending request/.test(e.text))!.count, 3, "chaque série de pannes compte une fois");
+  } finally {
+    Object.assign(console, original);
+  }
 });
 
 test("équipe : remise à zéro passée mais relecture impossible → lancée, avec un avertissement", async () => {

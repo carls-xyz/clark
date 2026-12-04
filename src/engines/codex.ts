@@ -15,6 +15,7 @@ import { codexMcpConfig } from "../mcp/servers.ts";
 import { internalToken } from "../core/internal.ts";
 import { onStop, wasStopped } from "../core/stops.ts";
 import { onSteer } from "../core/steer.ts";
+import type { Hub } from "../core/hub.ts";
 
 /** Réponse de `model/list` → les modèles proposés dans l'interface (les modèles cachés exclus). */
 export function codexModels(resp: any): ModelChoice[] {
@@ -247,6 +248,38 @@ export function createCodexEngine(
     if (!q) throw new Error("Codex n'a pas donné de chiffres de quota");
     publishQuota(q);
     return q;
+  };
+
+  /**
+   * Relecture PÉRIODIQUE du quota (tous les quarts d'heure, et à la demande depuis Réglages). Hors ligne
+   * (Mac sans réseau, réveil), Codex répond « error sending request » à chaque passage : une ligne par
+   * relecture remplissait le journal et la page Santé d'une même panne. Comme le ping externe, une ligne
+   * au premier échec d'une série, avec la vraie raison, puis une au retour : jamais une par relecture.
+   * Une série ne regroupe que la MÊME cause (même code d'erreur et même message, au caractère près) : une autre
+   * cause qui suit sans lecture réussie entre les deux (délai dépassé, réponse sans chiffres…) est
+   * écrite à son tour, pour rester visible dans Santé. La ligne dit « échec » quelle que soit la cause :
+   * une raison sans mot d'échec (« Codex n'a pas donné de chiffres de quota ») est comptée elle aussi.
+   * L'échec ne remonte pas (la dernière lecture reste affichée), il est seulement écrit au journal.
+   */
+  let missedReads = 0;
+  let failingCause: string | null = null;
+  const pollQuota = async (): Promise<Quota | null> => {
+    try {
+      const q = await quota();
+      if (missedReads) console.log(`[clark] quota Codex relu de nouveau, après ${missedReads} relecture${missedReads > 1 ? "s" : ""} sans réponse`);
+      missedReads = 0;
+      failingCause = null;
+      return q;
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      // Clé EXACTE (code RPC + message, rien n'est gommé) : « HTTP status 401 » puis « 500 » sont deux causes,
+      // même si la signature de Santé (qui efface les chiffres) les regroupe. Gardée en mémoire seulement.
+      const cause = `${err instanceof RpcError ? err.code : "-"}:${why}`;
+      if (cause !== failingCause) console.warn("[clark] échec de la relecture du quota Codex (une ligne par cause, jusqu'au retour) :", why);
+      failingCause = cause;
+      missedReads++;
+      return null;
+    }
   };
 
   /** Les modèles que ton compte ChatGPT peut utiliser dans Codex, avec leurs niveaux de raisonnement. */
@@ -584,6 +617,7 @@ export function createCodexEngine(
     execute,
     status,
     quota,
+    pollQuota,
     models,
     lastQuota: () => lastQuota,
     close() {
@@ -592,6 +626,32 @@ export function createCodexEngine(
       client = null;
     },
   };
+}
+
+/**
+ * Codex : connexion, modèles et quota du compte ChatGPT, relus sans envoyer de message. C'est la relecture
+ * du démarrage, du quart d'heure (refreshEngines) et du bouton de Réglages. Le quota passe par pollQuota :
+ * une ligne au journal par série d'échecs de même cause, pas une par relecture.
+ */
+export async function refreshCodexState(
+  codex: Pick<ReturnType<typeof createCodexEngine>, "status" | "models" | "pollQuota" | "close">,
+  hub: Pick<Hub, "setConnection" | "setCatalog">,
+  opts: { keepRunning: boolean },
+): Promise<void> {
+  const s = await codex.status();
+  hub.setConnection("codex", {
+    ready: s.ready,
+    account: s.account,
+    problem: s.ready ? null : s.problem === "not_logged_in" ? `pas connecté. Lance une fois : ${LOGIN_COMMAND}` : s.problem,
+  });
+  try {
+    hub.setCatalog("codex", { models: await codex.models(), readAt: Date.now() });
+  } catch (err) {
+    hub.setCatalog("codex", null, err instanceof Error ? err.message : String(err));
+  }
+  if (s.ready) await codex.pollQuota();
+  // Codex pas connecté et pas utilisé : on ne le garde pas lancé entre deux relectures.
+  if (!s.ready && !opts.keepRunning) codex.close();
 }
 
 /**
