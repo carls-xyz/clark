@@ -9,7 +9,7 @@ import { agentLabel, delegationsOf, missionPrompt, type Delegation } from "./del
 import { startDevTask } from "../dev/runner.ts";
 import { fixPr, prFixOfMission } from "../dev/pr.ts";
 import { checkExistingPr } from "../dev/existing-pr.ts";
-import { findMissionTask, isStatusRequest, liveTasks, missionReport, missionRoute } from "../dev/mission.ts";
+import { isStatusRequest, missionCandidates, missionLine, missionRoute, statusReply } from "../dev/mission.ts";
 import { messageDevTask } from "../dev/runner.ts";
 
 /**
@@ -49,11 +49,10 @@ export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
     }
     // Statut ou suivi d'une mission : une lecture directe des résultats enregistrés, pas d'agent.
     if (isStatusRequest(d.mission)) {
-      const t = findMissionTask(hub, match[0].id, d.mission, { project: match[0].name }) ?? liveTasks(hub, match[0].id)[0] ?? null;
-      if (t) {
-        const report = missionReport(hub, t);
-        await hub.postAs(parent.chat_id, report, "code", parent.id);
-        return delegations.finish(d.id, "done", `Rien lancé (lecture directe) : ${report}`);
+      const reply = statusReply(hub, match[0].id, d.mission, { project: match[0].name });
+      if (reply) {
+        await hub.postAs(parent.chat_id, reply.text, "code", parent.id);
+        return delegations.finish(d.id, "done", `Rien lancé (lecture directe) : ${reply.text}`);
       }
     }
     // Publier ou suivre un travail dont la PR est déjà ouverte : pas d'agent pour le redécouvrir.
@@ -74,7 +73,14 @@ export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
       return delegations.finish(d.id, "done", `Tâche de code #${f.id} lancée sur la branche de la PR #${open.pr.number} (${open.pr.branch}). Accepter la tâche pousse le commit sur cette PR ; aucune autre PR n'est ouverte.`);
     }
     // La mission a déjà sa tâche (en cours, à relire, arrêtée) : elle y continue, pas de deuxième copie.
-    const existing = findMissionTask(hub, match[0].id, d.mission, { project: match[0].name });
+    const candidates = missionCandidates(hub, match[0].id, d.mission, { project: match[0].name });
+    // Plusieurs tâches ressemblent autant à la mission : on demande laquelle, rien n'est lancé ni repris.
+    if (candidates.length > 1) {
+      const list = candidates.slice(0, 4);
+      const question = `Plusieurs tâches portent déjà une mission proche : ${list.map((t) => missionLine(hub, t)).join(", ")}. Laquelle continuer, ou une nouvelle tâche ?`;
+      return delegations.finish(d.id, "done", `Rien lancé. ${question} Pose la question à Charles (ask_charles, réponses : ${[...list.map((t) => `Tâche #${t.id}`), "Une nouvelle tâche"].join(", ")}), puis relance la mission en citant le numéro choisi (ou « nouvelle tâche, un seul agent »).`);
+    }
+    const existing = candidates.length === 1 && !/\bnouvelle t[aâ]che\b/i.test(d.mission) ? candidates[0] : null;
     if (existing) {
       const r = await messageDevTask(hub, existing.id, d.mission);
       if (r === "done") {
