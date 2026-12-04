@@ -278,6 +278,8 @@ export type DevTask = {
   duo: string | null;
   /** Le fil de la tâche (src/dev/thread.ts) : questions, demandes de modification, messages, réponses (JSON). */
   thread: string | null;
+  /** JSON : le contexte du dernier blocage (cause, besoin, étapes restantes, répétitions). */
+  block_ctx: string | null;
   /** Tâche de suivi d'une PR : « task:5 » ou « group:2 ». Accepter pousse sur la PR. */
   pr_of: string | null;
   /** Issue GitHub d'origine (« Closes #n » dans la PR). */
@@ -489,6 +491,8 @@ export class DevStore {
       ["change_kind", "TEXT"],
       // Le fil de la tâche : la discussion avec l'agent ou le binôme (src/dev/thread.ts).
       ["thread", "TEXT"],
+      // Mission bloquée : la cause, ce qui débloque et ce qui restait, pour « reprends » (src/dev/mission.ts).
+      ["block_ctx", "TEXT"],
     ]) {
       const cols = db.prepare("PRAGMA table_info(dev_tasks)").all() as { name: string }[];
       if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE dev_tasks ADD COLUMN ${col} ${def}`);
@@ -792,7 +796,7 @@ export class DevStore {
         DevTask,
         | "status" | "error" | "summary" | "diff_stat" | "commit" | "tests" | "base_commit" | "rounds" | "pr_url" | "instruction" | "branch" | "worktree" | "project_id"
         | "engine" | "model" | "effort" | "attempts" | "depends_on" | "existing_branch" | "pr_of" | "issue_number" | "issue_url" | "pr_status" | "setup_log" | "at_round" | "agent_note" | "compare_with" | "pending_turn" | "merge_branch"
-        | "reviewer" | "review_rounds" | "review_state" | "review_notes" | "auto_continues" | "test_fixes" | "autopilot" | "blocked_on" | "arbiter" | "duo" | "thread"
+        | "reviewer" | "review_rounds" | "review_state" | "review_notes" | "auto_continues" | "test_fixes" | "autopilot" | "blocked_on" | "arbiter" | "duo" | "thread" | "block_ctx"
       >
     >,
   ) {

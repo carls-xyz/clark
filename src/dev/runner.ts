@@ -23,6 +23,8 @@ import { closePreviewFor, designDir, dropDesignShots } from "./preview.ts";
 import { resumePreviewCheck } from "./preview-check.ts";
 import { killTree } from "../core/kill-tree.ts";
 import { checkExistingPr } from "./existing-pr.ts";
+import { blockContext, blockedNeed, isStatusRequest, missionReport, missionState, readBlockContext } from "./mission.ts";
+import { isResumeRequest } from "./preview-check.ts";
 import { loginShell } from "../core/platform.ts";
 
 /**
@@ -561,10 +563,17 @@ export async function collect(hub: Hub, id: number) {
   if (run?.status === "done" && !deferredTests && (report.outcome === "failed" || report.outcome === "blocked")) {
     const why = `${report.outcome === "blocked" ? "l'agent est bloqué" : "l'agent dit avoir échoué"}${report.reason ? ` : ${short(report.reason, 200)}` : ""}`;
     const blocked = report.outcome === "blocked" ? (report.reason?.trim() || "ton accord pour continuer") : null;
-    store.dev.update(id, { status: "failed", error: why, diff_stat: stat, summary: run.result, blocked_on: blocked });
+    // Le contexte du blocage reste avec la tâche : « reprends » repart de là, même après un redémarrage.
+    const ctx = blocked ? blockContext(t, blocked, run.result, run.checkpoint ?? null) : null;
+    store.dev.update(id, { status: "failed", error: why, diff_stat: stat, summary: run.result, blocked_on: blocked, block_ctx: ctx ? JSON.stringify(ctx) : null });
+    if (ctx) {
+      const again = ctx.repeats > 0 ? `Toujours bloqué après la reprise. Il manque précisément : ${ctx.need}.` : `Bloqué : ${ctx.cause}.`;
+      const left = ctx.remaining.length ? `\nIl restait : ${ctx.remaining.join(" ; ")}.` : "";
+      addThread(hub, id, { who: "clark", kind: "message", text: `${again}${left}\nPour débloquer : ${ctx.need.replace(/[.\s]+$/, "")}, puis écris « reprends » ici.` });
+    }
     if (t.compare_with) await compareNotice(hub, id);
-    else if (blocked) await hub.post(OWNER_CHAT, `Tâche dev #${id} (${p.name}) en pause : ${why}. Dans Dev, « Autoriser et reprendre » lui donne ton accord ; sinon retouche ou jette-la.`, "system", "dev");
-    else await hub.post(OWNER_CHAT, `Tâche dev #${id} (${p.name}) arrêtée : ${why}. Tu peux répondre, la relancer sur l'autre moteur ou la jeter, dans Dev.`, "system", "dev");
+    else if (blocked) await announceMission(hub, id, `Tâche dev #${id} (${p.name}) en pause : ${why}. Dans Dev, « Autoriser et reprendre » lui donne ton accord ; sinon retouche ou jette-la.`);
+    else await announceMission(hub, id, `Tâche dev #${id} (${p.name}) arrêtée : ${why}. Tu peux répondre, la relancer sur l'autre moteur ou la jeter, dans Dev.`);
     return;
   }
   // Binôme en relais : chaque tour réussi enchaîne l'étape suivante (plan commun, relais, vérification).
@@ -608,7 +617,7 @@ export async function collect(hub: Hub, id: number) {
     const what = diff.files.length ? `${diff.files.length} fichier${diff.files.length > 1 ? "s" : ""} (+${diff.added} −${diff.removed})` : "aucun fichier changé";
     if (t.compare_with) await compareNotice(hub, id);
     else if (await pilot(hub, id)) return;
-    else await hub.post(OWNER_CHAT, `Tâche dev #${id} prête à relire (${p.name}) : « ${short(t.title, 100)} », ${what}. Relis-la dans Dev.`, "system", "dev");
+    else await announceMission(hub, id, `Tâche dev #${id} prête à relire (${p.name}) : « ${short(t.title, 100)} », ${what}.`);
   } else {
     const why = run?.status === "needs_check" ? "le tour a été coupé en pleine écriture" : `l'agent n'a pas fini${run?.result ? ` : ${short(run.result, 200)}` : ""}`;
     store.dev.update(id, { status: "failed", error: why, diff_stat: stat, summary: run?.result ?? null });
@@ -731,6 +740,17 @@ export async function messageDevTask(hub: Hub, id: number, text: string, design:
   // Dans la discussion : ce que l'utilisateur a demandé (court), même quand la consigne à l'agent est plus longue.
   const shown = opts.shown?.trim() || msg;
   const said = (pending = false) => addThread(hub, id, { who: "toi", kind: "message", text: pending ? msg : shown, ...(pending ? { pending: true } : {}) });
+  // « Où en est-on ? » : une lecture directe des résultats enregistrés, sans agent ni nouveau tour.
+  if (!design && isStatusRequest(msg) && !(t.duo && readDuo(t)?.phase === "question")) {
+    said();
+    addThread(hub, id, { who: "clark", kind: "reponse", text: missionReport(hub, t) });
+    return "done";
+  }
+  // « Reprends » : la mission repart du point où elle s'était arrêtée, avec ce qui restait à faire.
+  if (!design && isResumeRequest(msg)) {
+    const r = await resumeMission(hub, t, () => said());
+    if (r) return r;
+  }
   if (["waiting", "preparing", "working"].includes(t.status)) {
     // Une simple question (« c'est push ? ») : réponse tout de suite, à côté du travail, sans l'attendre.
     if (isQuickQuestion(msg)) return quickAnswer(hub, id, msg);
@@ -767,6 +787,60 @@ export async function messageDevTask(hub: Hub, id: number, text: string, design:
   }
   return reopenDevTask(hub, id, msg, shown);
 }
+
+/**
+ * La fin d'un tour, dite là où la mission a été confiée (la conversation d'où Clark l'a lancée ; sinon le
+ * fil principal) : la première ligne, puis le bilan tiré des résultats enregistrés — vérifié, reste à
+ * vérifier, bloqué — et ce qu'on attend de Charles.
+ */
+async function announceMission(hub: Hub, id: number, first: string): Promise<void> {
+  const { store, journal } = hub.deps;
+  const t = store.dev.get(id);
+  if (!t) return;
+  const s = missionState(hub, t);
+  const lines = [first];
+  if (s.done.length) lines.push(`Vérifié : ${s.done.join(" ; ")}.`);
+  if (s.todo.length) lines.push(`Reste à vérifier : ${s.todo.join(" ; ")}.`);
+  if (s.blocked?.remaining.length) lines.push(`Il restait : ${s.blocked.remaining.join(" ; ")}.`);
+  if (s.expected) lines.push(`À toi : ${s.expected}`);
+  const text = lines.join("\n");
+  let from: { task_id: number } | undefined;
+  try {
+    from = store.db.prepare("SELECT task_id FROM delegations WHERE role = 'code' AND child_task_id = ? ORDER BY id DESC LIMIT 1").get(id) as { task_id: number } | undefined;
+  } catch {} // pas encore de table des missions : la tâche vient de Dev
+  const parent = from ? journal.get(from.task_id) : null;
+  if (parent) await hub.postAs(parent.chat_id, text, "code", parent.id, "dev");
+  else await hub.post(OWNER_CHAT, text, "system", "dev");
+}
+
+/**
+ * « Reprends » dans le fil : bloquée, elle repart avec ce qui la bloquait et ce qui restait (gardés en base,
+ * donc aussi après un redémarrage) ; arrêtée, elle termine ; en cours ou à relire, rien n'est en pause et
+ * Clark dit où elle en est. null : la question du binôme attend une vraie réponse, le message suit son chemin.
+ */
+async function resumeMission(hub: Hub, t: DevTask, said: () => void): Promise<DevOutcome | null> {
+  if (readDuo(t)?.phase === "question") return null;
+  if (t.status === "failed") {
+    const ctx = readBlockContext(t);
+    const r = t.blocked_on ? unblockDevTask(hub, t.id) : await resumeDevTask(hub, t.id);
+    if (r !== "done") return r === "already" ? null : r;
+    said();
+    const where = t.blocked_on ? `Je reprends là où je m'étais arrêté (${blockedNeed(t.blocked_on)}).` : "Je reprends : je relis d'abord ce qui est déjà fait, puis je termine.";
+    addThread(hub, t.id, { who: "clark", kind: "message", text: `${where}${ctx?.remaining.length ? ` Il restait : ${ctx.remaining.join(" ; ")}.` : ""}` });
+    return "done";
+  }
+  said();
+  const now = ["waiting", "preparing", "working"].includes(t.status) ? "Rien n'est en pause : il travaille déjà." : "Rien n'est en pause ici.";
+  addThread(hub, t.id, { who: "clark", kind: "reponse", text: `${now}\n${missionReport(hub, t)}` });
+  return "done";
+}
+
+/** Ce qui restait à faire au moment du blocage, pour la consigne de reprise de l'agent. */
+const remainingNote = (t: DevTask) => {
+  const ctx = readBlockContext(t);
+  const parts = [ctx?.checkpoint ? `Ton dernier point d'étape : ${ctx.checkpoint}` : "", ctx?.remaining.length ? `Il te restait : ${ctx.remaining.map((x) => `\n- ${x}`).join("")}` : ""].filter(Boolean);
+  return parts.length ? `\n\n${parts.join("\n")}\nNe refais pas ce qui est déjà fait.` : "";
+};
 
 /**
  * Avant de relancer une tâche pour publier ou suivre une PR : les PR ouvertes du dépôt (src/dev/existing-pr.ts).
@@ -908,7 +982,7 @@ async function reopenDevTask(hub: Hub, id: number, msg: string, shown = msg): Pr
  * plan). « Autoriser et reprendre » : l'accord de l'utilisateur, envoyé comme une retouche, et l'agent reprend.
  */
 /** Ce qu'attend l'agent, sans le « accord de Charles pour » qu'il écrit souvent en tête. */
-export const blockedNeed = (s: string) => s.replace(/^\s*(?:l'|un |ton |son )?accord de Charles\s*(?:pour|:)\s*/i, "").trim() || s.trim();
+export { blockedNeed } from "./mission.ts";
 
 /**
  * Un blocage qui tient au bac à sable de l'agent, pas à une décision de l'utilisateur : démarrer un serveur,
@@ -945,7 +1019,7 @@ export function unblockDevTask(hub: Hub, id: number): DevOutcome {
     return retouchDevTask(hub, id, "Reprends la copie et termine ton travail. Si seule la suite complète est inaccessible dans ton environnement, note la limite et conclus « BILAN : réussi » si le travail est terminé. Clark se charge des tests configurés du projet. Signale tout test réellement en échec.");
   }
   // « Autoriser » ne donne pas un serveur ni un navigateur au bac à sable : l'agent finit sans.
-  return retouchDevTask(hub, id, isSandboxLimit(t.blocked_on) ? sandboxPrompt(t.blocked_on) : unblockPrompt(t.blocked_on));
+  return retouchDevTask(hub, id, `${isSandboxLimit(t.blocked_on) ? sandboxPrompt(t.blocked_on) : unblockPrompt(t.blocked_on)}${remainingNote(t)}`);
 }
 
 /**

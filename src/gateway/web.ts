@@ -62,6 +62,8 @@ import { startPreviewCheck } from "../dev/preview-check.ts";
 import { acceptDevTask, addProject, cancelWaitingTurn, dependsOn, devPatch, discardDevTask, isWaitingSlot, maxParallel, readDesignPick, messageDevTask, moveDevTask, retouchDevTask, resumeDevTask, unblockDevTask, blockedNeed, retryDevTask, restoreDevRound, runDevTests, sendReviewComments, startDevTask, type DevOutcome, prewarmCopy } from "../dev/runner.ts";
 import { discardGroup, integrateGroup, openPullRequest, prDraft, resolveGate, startDevGroup } from "../dev/groups.ts";
 import { canStop } from "../core/stops.ts";
+import { checkExistingPr } from "../dev/existing-pr.ts";
+import { findMissionTask, isStatusRequest, liveTasks, missionReport, missionState } from "../dev/mission.ts";
 import { fixPr, markPrSeen, mergeBlocker, mergePr, prHeadline, refreshPr, type PrStatus } from "../dev/pr.ts";
 import { issueInstruction, listIssues, readIssue } from "../dev/issues.ts";
 import { validateCopyPaths } from "../dev/project-setup.ts";
@@ -296,6 +298,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       status: t.status,
       error: t.error,
       blockedOn: t.status === "failed" && t.blocked_on ? blockedNeed(t.blocked_on) : null,
+      // Où en est la mission, d'après les résultats enregistrés (src/dev/mission.ts) : verdict, vérifié, reste, action attendue.
+      mission: missionState(hub, t),
       // Copie jamais préparée : « Reprendre » relance depuis le début.
       prepared: Boolean(t.base_commit),
       summary: t.summary,
@@ -1865,6 +1869,30 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
           throw new HttpError(400, `Issue #${issueNo} illisible : ${(err as { stderr?: string }).stderr?.trim().split("\n")[0] || (err instanceof Error ? err.message.split("\n")[0] : String(err))}`);
         });
         input = { ...input, instruction: issueInstruction(issue, typed ? typed[2] : String(body.extra ?? "")), title: `#${issue.number} ${issue.title}`, issue: { number: issue.number, url: issue.url } };
+      }
+      // Avant de lancer quoi que ce soit : la mission a peut-être déjà sa tâche, son résultat ou sa PR.
+      // L'utilisateur choisit alors d'ouvrir l'existant ou de lancer quand même (force).
+      if (body.force !== true && !input.issue) {
+        const project = store.dev.project(input.projectId);
+        if (project) {
+          const live = liveTasks(hub, project.id);
+          if (isStatusRequest(input.instruction)) {
+            const t = findMissionTask(hub, project.id, input.instruction, { project: project.name }) ?? live[0];
+            if (t) return json(res, 409, { error: `Rien lancé : c'est une demande de statut.\n${missionReport(hub, t)}`, existing: { kind: "report", id: t.id, text: missionReport(hub, t) } });
+          }
+          const open = await checkExistingPr(hub, { projectId: project.id, text: input.instruction, branches: live.map((t) => t.branch) });
+          if (open.kind === "answer") return json(res, 409, { error: open.text, existing: { kind: "pr", number: open.pr.number, url: open.pr.url, text: open.text } });
+          if (open.kind === "ask") return json(res, 409, { error: open.question, existing: { kind: "ask", text: open.question } });
+          if (open.kind === "fix") {
+            const r = startDevTask(hub, { ...input, onBranch: open.pr.branch, prUrl: open.pr.url, title: input.title ?? `PR #${open.pr.number} : ${short(input.instruction.split("\n")[0], 60)}` });
+            return r.ok ? json(res, 201, { ...r, note: `Sur la branche de la PR #${open.pr.number} : l'accepter met la PR à jour.` }) : json(res, 400, { ...r, field: "instruction" });
+          }
+          const same = findMissionTask(hub, project.id, input.instruction, { project: project.name });
+          if (same) {
+            const st = missionState(hub, same);
+            return json(res, 409, { error: `La tâche #${same.id} (« ${same.title} », ${st.verdict}) porte déjà cette mission.`, existing: { kind: "task", id: same.id, title: same.title, verdict: st.verdict, text: st.headline } });
+          }
+        }
       }
       // « Comparer » : la même consigne, deux agents ; « Découper » : un agent de plan, puis plusieurs en parallèle.
       if (Array.isArray(body.compare)) {

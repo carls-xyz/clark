@@ -248,8 +248,8 @@ $("#composer").addEventListener("submit", async (e) => {
       const compare = mode === "dev-compare" ? comparePairs().find((x) => x.value === $("#compare-pair").value)?.sides : undefined;
       if (mode === "dev-compare" && !compare) throw new Error("Choisis les deux agents à comparer.");
       const autopilot = mode !== "dev-compare" && $("#dev-autopilot").checked;
-      const r = await post("/api/dev/tasks", { projectId, instruction: text, engine: "", split: mode === "dev-split", binome: mode === "dev-binome", autopilot, ...(compare ? { compare } : {}) });
-      location.hash = mode === "dev-split" ? `#groupe/${r.id}` : `#dev/${r.id}`;
+      const r = await postDevTask({ projectId, instruction: text, engine: "", split: mode === "dev-split", binome: mode === "dev-binome", autopilot, ...(compare ? { compare } : {}) });
+      if (r) location.hash = mode === "dev-split" ? `#groupe/${r.id}` : `#dev/${r.id}`;
     } else {
       // Écrire dans une conversation passée la reprend : elle redevient l'ouverte, avec son fil.
       if (pastId) {
@@ -347,6 +347,32 @@ $("#mode-menu").addEventListener("action", (e) => {
 });
 
 // ── Pièces jointes : un fichier ou un dossier du Mac, choisi dans la fenêtre du Finder ──
+/**
+ * Lancer une tâche dev, sauf si la mission a déjà sa tâche, son résultat ou sa PR : on propose alors
+ * d'ouvrir l'existant ou de lancer quand même. null : rien de lancé (l'existant est ouvert, ou abandon).
+ */
+async function postDevTask(body) {
+  const res = await fetch("/api/dev/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (res.ok) return data;
+  const x = data.existing;
+  if (res.status !== 409 || !x) throw new Error(data.error || `Erreur ${res.status}`);
+  if (x.kind === "ask") throw new Error(x.text);
+  if (x.kind === "report") {
+    if (await ask(`Où en est la tâche #${x.id}`, x.text, `Ouvrir la tâche #${x.id}`, "Fermer")) location.hash = `#dev/${x.id}`;
+    return null;
+  }
+  if (x.kind === "pr") {
+    const open = await ask(`La PR #${x.number} est déjà ouverte`, x.text, "Lancer quand même", "Ne rien lancer");
+    return open ? post("/api/dev/tasks", { ...body, force: true }) : null;
+  }
+  // Annuler (ou Échap) ne lance jamais rien : on ouvre la tâche existante.
+  const launch = await ask(`La tâche #${x.id} porte déjà cette mission`, `« ${x.title} » — ${x.verdict}. ${x.text}`, "Lancer quand même", `Ouvrir la tâche #${x.id}`);
+  if (launch) return post("/api/dev/tasks", { ...body, force: true });
+  location.hash = `#dev/${x.id}`;
+  return null;
+}
+
 let attachments = [];
 const baseName = (p) => p.replace(/\/$/, "").split("/").pop() || p;
 
