@@ -66,7 +66,8 @@ test("À traiter : la transition remonte, le journal et le rafraîchissement gar
   const after = render(snapshot(hub));
   assert.deepEqual(order(after.html), [morning, tie, newer, legacy]);
   assert.match(after.html, /Démo · Tests lancés il y a 2 min/);
-  assert.match(after.html, /ancienne<\/span><span class="quiet">Démo · Prête à relire<\/span>/);
+  // Le verdict de la mission (le même que dans la conversation et la fiche) suit l'état.
+  assert.match(after.html, /ancienne<\/span><span class="quiet">Démo · Prête à relire · à vérifier<\/span>/);
   assert.equal(after.waiting, 3);
   assert.equal(after.label({ change: "review", changedAt: "2026-12-01T12:10:00Z" }, Date.now()), "Prête à relire à l'instant");
 
