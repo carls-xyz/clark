@@ -219,7 +219,7 @@ export function missionState(hub: Hub, t: DevTask): MissionState {
         : verdict === "arrêté"
           ? "Écris « reprends » dans le fil pour qu'il termine, ou jette la tâche."
           : verdict === "à vérifier"
-            ? `Regarde d'abord ce point (${todo[0]}), puis relis le diff et accepte, ou demande une retouche.`
+            ? `Regarde d'abord : ${todo[0]}. Ensuite, relis le diff et accepte, ou demande une retouche.`
             : verdict === "terminé"
               ? t.pr_url
                 ? "Relis la PR et fusionne-la quand elle te va."
@@ -238,7 +238,8 @@ export function missionState(hub: Hub, t: DevTask): MissionState {
               ? `vérifié : ${done.slice(1).join(" ; ")}`
               : "rien d'autre à vérifier"
             : verdict;
-  return { verdict, headline: `${changed[0].toUpperCase()}${changed.slice(1)} · ${where}`, done, todo, blocked, expected };
+  const cap = (x: string | null) => (x ? `${x[0].toUpperCase()}${x.slice(1)}` : x);
+  return { verdict, headline: `${cap(changed)} · ${where}`, done, todo, blocked, expected: cap(expected) };
 }
 
 /** Le bilan en texte, pour une lecture directe (statut demandé) ou la fin d'un tour. */

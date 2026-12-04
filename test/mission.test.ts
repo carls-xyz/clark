@@ -113,7 +113,7 @@ test("état : terminé, à vérifier, bloqué — tiré des résultats enregistr
   const stuck = mk({ status: "failed", blocked_on: "la clé API de Stripe (STRIPE_KEY) dans .env", diff_stat: diff });
   const s3 = missionState(hub, stuck);
   assert.equal(s3.verdict, "bloqué");
-  assert.match(s3.expected ?? "", /STRIPE_KEY.*puis écris « reprends » dans le fil/);
+  assert.match(s3.expected ?? "", /^La clé API de Stripe.*puis écris « reprends » dans le fil/);
   assert.match(missionReport(hub, stuck), /— bloqué\.\n.*\nBloqué : la clé API de Stripe/s);
 });
 
@@ -214,7 +214,7 @@ test("fin de tour : le bilan factuel part dans la conversation d'où vient la mi
   assert.equal(told.task_id, parent, "rattaché à la demande d'origine");
   assert.match(told.text, /Vérifié : 1 fichier modifié/);
   assert.match(told.text, /Reste à vérifier : pas de commande de test pour ce projet/);
-  assert.match(told.text, /À toi : Regarde d'abord ce point \(pas de commande de test/);
+  assert.match(told.text, /À toi : Regarde d'abord : pas de commande de test/);
   assert.equal(p.ok, true);
 });
 
