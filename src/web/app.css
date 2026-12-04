@@ -10601,3 +10601,13 @@ ui-select-content.skin-menu {
 .dev-live-last span {
   font-family: var(--mono);
 }
+
+/* Un sélecteur segmenté ne sort jamais de sa ligne : ses choix passent à la ligne s'il le faut. */
+.segmented {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.set-line-wide > .segmented {
+  align-self: flex-start;
+}

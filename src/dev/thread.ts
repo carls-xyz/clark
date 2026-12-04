@@ -150,6 +150,12 @@ export function askDevTask(hub: Hub, id: number, question: string, context = "",
   return "done";
 }
 
+/** La question en attente de sa réponse passe « répondue » (sa réponse s'ajoute juste après). */
+export function markQuestionAnswered(hub: Hub, id: number) {
+  const t = hub.deps.store.dev.get(id);
+  if (t) writeThread(hub, id, readThread(t).map((e) => (e.kind === "question" && e.pending ? { ...e, pending: false } : e)));
+}
+
 /** « Demander une modification » depuis le fil : notée, puis la retouche part sur la même copie. */
 export function noteChangeRequest(hub: Hub, id: number, text: string) {
   addThread(hub, id, { who: "toi", kind: "modification", text: clip(text.trim(), 4000) });
