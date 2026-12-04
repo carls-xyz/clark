@@ -198,8 +198,18 @@ export function createPolicy(opts: {
  */
 const RISKY_COMMAND =
   /\b(rm|rmdir|unlink|trash|shred)\b|\bgit\s+(push|reset\s+--hard|clean\b|branch\s+-D)|\bsudo\b|\bgh\s+(pr\s+merge|release|repo\s+delete|api\b[^\n]*-X\s*(POST|PUT|PATCH|DELETE))|\bnpm\s+publish\b|\bcurl\b[^\n]*(-X\s*(POST|PUT|PATCH|DELETE)|--data|-d\s)|\bkill(all)?\b|\blaunchctl\b|\bdiskutil\b|\bosascript\b/i;
+/**
+ * Ce qui ne se rattrape pas : effacer des fichiers (pas « git rm », que l'historique garde), vider la copie
+ * (git clean, reset --hard), supprimer une branche, un dépôt, une release ou une ressource distante.
+ * Même sur « tout seul », Clark te le demande.
+ */
+const PERMANENT_DELETE =
+  /(?<!\bgit\s+)\b(rm|rmdir|unlink|shred|srm)\b|\bfind\b[^\n]*\s-delete\b|\bgit\s+(clean\b|reset\s+--hard|branch\s+-D\b|stash\s+(drop|clear)\b|push\b[^\n]*(--delete|\s:\S))|\bgh\s+(repo|release)\s+delete\b|\bgh\s+api\b[^\n]*-X\s*DELETE|\bcurl\b[^\n]*-X\s*DELETE/i;
+export const isPermanentDelete = (tool: string, summary: string) => /delete|remove|destroy/i.test(tool) || PERMANENT_DELETE.test(summary);
+
 export function selfApproves(level: string | undefined, tool: string, summary: string): boolean {
   if (tool === "browser") return false;
+  if (isPermanentDelete(tool, summary)) return false;
   if (level === "tout") return true;
   if (level !== "sauf") return false;
   if (tool === "send_imessage" || tool.includes("send") || tool.includes("delete") || tool.includes("publish")) return false;

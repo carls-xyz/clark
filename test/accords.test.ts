@@ -18,7 +18,11 @@ test("accords : demande, sauf envois et suppressions, ou tout seul ; le navigate
   assert.equal(selfApproves("sauf", "Write", "Write sur /Users/x/notes.md"), true);
   for (const c of ["rm -rf build", "git push origin main", "sudo launchctl kickstart", "curl -X POST https://x", "gh pr merge 12"]) assert.equal(selfApproves("sauf", "Bash", cmd(c)), false, c);
   assert.equal(selfApproves("sauf", "send_imessage", "iMessage à Julie"), false);
-  assert.equal(selfApproves("tout", "Bash", cmd("rm -rf build && git push")), true);
+  assert.equal(selfApproves("tout", "Bash", cmd("npm run build && git add -A && git commit -m x && git push -u origin ma-branche")), true);
+  assert.equal(selfApproves("tout", "Bash", cmd("git rm vieux.md && trash brouillon.txt")), true, "git rm et la corbeille se rattrapent");
+  for (const c of ["rm -rf build", "npm test && rm data/clark.db", "rmdir vieux", "find . -name '*.log' -delete", "git clean -fd", "git branch -D essai", "git stash drop", "git push origin --delete essai", "git push origin :essai", "gh repo delete carls-xyz/x", "gh api repos/x/y -X DELETE", "curl -X DELETE https://api.x/1"])
+    assert.equal(selfApproves("tout", "Bash", cmd(c)), false, `suppression définitive, toujours demandée : ${c}`);
+  assert.equal(selfApproves("tout", "mcp__mail__delete_message", "Supprimer le mail"), false);
   assert.equal(selfApproves("tout", "send_imessage", "iMessage à Julie"), true);
   assert.equal(selfApproves("tout", "browser", "Navigateur · boutique — cliquer « Payer »"), false, "jamais seul : payer, publier, valider un formulaire");
 });
