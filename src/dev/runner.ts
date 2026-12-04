@@ -20,6 +20,7 @@ import { ignoreLink, isIgnored, linkSharedDirs, prepareCopy } from "./project-se
 import { dropCheckpoints, restore, snapshot } from "./checkpoints.ts";
 import { projectRule, setProjectSource } from "./wrong-project.ts";
 import { closePreviewFor, designDir, dropDesignShots } from "./preview.ts";
+import { resumePreviewCheck } from "./preview-check.ts";
 import { killTree } from "../core/kill-tree.ts";
 import { checkExistingPr } from "./existing-pr.ts";
 import { loginShell } from "../core/platform.ts";
@@ -724,6 +725,9 @@ export async function messageDevTask(hub: Hub, id: number, text: string, design:
   const msg = text.trim();
   if (msg.length < 2) return { error: "Écris ton message" };
   if (msg.length > 4000) return { error: "Message trop long (4000 caractères au plus)" };
+  // « C'est bon, reprends » : une vérification d'aperçu attend dans ce fil, elle reprend telle quelle (même
+  // tâche, même fil, ni nouvelle copie, ni binôme, ni PR). Sinon le message suit son chemin ordinaire.
+  if (!design && resumePreviewCheck(hub, id, msg)) return "done";
   // Dans la discussion : ce que l'utilisateur a demandé (court), même quand la consigne à l'agent est plus longue.
   const shown = opts.shown?.trim() || msg;
   const said = (pending = false) => addThread(hub, id, { who: "toi", kind: "message", text: pending ? msg : shown, ...(pending ? { pending: true } : {}) });

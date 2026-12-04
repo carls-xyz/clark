@@ -58,6 +58,7 @@ import { hasVar, type McpInput } from "../mcp/servers.ts";
 import { sandboxEnabled } from "../engines/sandbox.ts";
 import { compareDevTask, keepComparedTask, startDevCompare, type CompareSide } from "../dev/compare.ts";
 import { designDir, type PreviewService } from "../dev/preview.ts";
+import { startPreviewCheck } from "../dev/preview-check.ts";
 import { acceptDevTask, addProject, cancelWaitingTurn, dependsOn, devPatch, discardDevTask, isWaitingSlot, maxParallel, readDesignPick, messageDevTask, moveDevTask, retouchDevTask, resumeDevTask, unblockDevTask, blockedNeed, retryDevTask, restoreDevRound, runDevTests, sendReviewComments, startDevTask, type DevOutcome, prewarmCopy } from "../dev/runner.ts";
 import { discardGroup, integrateGroup, openPullRequest, prDraft, resolveGate, startDevGroup } from "../dev/groups.ts";
 import { canStop } from "../core/stops.ts";
@@ -1895,6 +1896,8 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       if (body.action === "discard") return devReply(await discardDevTask(hub, id));
       if (body.action === "unblock") return devReply(unblockDevTask(hub, id));
       if (body.action === "resume") return devReply(await resumeDevTask(hub, id));
+      // Vérifier l'aperçu web de la tâche (son déploiement de PR) : lien et points gardés en base, reprise par le fil.
+      if (body.action === "preview-check") return devReply(startPreviewCheck(hub, id, { url: String(body.url ?? ""), checks: Array.isArray(body.checks) ? body.checks.map(String) : [] }));
       if (body.action === "arbitrate") {
         if (!hub.judge) throw new HttpError(409, "Pas de modèle rapide (moteur Claude non connecté) : pas d'avis possible.");
         if (!(await arbitrate(hub, id))) throw new HttpError(409, "Avis impossible : la tâche n'est plus en désaccord, ou la réponse était illisible. Réessaie.");
