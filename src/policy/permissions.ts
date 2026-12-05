@@ -59,6 +59,11 @@ const READ_ONLY = new Set([
   "mcp__memory__browser_open",
   "mcp__memory__browser_read",
   "mcp__memory__browser_scroll",
+  // Survoler, attendre un texte, lister ou changer d'onglet ne fait que regarder (un onglet sensible reste fermé
+  // à l'agent). Presser une touche (browser_key) et fermer un onglet sont des écritures.
+  "mcp__memory__browser_hover",
+  "mcp__memory__browser_wait",
+  "mcp__memory__browser_tabs",
   "mcp__memory__computer_screenshot",
   "mcp__memory__computer_scroll",
   // Lire ses iMessages ne change rien ; envoyer (send_imessage) est une écriture.

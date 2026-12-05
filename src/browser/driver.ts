@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { BrowserContext, Page } from "playwright-core";
 import { paths } from "../config.ts";
+import { SNAPSHOT, hasText } from "./page-script.ts";
 
 /** Un élément de la page, tel que Clark le voit et tel que les règles d'accord le jugent. */
 export type ElementInfo = {
@@ -17,9 +18,31 @@ export type ElementInfo = {
   secret: boolean;
   value?: string;
   disabled: boolean;
+  /** Case, interrupteur, choix : coché ou non. */
+  checked?: boolean;
+  /** Menu, liste, dépliant : ouvert ou non. */
+  expanded?: boolean;
+  /** Option ou onglet choisi. */
+  selected?: boolean;
 };
 
-export type PageView = { url: string; title: string; text: string; elements: ElementInfo[] };
+export type PageView = {
+  url: string;
+  title: string;
+  text: string;
+  elements: ElementInfo[];
+  /** Une modale est ouverte : son titre. Seuls ses éléments sont listés. */
+  modal?: string;
+  /** Éléments au-delà du plafond, non listés. */
+  more?: number;
+};
+
+/** Un onglet du navigateur de l'agent (jamais ceux de l'utilisateur, dans son propre Chrome). */
+export type TabInfo = { id: string; url: string; title: string; active: boolean };
+
+/** Touches que l'agent peut presser en mode texte. Entrée peut envoyer un formulaire : accord. */
+export const PAGE_KEYS = ["Enter", "Escape", "Tab", "Shift+Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Backspace", "Home", "End", "PageDown", "PageUp", "Space"] as const;
+export type PageKey = (typeof PAGE_KEYS)[number];
 
 /** Ce que Clark sait faire dans un navigateur : remplaçable par un faux dans la démo et les tests. */
 export interface BrowserDriver {
@@ -34,7 +57,20 @@ export interface BrowserDriver {
   fill(ref: string, text: string): Promise<void>;
   press(ref: string, key: string): Promise<void>;
   select(ref: string, value: string): Promise<void>;
-  scroll(direction: "down" | "up"): Promise<void>;
+  /** Fait défiler la page, ou l'élément indiqué (une modale, une liste) quand ref est donné. */
+  scroll(direction: "down" | "up", ref?: string): Promise<void>;
+  /** Presse une touche, dans l'élément indiqué (focus) ou là où est le focus. */
+  key?(key: PageKey, ref?: string): Promise<void>;
+  /** Tape le texte lettre par lettre (champ qui filtre une liste au fil de la frappe). */
+  typeSlowly?(ref: string, text: string): Promise<void>;
+  /** Passe la souris sur un élément (menus qui s'ouvrent au survol). */
+  hover?(ref: string): Promise<void>;
+  /** Attend qu'un texte apparaisse dans la page. Rend false au bout du délai. */
+  waitForText?(text: string, ms: number): Promise<boolean>;
+  /** Les onglets de l'agent, et changer ou fermer l'un d'eux. */
+  listTabs?(): Promise<TabInfo[]>;
+  switchTab?(id: string): Promise<void>;
+  closeTab?(id: string): Promise<void>;
   back(): Promise<void>;
   screenshot(): Promise<Buffer>;
   close(): Promise<void>;
@@ -59,39 +95,6 @@ export const browserProfileDir = () => process.env.CLARK_BROWSER_PROFILE?.trim()
 /** Chrome : CLARK_BROWSER_EXECUTABLE, sinon l'emplacement habituel (Mac, ou Linux : Chrome puis Chromium). */
 const CHROMES = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"];
 export const chromePath = () => process.env.CLARK_BROWSER_EXECUTABLE?.trim() || CHROMES.find((p) => existsSync(p)) || CHROMES[0];
-
-/**
- * Relevé de la page, exécuté dans le navigateur : les éléments visibles avec lesquels on peut
- * agir reçoivent une référence (data-clark-ref), et le texte visible est relevé.
- */
-const SNAPSHOT = `(() => {
-  const sel = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=checkbox], [role=tab], [role=menuitem], [role=option], [contenteditable=""], [contenteditable=true]';
-  document.querySelectorAll('[data-clark-ref]').forEach((e) => e.removeAttribute('data-clark-ref'));
-  const out = [];
-  let n = 0;
-  for (const el of document.querySelectorAll(sel)) {
-    const r = el.getBoundingClientRect();
-    const st = getComputedStyle(el);
-    if (r.width === 0 || r.height === 0 || st.visibility === 'hidden' || st.display === 'none') continue;
-    if (n >= 150) break;
-    const ref = 'e' + ++n;
-    el.setAttribute('data-clark-ref', ref);
-    const tag = el.tagName.toLowerCase();
-    const type = (el.getAttribute('type') || '').toLowerCase();
-    const labels = el.labels ? [...el.labels].map((l) => l.innerText).join(' ') : '';
-    const own = tag === 'input' ? (['submit', 'button', 'reset'].includes(type) ? el.value : '') : tag === 'select' || tag === 'textarea' ? '' : el.innerText;
-    const name = (el.getAttribute('aria-label') || labels || own || el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('alt') || el.getAttribute('name') || '')
-      .replace(/\\s+/g, ' ').trim().slice(0, 120);
-    const form = el.form || el.closest('form');
-    const submits = (tag === 'button' && (type === '' || type === 'submit') && !!form) || (tag === 'input' && (type === 'submit' || type === 'image'));
-    const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
-    const secret = type === 'password' || /cc-|password|one-time-code/.test(ac);
-    const value = (tag === 'input' || tag === 'textarea') && !secret && !['submit', 'button', 'reset'].includes(type) ? String(el.value || '').slice(0, 80) : undefined;
-    out.push({ ref, tag, role: el.getAttribute('role') || '', name, type, href: tag === 'a' ? el.href : null, submits, secret, value, disabled: !!el.disabled });
-  }
-  const text = (document.body ? document.body.innerText : '').replace(/\\n{3,}/g, '\\n\\n').slice(0, 6000);
-  return { url: location.href, title: document.title, text, elements: out };
-})()`;
 
 /** Le vrai navigateur : ton Google Chrome, avec un profil à part, celui de Clark (data/browser-profile). */
 export class ChromeDriver implements BrowserDriver {
@@ -176,9 +179,58 @@ export class ChromeDriver implements BrowserDriver {
     await this.el(ref).selectOption({ label: value }, { timeout: 10_000 }).catch(() => this.el(ref).selectOption(value, { timeout: 10_000 }));
     await this.settle();
   }
-  async scroll(direction: "down" | "up") {
+  async scroll(direction: "down" | "up", ref?: string) {
+    // La molette agit sous le pointeur : sur l'élément visé (modale, liste), sinon au centre de la page
+    // (une modale ouverte y est presque toujours ; en haut à gauche, rien ne défilait).
+    if (ref) await this.el(ref).hover({ timeout: 10_000 });
+    else await this.current().mouse.move(VIEWPORT.width / 2, VIEWPORT.height / 2);
     await this.current().mouse.wheel(0, direction === "down" ? 700 : -700);
     await this.current().waitForTimeout(400);
+  }
+  async key(key: PageKey, ref?: string) {
+    const k = key === "Space" ? " " : key;
+    if (ref) await this.el(ref).press(k, { timeout: 10_000 });
+    else await this.current().keyboard.press(k);
+    await this.settle();
+  }
+  async typeSlowly(ref: string, text: string) {
+    await this.el(ref).fill("", { timeout: 10_000 });
+    await this.el(ref).pressSequentially(text, { delay: 40, timeout: 30_000 });
+    await this.current().waitForTimeout(400);
+  }
+  async hover(ref: string) {
+    await this.el(ref).hover({ timeout: 10_000 });
+    await this.current().waitForTimeout(400);
+  }
+  async waitForText(text: string, ms: number) {
+    return this.current()
+      .waitForFunction(hasText(text), undefined, { timeout: ms, polling: 300 })
+      .then(() => true)
+      .catch(() => false);
+  }
+  private pageId(p: Page) {
+    const pages = this.context?.pages() ?? [];
+    return `t${pages.indexOf(p) + 1}`;
+  }
+  async listTabs(): Promise<TabInfo[]> {
+    const pages = (this.context?.pages() ?? []).filter((p) => !p.isClosed());
+    const cur = this.page;
+    return Promise.all(pages.map(async (p) => ({ id: this.pageId(p), url: p.url(), title: await p.title().catch(() => ""), active: p === cur })));
+  }
+  private byId(id: string) {
+    const p = (this.context?.pages() ?? []).find((q) => !q.isClosed() && this.pageId(q) === id);
+    if (!p) throw new Error(`Onglet ${id} introuvable : liste les onglets à nouveau.`);
+    return p;
+  }
+  async switchTab(id: string) {
+    this.page = this.byId(id);
+    await this.page.bringToFront().catch(() => {});
+  }
+  async closeTab(id: string) {
+    const p = this.byId(id);
+    if ((this.context?.pages() ?? []).filter((q) => !q.isClosed()).length <= 1) throw new Error("C'est le dernier onglet : je ne le ferme pas.");
+    await p.close();
+    if (this.page === p) this.page = null;
   }
   async back() {
     await this.current().goBack({ waitUntil: "domcontentloaded", timeout: 15_000 }).catch(() => {});
