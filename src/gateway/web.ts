@@ -80,6 +80,7 @@ import { deleteCommand, listCommands, listSkills, saveCommand, validateCommand, 
 import { DEFAULT_MAX_TURNS, MAX_TURNS_LIMIT } from "../core/goals.ts";
 import { PERSONALITY_LIMIT, readPersonality, savePersonality } from "../core/personality.ts";
 import { frenchVoices, resolveVoice, speak, transcribe, voiceStatus } from "../voice/voice.ts";
+import { browserMode, type ExtensionBridge } from "../browser/extension.ts";
 import { BROWSER_ACTIONS, BROWSER_WRITES, readOnlyOpenRefusal, VISION_ACTIONS, VISION_WRITES, type BrowserAction, type BrowserService, type VisionAction } from "../browser/service.ts";
 import { browserJournal } from "../browser/journal.ts";
 import { rulesView, TRUST_LIST_ENABLED } from "../browser/sensitive.ts";
@@ -270,7 +271,7 @@ const short = (text: string, n: number) => (text.length > n ? `${text.slice(0, n
 /** Les variables que déclarent les outils externes ajoutés : réglables aussi depuis l'interface. */
 const mcpVarNames = (store: Store) => store.mcp.list().flatMap((m) => [...m.envVars, ...(m.tokenVar ? [m.tokenVar] : [])]);
 
-export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => HealthReport; demo?: boolean; voice?: WebVoice; voices?: string[]; browser?: BrowserService; messages?: MessagesService; plugins?: Plugins; settings?: Settings; preview?: PreviewService; engineLogin?: EngineLogin; terminal?: Terminal; obsidian?: ObsidianLink } = {}) {
+export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => HealthReport; demo?: boolean; voice?: WebVoice; voices?: string[]; browser?: BrowserService; extension?: ExtensionBridge; messages?: MessagesService; plugins?: Plugins; settings?: Settings; preview?: PreviewService; engineLogin?: EngineLogin; terminal?: Terminal; obsidian?: ObsidianLink } = {}) {
   const { config, store, journal, conversation } = hub.deps;
   // Les limites de la vue Dev ne doivent pas masquer une transition récente dans « À traiter ».
   const devChangedSince = new Date(Date.now() - 86400000).toISOString();
@@ -572,7 +573,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
     gates: store.dev.openGates().map((x) => ({ id: x.id, group: x.group_id, groupTitle: store.dev.group(x.group_id)?.title ?? "", question: x.question, options: x.options, tasks: x.task_ids })),
     // Le navigateur de Clark : où il en est, et sa dernière capture (servie à part).
     // L'état du navigateur inclut le shotId et le journal vision, sans les octets de la capture.
-    browser: opts.browser?.state() ?? null,
+    browser: opts.browser ? { ...opts.browser.state(), mode: browserMode(), extension: opts.extension?.status() ?? null } : null,
     // iMessage : accès à la base de Messages, et canal (ta conversation avec toi-même).
     imessage: opts.messages?.status() ?? null,
     // Le système où tourne Clark, et ce qui y manque hors Mac (iMessage, fenêtre de choix…).
@@ -895,7 +896,7 @@ async function readJson(req: IncomingMessage, limit = BODY_LIMIT): Promise<Recor
  * - un en-tête Host étranger (protection contre le DNS rebinding) ;
  * - une écriture venue d'une autre origine (une page web ouverte ailleurs ne peut rien envoyer).
  */
-export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthReport; port: number; demo?: boolean; voice?: WebVoice; browser?: BrowserService; messages?: MessagesService; plugins?: Plugins; settings?: Settings; notify?: NotifyStore; preview?: PreviewService; engineLogin?: EngineLogin; terminal?: Terminal; obsidian?: ObsidianLink; dashboard?: Dashboard }) {
+export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthReport; port: number; demo?: boolean; voice?: WebVoice; browser?: BrowserService; messages?: MessagesService; plugins?: Plugins; settings?: Settings; notify?: NotifyStore; preview?: PreviewService; engineLogin?: EngineLogin; terminal?: Terminal; obsidian?: ObsidianLink; dashboard?: Dashboard; extension?: ExtensionBridge }) {
   // L'aperçu (mode design) s'affiche dans un cadre : seule son origine est permise.
   if (opts.preview) {
     const o = opts.preview.origin;
@@ -934,7 +935,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     });
   const health = opts.health ?? cachedHealth(hub, { root: paths.root, logFile: join(paths.root, "data", "logs", "clark.log"), backupDir: join(paths.root, "data", "backups") });
   const remoteView = () => ({ hosts: access.remote, users: access.users ? [...access.users] : [], port: opts.port, tailscale });
-  const view = () => snapshot(hub, { remote: remoteView(), health, demo: opts.demo, voice, voices, browser: opts.browser, messages: opts.messages, plugins: opts.plugins, settings: opts.settings, preview: opts.preview, engineLogin: opts.engineLogin, terminal: opts.terminal, obsidian: opts.obsidian });
+  const view = () => snapshot(hub, { remote: remoteView(), health, demo: opts.demo, voice, voices, browser: opts.browser, extension: opts.extension, messages: opts.messages, plugins: opts.plugins, settings: opts.settings, preview: opts.preview, engineLogin: opts.engineLogin, terminal: opts.terminal, obsidian: opts.obsidian });
   const state = () => JSON.stringify(view());
 
   // Plusieurs changements rapprochés (une étape, puis son résultat) partent en un seul envoi.
@@ -1188,6 +1189,11 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         res.end(JSON.stringify(data, null, 2));
         return;
       }
+      // Le jeton à coller dans l'extension Clark (ton Chrome), et si elle est reliée.
+      if (path === "/api/extension") {
+        if (!opts.extension) throw new HttpError(404, "Introuvable");
+        return json(res, 200, { token: opts.extension.secret(), ...opts.extension.status(), mode: browserMode() });
+      }
       // Journal du navigateur (étapes des tâches, expurgées) et règles des sites sensibles, avec leur provenance.
       if (path === "/api/browser/journal") {
         const awaiting = new Set(hub.approvals().filter((a) => a.tool === "browser").map((a) => a.taskId));
@@ -1252,6 +1258,32 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     }
 
     if (req.method !== "POST") throw new HttpError(405, "Méthode non autorisée");
+
+    // L'extension Clark (le Chrome de l'utilisateur) vient chercher ses commandes et rendre leurs résultats.
+    // Jeton exigé ; une page web (qui aurait une origine http) est refusée, même si elle connaissait le jeton.
+    if (path === "/extension/poll" || path === "/extension/result") {
+      if (!opts.extension) throw new HttpError(404, "Introuvable");
+      const origin = req.headers.origin;
+      if (origin !== undefined && !String(origin).startsWith("chrome-extension://")) throw new HttpError(403, "Refusé");
+      if (!opts.extension.authorized(req.headers["x-clark-extension"])) throw new HttpError(403, "Jeton de l'extension refusé");
+      // Un résultat peut porter une capture d'écran.
+      const body = await readJson(req, path === "/extension/result" ? 8 * 1024 * 1024 : BODY_LIMIT);
+      if (path === "/extension/result") {
+        opts.extension.result(body);
+        return json(res, 200, { ok: true });
+      }
+      let gone = false;
+      req.on("close", () => (gone = true));
+      const cmd = await opts.extension.poll(body);
+      if (!cmd) {
+        res.writeHead(204, SECURITY_HEADERS);
+        res.end();
+        return;
+      }
+      // L'extension est partie entre-temps : la commande attend la prochaine demande.
+      if (gone) opts.extension.requeue(cmd);
+      return json(res, 200, cmd);
+    }
 
     // Le serveur MCP de Codex (autre processus de Clark) pilote le navigateur par ici, avec le jeton du démarrage.
     if (path === "/internal/browser") {
@@ -1470,6 +1502,15 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         throw new HttpError(400, err instanceof Error ? err.message.split("\n")[0] : String(err));
       }
       return json(res, 200, { ok: true, state: opts.browser.state() });
+    }
+
+    // Nouveau jeton pour l'extension : celle qui est installée doit être reliée à nouveau.
+    if (path === "/api/extension") {
+      if (!opts.extension) throw new HttpError(404, "Introuvable");
+      if (body.action !== "renew") throw new HttpError(400, "Action inconnue");
+      opts.extension.renew();
+      hub.touch();
+      return json(res, 200, { ok: true, token: opts.extension.secret() });
     }
 
     if (path === "/api/browser") {

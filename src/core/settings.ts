@@ -88,6 +88,17 @@ export const SETTINGS: SettingDef[] = [
   },
   { key: "autoMax", env: "CLARK_AUTO_MAX", label: "Décisions seul par jour", hint: "Au-delà, il te redemande jusqu'au lendemain.", section: "Autonomie", type: "int", min: 0, max: 50, fallback: "10", apply: "now" },
   { key: "autoResume", env: "CLARK_AUTO_RESUME", label: "Résumé du soir", hint: "Heure du résumé de ce qu'il a décidé seul. Vide : pas de résumé.", section: "Autonomie", type: "hour", fallback: "21", apply: "now" },
+  {
+    key: "browserMode",
+    env: "CLARK_BROWSER_MODE",
+    label: "Navigateur de l'agent",
+    hint: "Ton Chrome : Clark agit dans ses propres onglets (groupe « Clark ») de ton Chrome, où tu es déjà connecté, par l'extension Clark. Mêmes règles : accord pour tout ce qui envoie, sites sensibles fermés, jamais de mot de passe, de carte ni de code. Pris en compte au prochain usage du navigateur.",
+    section: "Sécurité",
+    type: "select",
+    options: [["clark", "Chrome de Clark (profil à part)"], ["perso", "Ton Chrome (extension Clark)"]],
+    fallback: "clark",
+    apply: "now",
+  },
   { key: "sandbox", env: "CLARK_SANDBOX", label: "Zone protégée des commandes (Claude)", hint: "Ne le coupe que pour un dépannage : les commandes shell auraient alors accès à tout ton Mac (avec ton accord à chaque fois).", section: "Sécurité", type: "bool", fallback: "on", apply: "now" },
 ];
 

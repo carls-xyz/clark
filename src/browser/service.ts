@@ -446,7 +446,7 @@ export class BrowserService {
     let release = await this.lock();
     try {
       const d = this.deps.driver;
-      if (!d.available()) return "Le navigateur n'est pas disponible : Google Chrome est introuvable sur ce Mac.";
+      if (!d.available()) return d.unavailable?.() ?? "Le navigateur n'est pas disponible : Google Chrome est introuvable sur ce Mac.";
       // Une action (clic/touche) d'une autre tâche attend l'accord de Charles : on ne bouge pas la page sous elle.
       if (this.reserved !== null && this.reserved.taskId !== taskId && this.deps.taskAlive(this.reserved.taskId)) {
         return `Le navigateur est réservé par la tâche #${this.reserved.taskId} (action en attente de l'accord de Charles). Réessaie plus tard.`;
@@ -711,7 +711,7 @@ export class BrowserService {
     let release = await this.lock();
     try {
       const d = this.deps.driver;
-      if (!d.available()) return fail("Le navigateur n'est pas disponible : Google Chrome est introuvable sur ce Mac.");
+      if (!d.available()) return fail(d.unavailable?.() ?? "Le navigateur n'est pas disponible : Google Chrome est introuvable sur ce Mac.");
       if (!d.clickAt || !d.pressKey) return fail("Ce navigateur ne permet pas le mode vision.");
       // Une action d'une autre tâche attend l'accord de Charles : on ne bouge rien sous elle (réservation non expirante).
       if (this.reserved !== null && this.reserved.taskId !== taskId && this.deps.taskAlive(this.reserved.taskId)) {
@@ -920,7 +920,7 @@ export class BrowserService {
         this.changed();
         return;
       }
-      if (!d.available()) throw new Error("Google Chrome est introuvable sur cette machine.");
+      if (!d.available()) throw new Error(d.unavailable?.() ?? "Google Chrome est introuvable sur cette machine.");
       if (r.action !== "start" && !this.remoteActive()) throw new Error("La vue distante est fermée : rouvre-la.");
       if (!d.clickAt || !d.typeText || !d.pressKey) throw new Error("Ce navigateur ne permet pas la vue distante.");
       // Charles reprend la main : toute capture « vision » est invalidée AVANT la moindre mutation, même si elle échoue.

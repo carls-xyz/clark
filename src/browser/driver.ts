@@ -47,6 +47,8 @@ export type PageKey = (typeof PAGE_KEYS)[number];
 /** Ce que Clark sait faire dans un navigateur : remplaçable par un faux dans la démo et les tests. */
 export interface BrowserDriver {
   available(): boolean;
+  /** Pourquoi le navigateur n'est pas disponible (texte pour l'agent et l'interface). */
+  unavailable?(): string;
   running(): boolean;
   visible(): boolean;
   /** Lance le navigateur (ou le relance pour changer d'affichage, sur la même page). */
