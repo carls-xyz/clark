@@ -209,6 +209,8 @@ export type DuoDeps = {
   runTurn: (hub: Hub, id: number, prompt: string, images?: string[], opts?: { access?: Access }) => Promise<void>;
   runTests: (hub: Hub, id: number, timeoutMs?: number, opts?: { duringWork?: boolean }) => Promise<unknown>;
   patchOf: (hub: Hub, id: number) => Promise<string | null>;
+  /** Fin du binôme : le pilote automatique (choisi ou réglage d'autonomie) prend la main s'il y a lieu. */
+  ready?: (hub: Hub, id: number) => Promise<boolean>;
 };
 
 const save = (hub: Hub, id: number, d: Duo) => hub.deps.store.dev.update(id, { duo: JSON.stringify(d) });
@@ -349,6 +351,7 @@ async function finish(hub: Hub, id: number, d: Duo, deps: DuoDeps, retest: boole
     "system",
     "dev",
   );
+  await deps.ready?.(hub, id);
 }
 
 /** Sans réponse : l'utilisateur les laisse choisir (« Laisse-les choisir »). */
