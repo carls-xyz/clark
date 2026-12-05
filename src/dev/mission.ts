@@ -197,7 +197,11 @@ export function missionState(hub: Hub, t: DevTask): MissionState {
   const p = hub.deps.store.dev.project(t.project_id);
   const diff = parse<{ files: unknown[]; added: number; removed: number }>(t.diff_stat);
   const tests = parse<Tests>(t.tests);
-  const pr = t.pr_url ? parse<PrStatus>(t.pr_status) : null;
+  // Une tâche de suivi (pr_of « task:11 » ou « group:3 ») travaille sur la PR d'une autre : son état est lu
+  // et gardé sur celle-là, pas sur le suivi.
+  const prOwner = t.pr_of?.match(/^(task|group):(\d+)$/);
+  const prStatus = prOwner ? (prOwner[1] === "task" ? hub.deps.store.dev.get(Number(prOwner[2]))?.pr_status : hub.deps.store.dev.group(Number(prOwner[2]))?.pr_status) : t.pr_status;
+  const pr = t.pr_url ? parse<PrStatus>(prStatus) : null;
   const preview = previewChecksOf(hub.deps.store.db, t.id).at(-1) ?? null;
   const done: string[] = [];
   const todo: string[] = [];
