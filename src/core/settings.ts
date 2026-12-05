@@ -55,7 +55,7 @@ export const SETTINGS: SettingDef[] = [
   // Autonomie : ce que Clark peut décider seul (Réglages › Général › Autonomie). Par défaut, il demande.
   { key: "autoVeille", env: "CLARK_AUTO_VEILLE", label: "Tour de veille", hint: "Ce qu'il remarque pendant sa veille.", section: "Autonomie", type: "select", options: [["propose", "Propose, tu décides"], ["agit", "Agit seul, puis te raconte"]], fallback: "propose", apply: "now" },
   { key: "autoLancer", env: "CLARK_AUTO_LANCER", label: "Équipes et objectifs", hint: "Lancer une équipe ou un objectif de plusieurs tours.", section: "Autonomie", type: "select", options: [["demande", "Te demande"], ["seul", "Lance seul quand c'est utile"]], fallback: "demande", apply: "now" },
-  { key: "autoSouvenirs", env: "CLARK_AUTO_SOUVENIRS", label: "Souvenirs", hint: "Retenir un fait nouveau (une correction te sera toujours demandée).", section: "Autonomie", type: "select", options: [["toi", "Tu confirmes"], ["lui", "Clark confirme, source notée"]], fallback: "toi", apply: "now" },
+  { key: "autoSouvenirs", env: "CLARK_AUTO_SOUVENIRS", label: "Souvenirs", hint: "Retenir un fait nouveau, source notée, annulable. Une correction t'est demandée, sauf si sa source te cite mot pour mot. La nuit et au-delà de 30 par jour, il attend, puis reprend.", section: "Autonomie", type: "select", options: [["toi", "Tu confirmes"], ["lui", "Clark confirme, source notée"]], fallback: "toi", apply: "now" },
   {
     key: "autoAccords",
     env: "CLARK_AUTO_ACCORDS",
