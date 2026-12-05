@@ -46,7 +46,7 @@ export type Decision = {
   title: string;
   reason: string;
   /** Ce qui a été lancé ou retenu : « task », « goal » ou « memory », et son numéro. */
-  ref_type: "task" | "goal" | "memory" | null;
+  ref_type: "task" | "goal" | "memory" | "memory-correction" | "memory-archive" | null;
   ref_id: number | null;
   status: "done" | "undone";
   undo_note: string | null;
@@ -133,14 +133,35 @@ export function parisDayStart(now = new Date()): string {
   return start.toISOString().slice(0, 19).replace("T", " ");
 }
 
-/** Clark peut-il décider seul maintenant ? Sinon, pourquoi (il redemande alors à l'utilisateur). */
-export function canActAlone(decisions: Decisions, now = new Date()): { ok: true } | { ok: false; why: string } {
+/** Souvenirs retenus ou corrigés seul par jour : un plafond à part (une relecture en propose jusqu'à 8). */
+export const MEMORY_MAX_PER_DAY = 30;
+const MEMORY_REFS = new Set(["memory", "memory-correction"]);
+
+/**
+ * Clark peut-il décider seul maintenant ? Sinon, pourquoi (il redemande alors à l'utilisateur).
+ * Les souvenirs ont leur propre plafond et ne comptent pas dans celui des autres décisions.
+ */
+export function canActAlone(decisions: Decisions, now = new Date(), kind: "decision" | "souvenir" = "decision"): { ok: true } | { ok: false; why: string } {
   const hour = parisParts(now).hour;
   if (hour >= QUIET_HOURS.from || hour < QUIET_HOURS.to) return { ok: false, why: "la nuit, je te demande" };
-  const max = maxPerDay();
-  const today = decisions.since(parisDayStart(now)).length;
+  const day = decisions.since(parisDayStart(now));
+  const memory = (d: Decision) => d.kind === "souvenir" && MEMORY_REFS.has(d.ref_type ?? "");
+  const today = day.filter((d) => (kind === "souvenir" ? memory(d) : d.kind !== "souvenir")).length;
+  const max = kind === "souvenir" ? MEMORY_MAX_PER_DAY : maxPerDay();
   if (today >= max) return { ok: false, why: `j'ai déjà décidé seul ${today} fois aujourd'hui (plafond ${max})` };
   return { ok: true };
+}
+
+/**
+ * Une correction sûre : sa source cite mot pour mot (entre guillemets, 12 caractères au moins) un message de
+ * Charles des 14 derniers jours. Alors Clark peut la confirmer seul ; sinon elle reste à Charles.
+ */
+export function safeCorrection(db: DatabaseSync, m: Pick<Memory, "replaces_id" | "source">): boolean {
+  if (m.replaces_id === null || !m.source) return false;
+  const quotes = [...m.source.matchAll(/[«"“]\s*([^»"”]{12,400}?)\s*[»"”]/g)].map((q) => q[1].trim());
+  return quotes.some((q) =>
+    Boolean(db.prepare("SELECT 1 FROM messages WHERE role = 'user' AND created_at >= datetime('now', '-14 days') AND instr(lower(text), lower(?)) > 0 LIMIT 1").get(q)),
+  );
 }
 
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -187,27 +208,27 @@ export function startAutonomy(hub: Hub, now: () => Date = () => new Date()): () 
       return true;
     },
     memory: (m) => {
-      // Une correction touche un fait déjà confirmé : toujours demandée à l'utilisateur.
-      if (m.replaces_id !== null || !isAutonomous("souvenir")) return false;
-      if (!canActAlone(decisions, now()).ok) return false;
+      if (!isAutonomous("souvenir")) return false;
+      // Une correction touche un fait déjà confirmé : seule une correction sûre (Charles cité mot pour mot) passe seule.
+      const correction = m.replaces_id !== null;
+      if (correction && !safeCorrection(store.db, m)) return false;
+      if (!canActAlone(decisions, now(), "souvenir").ok) return false;
+      const before = correction ? store.get(m.replaces_id!) : undefined;
       if (!store.confirm(m.id)) return false;
+      if (correction) {
+        decisions.add({ kind: "souvenir", title: short(`Corrigé : ${m.content}`, 200), reason: `Avant : ${short(before?.content ?? "", 160)} · Source : ${m.source ?? "inconnue"}`, refType: "memory-correction", refId: m.id });
+        void hub.post(OWNER_CHAT, `J'ai corrigé un souvenir : « ${short(before?.content ?? "", 140)} » devient « ${short(m.content, 200)} ». Source : ${short(m.source ?? "", 160)}. Tu peux l'annuler dans À traiter.`, "system");
+        return true;
+      }
       decisions.add({ kind: "souvenir", title: short(m.content, 200), reason: `Source : ${m.source ?? "inconnue"}`, refType: "memory", refId: m.id });
       void hub.post(OWNER_CHAT, `J'ai retenu : « ${short(m.content, 200)} ». Source : ${short(m.source ?? "", 160)}. Tu peux l'annuler dans À traiter.`, "system");
       return true;
     },
   });
 
-  // Souvenirs proposés depuis le serveur de mémoire de Codex (autre processus) : vus ici au passage.
-  const seen = new Set<number>();
-  const poll = setInterval(() => {
-    if (!isAutonomous("souvenir")) return;
-    for (const p of store.proposals()) {
-      if (seen.has(p.id)) continue;
-      seen.add(p.id);
-      if (p.source_task_id === null) continue;
-      if (hub.autoMemory(p as unknown as Memory)) hub.touch();
-    }
-  }, 20_000);
+  // Propositions encore en attente (celles de Codex, dans un autre processus, et celles de la nuit ou d'au-delà
+  // du plafond) : reprises dès que Clark peut de nouveau décider seul, au lieu d'attendre Charles pour toujours.
+  const poll = setInterval(() => sweepProposals(hub, decisions, now()), 20_000);
   poll.unref();
 
   // Résumé du soir : ce que Clark a décidé seul aujourd'hui.
@@ -231,6 +252,19 @@ export function startAutonomy(hub: Hub, now: () => Date = () => new Date()): () 
   };
 }
 
+/** Les propositions en attente que Clark peut maintenant trancher seul (réglage « Clark confirme »). */
+export function sweepProposals(hub: Hub, decisions: Decisions, at = new Date()): number {
+  if (!isAutonomous("souvenir") || !canActAlone(decisions, at, "souvenir").ok) return 0;
+  let done = 0;
+  for (const p of hub.deps.store.proposals()) {
+    if (p.source_task_id === null && !p.source) continue;
+    if (hub.autoMemory(p as unknown as Memory)) done++;
+    if (!canActAlone(decisions, at, "souvenir").ok) break;
+  }
+  if (done) hub.touch();
+  return done;
+}
+
 /** Annuler une décision de Clark : arrêter ce qu'il a lancé, ou oublier ce qu'il a retenu. */
 export function undoDecision(hub: Hub, id: number): { ok: true; note: string } | { ok: false; why: string } {
   const { store, journal } = hub.deps;
@@ -242,6 +276,16 @@ export function undoDecision(hub: Hub, id: number): { ok: true; note: string } |
   if (d.ref_type === "memory" && d.ref_id !== null) {
     if (!store.forget(d.ref_id)) return { ok: false, why: "Ce souvenir n'existe plus" };
     note = "souvenir oublié";
+  } else if (d.ref_type === "memory-correction" && d.ref_id !== null) {
+    // La correction s'en va, l'ancienne version revient en vigueur.
+    const m = store.get(d.ref_id);
+    if (!m) return { ok: false, why: "Ce souvenir n'existe plus" };
+    store.forget(m.id);
+    if (m.replaces_id !== null) store.restore(m.replaces_id);
+    note = "correction annulée, l'ancienne version revient";
+  } else if (d.ref_type === "memory-archive" && d.ref_id !== null) {
+    if (!store.restore(d.ref_id)) return { ok: false, why: "Ce souvenir n'existe plus" };
+    note = "souvenir remis en vigueur";
   } else if (d.ref_type === "goal" && d.ref_id !== null) {
     const r = controlGoal(hub, d.ref_id, "stop");
     if (r === "missing") return { ok: false, why: "Objectif introuvable" };

@@ -243,6 +243,9 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         if (r.outcome === "already_confirmed") return `Déjà confirmé : souvenir #${r.id}. Rien à proposer.`;
         if (r.outcome === "already_proposed") return `Proposition #${r.id} déjà en attente de Charles.`;
         if (r.outcome === "rejected_before") return `Charles a déjà ignoré ce souvenir (#${r.id})${r.reason ? `, parce que : ${r.reason}` : ""}. Ne le repropose pas.`;
+        // Réglage « Clark confirme » : elle a pu être retenue à l'instant ; la réponse le dit, pour s'en servir ou non.
+        if (store.get(r.id)?.status === "confirmed") return `Retenu : souvenir #${r.id} (tu peux t'en servir ; Charles peut l'annuler dans À traiter).`;
+        if (process.env.CLARK_AUTO_SOUVENIRS?.trim() === "lui") return `Proposition #${r.id} en attente : je la retiendrai dès que possible (pas la nuit ni au-delà du plafond du jour). Ne t'en sers pas d'ici là.`;
         return `Proposition #${r.id} envoyée à Charles. Ne t'en sers pas comme d'un souvenir tant qu'il ne l'a pas confirmée.`;
       },
     },
@@ -277,6 +280,7 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         if (!old || old.archived || old.status !== "confirmed") return `#${id} introuvable parmi les souvenirs confirmés.`;
         const r = store.propose({ kind: old.kind, content, source, expiresAt: expires_at, replacesId: id, sourceTaskId: ctx.taskId() });
         if (r.outcome !== "proposed") return `Rien à proposer : ce texte existe déjà (#${r.id}).`;
+        if (store.get(r.id)?.status === "confirmed") return `Corrigé : #${r.id} remplace #${id} (ta source cite Charles mot pour mot ; il peut l'annuler).`;
         return `Correction #${r.id} proposée à Charles. Le souvenir #${id} reste en vigueur d'ici là.`;
       },
     },

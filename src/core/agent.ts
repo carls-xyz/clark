@@ -170,7 +170,7 @@ puis redémarre-moi. (Ou ajoute ANTHROPIC_API_KEY dans .env pour passer par l'AP
           model: modelOverride ?? opts.model ?? claudeChoice.model ?? config.model,
           ...(effort ? { effort: effort as EffortLevel } : {}),
           abortController: abort,
-          systemPrompt: buildSystemPrompt(store, paths.coreMemory),
+          systemPrompt: buildSystemPrompt(store, paths.coreMemory, undefined, opts.prompt),
           cwd: opts.cwd ?? paths.workspace,
           additionalDirectories: [paths.coreMemory],
           settingSources: [], // isolé : n'hérite pas de ta config Claude Code perso

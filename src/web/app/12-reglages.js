@@ -179,7 +179,7 @@ function buildAutonomy() {
     `<p class="quiet">Ce que Clark peut décider seul. Quand il le fait, il te dit pourquoi dans la conversation, le note dans À traiter avec un bouton Annuler, et te fait un résumé le soir.</p>
     <div class="card set-group">${list.filter((x) => x.type === "select").map(choice).join("")}</div>
     <div class="card set-group">${list.filter((x) => x.type !== "select").map(plain).join("")}
-      <p class="quiet set-note">Veille, équipes et souvenirs : jamais seul la nuit (22 h – 8 h), ni au-delà des décisions du jour. Toujours demandé, même avec Accords sur « tout seul » : une suppression définitive, payer, publier ou valider un formulaire dans le navigateur, une correction de souvenir. Les mails gardent leur validation sur le texte exact. Jamais : argent, mots de passe.</p>
+      <p class="quiet set-note">Veille, équipes et souvenirs : jamais seul la nuit (22 h – 8 h), ni au-delà des décisions du jour (les souvenirs ont leur propre plafond, 30 par jour). Une fois par semaine, il entretient ta mémoire (expirés, doublons, contradictions), chaque archivage s'annule. Toujours demandé, même avec Accords sur « tout seul » : une suppression définitive, payer, publier ou valider un formulaire dans le navigateur, une correction de souvenir (sauf si sa source te cite mot pour mot). Les mails gardent leur validation sur le texte exact. Jamais : argent, mots de passe.</p>
     </div>`,
   );
 }

@@ -12,6 +12,7 @@ import { checkClaudeAuth, CLAUDE_LOGIN_COMMAND, setClaudeAuth } from "./engines/
 import { onClaudeLimit, probeClaude } from "./engines/claude-probe.ts";
 import { canRestart, createLogins, RESTART_EXIT_CODE } from "./engines/login.ts";
 import { startAutonomy } from "./core/autonomy.ts";
+import { startMemoryMaintenance } from "./memory/maintenance.ts";
 import { startReminders } from "./core/reminders.ts";
 import { startDelegations } from "./core/delegation-runner.ts";
 import { BackupStatusStore, startBackups } from "./core/backup.ts";
@@ -407,6 +408,8 @@ const stopHeartbeat = startHeartbeat(hub);
 const stopIdeasTour = startIdeasTour(hub);
 // Autonomie : ce que l'utilisateur a permis à Clark de décider seul (Réglages › Général › Autonomie).
 const stopAutonomy = startAutonomy(hub);
+// Entretien de la mémoire, une fois par semaine : expirés, doublons, contradictions, souvenirs jamais servis.
+const stopMemoryMaintenance = startMemoryMaintenance(hub);
 // Rappels créés depuis la conversation (« rappelle-moi demain à 9 h… »).
 const stopReminders = startReminders(hub);
 // Clark chef d'orchestre : missions confiées aux agents, tâches de code lancées pour lui.
@@ -437,6 +440,7 @@ stopScheduler = () => {
   stopHeartbeat();
   stopIdeasTour();
   stopAutonomy();
+  stopMemoryMaintenance();
   stopReminders();
   stopDelegations();
   stopBackups();
