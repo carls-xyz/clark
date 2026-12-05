@@ -22,6 +22,7 @@ import { addHour, createEvent, formatEvents, listEvents, type CalendarEvent, typ
 import { goalOfLabel } from "../core/goals.ts";
 import { IDEAS_TOUR_LABEL } from "../core/ideas.ts";
 import { listSkills, readSkill } from "../skills/library.ts";
+import { PAGE_KEYS } from "../browser/driver.ts";
 import { BROWSER_WRITES, readOnlyOpenRefusal, VISION_KEYS, VISION_WRITES, localBrowser, type BrowserAction, type VisionAction } from "../browser/service.ts";
 import { localMessages, NO_ACCESS } from "../imessage/service.ts";
 import { CHARLES_SOURCES, remindersOf, toSql } from "../core/reminders.ts";
@@ -839,9 +840,35 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
       run: () => browse("read", {}),
     },
     browser_scroll: {
-      description: "Fait défiler la page ouverte, puis la relit.",
-      shape: { direction: z.enum(["down", "up"]).default("down") },
-      run: (a: { direction?: "down" | "up" }) => browse("scroll", a),
+      description: "Fait défiler la page ouverte, puis la relit. Avec ref, fait défiler cet élément (une modale ou une liste qui défile à l'intérieur).",
+      shape: { direction: z.enum(["down", "up"]).default("down"), ref: z.string().regex(/^e\d+$/).optional() },
+      run: (a: { direction?: "down" | "up"; ref?: string }) => browse("scroll", a),
+    },
+    browser_key: {
+      description:
+        "Presse une touche dans la page : Escape (ferme une modale ou un menu), Tab, flèches (parcourir une liste ouverte), Entrée… Avec ref, dans cet élément ; sinon là où est le focus. Entrée peut envoyer un formulaire : l'accord de Charles est alors demandé.",
+      shape: { key: z.enum([...PAGE_KEYS]), ref: z.string().regex(/^e\d+$/).optional() },
+      run: (a: { key: string; ref?: string }) => browse("press", a),
+    },
+    browser_hover: {
+      description: "Passe la souris sur un élément (menu qui s'ouvre au survol, info-bulle), puis relit la page.",
+      shape: { ref: z.string().regex(/^e\d+$/) },
+      run: (a: { ref: string }) => browse("hover", a),
+    },
+    browser_wait: {
+      description: "Attend qu'un texte apparaisse dans la page (liste chargée, déploiement fini, message de confirmation), jusqu'à 30 s, puis relit la page.",
+      shape: { text: z.string().min(1).max(200), seconds: z.number().int().min(1).max(30).default(10) },
+      run: (a: { text: string; seconds?: number }) => browse("wait", a),
+    },
+    browser_tabs: {
+      description: "Liste les onglets du navigateur de l'agent ; switch_to passe sur l'un d'eux (ex. revenir à l'onglet d'origine après une fenêtre de connexion), puis relit la page.",
+      shape: { switch_to: z.string().regex(/^t[\w-]+$/).optional() },
+      run: (a: { switch_to?: string }) => (a.switch_to ? browse("switch_tab", { tab: a.switch_to }) : browse("tabs", {})),
+    },
+    browser_close_tab: {
+      description: "Ferme un onglet du navigateur de l'agent (sa référence, lue dans browser_tabs).",
+      shape: { tab: z.string().regex(/^t[\w-]+$/) },
+      run: (a: { tab: string }) => browse("close_tab", a),
     },
     browser_back: {
       description: "Revient à la page précédente.",
@@ -861,11 +888,13 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         ref: z.string().regex(/^e\d+$/),
         text: z.string().max(5000),
         submit: z.boolean().default(false),
+        slowly: z.boolean().default(false).describe("Taper lettre par lettre : pour un champ qui filtre une liste au fil de la frappe (combobox)"),
       },
-      run: (a: { ref: string; text: string; submit?: boolean }) => browse("type", a),
+      run: (a: { ref: string; text: string; submit?: boolean; slowly?: boolean }) => browse("type", a),
     },
     browser_select: {
-      description: "Choisit une option dans une liste déroulante (par son texte affiché).",
+      description:
+        "Choisit une option dans une vraie liste déroulante <select> (par son texte affiché). Pour une liste faite maison (« liste à choix », combobox) : clique-la, tape pour filtrer si besoin (browser_type slowly), puis clique l'option.",
       shape: { ref: z.string().regex(/^e\d+$/), value: z.string().min(1).max(300) },
       run: (a: { ref: string; value: string }) => browse("select", a),
     },
@@ -956,6 +985,11 @@ export function memoryServer(store: Store, opts: { taskId?: number; readOnly?: b
       tool("browser_click", t.browser_click.description, t.browser_click.shape, async (a) => text(await t.browser_click.run(a))),
       tool("browser_type", t.browser_type.description, t.browser_type.shape, async (a) => text(await t.browser_type.run(a))),
       tool("browser_select", t.browser_select.description, t.browser_select.shape, async (a) => text(await t.browser_select.run(a))),
+      tool("browser_key", t.browser_key.description, t.browser_key.shape, async (a) => text(await t.browser_key.run(a))),
+      tool("browser_hover", t.browser_hover.description, t.browser_hover.shape, async (a) => text(await t.browser_hover.run(a))),
+      tool("browser_wait", t.browser_wait.description, t.browser_wait.shape, async (a) => text(await t.browser_wait.run(a))),
+      tool("browser_tabs", t.browser_tabs.description, t.browser_tabs.shape, async (a) => text(await t.browser_tabs.run(a))),
+      tool("browser_close_tab", t.browser_close_tab.description, t.browser_close_tab.shape, async (a) => text(await t.browser_close_tab.run(a))),
       tool("computer_screenshot", t.computer_screenshot.description, t.computer_screenshot.shape, async () => toolReply(await t.computer_screenshot.run())),
       tool("computer_click_at", t.computer_click_at.description, t.computer_click_at.shape, async (a) => text(await t.computer_click_at.run(a))),
       tool("computer_scroll", t.computer_scroll.description, t.computer_scroll.shape, async (a) => text(await t.computer_scroll.run(a))),

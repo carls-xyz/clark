@@ -1,6 +1,6 @@
 import { rmSync } from "node:fs";
-import type { BrowserDriver, ElementInfo, PageView } from "./driver.ts";
-import { VIEWPORT, browserProfileDir } from "./driver.ts";
+import type { BrowserDriver, ElementInfo, PageKey, PageView } from "./driver.ts";
+import { PAGE_KEYS, VIEWPORT, browserProfileDir } from "./driver.ts";
 import { blockedRule, describeRule, redactUrl, type BlockRule } from "./sensitive.ts";
 
 /**
@@ -14,13 +14,15 @@ import { blockedRule, describeRule, redactUrl, type BlockRule } from "./sensitiv
  *   l'adresse finale de chaque onglet après (redirection, nouvel onglet, retour arrière).
  */
 
-export const BROWSER_ACTIONS = ["open", "read", "click", "type", "select", "scroll", "back"] as const;
+export const BROWSER_ACTIONS = ["open", "read", "click", "type", "select", "scroll", "back", "press", "hover", "wait", "tabs", "switch_tab", "close_tab"] as const;
 export type BrowserAction = (typeof BROWSER_ACTIONS)[number];
 /** Les actions qui changent quelque chose sur la page (refusées aux agents en lecture seule). */
 // Revenir en arrière charge une adresse sans la montrer : réservé aux tâches qui peuvent écrire, comme les clics.
 // Ouvrir une page est traité à part (readOnlyOpenRefusal) : un agent en lecture seule n'ouvre que les sites
 // choisis par l'utilisateur pour le tour d'idées.
-export const BROWSER_WRITES = new Set<BrowserAction>(["back", "click", "type", "select"]);
+// Une touche agit sur la page comme un clic ; fermer un onglet aussi. Survoler, attendre, lister ou changer
+// d'onglet ne fait que regarder.
+export const BROWSER_WRITES = new Set<BrowserAction>(["back", "click", "type", "select", "press", "close_tab"]);
 
 /**
  * Lecture seule : ouvrir une page charge une adresse dans le Chrome où l'utilisateur est connecté, et un lien
@@ -135,11 +137,26 @@ const roleOf = (e: ElementInfo) => {
     return `champ${e.type && e.type !== "text" ? ` ${e.type}` : ""}`;
   }
   if (e.tag === "summary") return "dépliant";
+  const byRole: Record<string, string> = {
+    checkbox: "case", radio: "choix", switch: "interrupteur", tab: "onglet", option: "option", combobox: "liste à choix",
+    listbox: "liste", textbox: "champ", searchbox: "champ de recherche", slider: "curseur", spinbutton: "champ nombre",
+    menuitem: "élément de menu", menuitemcheckbox: "élément de menu (case)", menuitemradio: "élément de menu (choix)", treeitem: "élément d'arbre",
+  };
+  if (byRole[e.role]) return byRole[e.role];
+  if (e.tag === "option") return "option";
   return "bouton";
 };
 
 export function describeElement(e: ElementInfo): string {
-  const parts = [e.ref, roleOf(e) + (e.submits ? " (envoie le formulaire)" : "") + (e.secret ? " (secret : Charles seulement)" : "") + (e.disabled ? " (désactivé)" : ""), e.name || "(sans nom)"];
+  const states = [
+    e.submits ? "envoie le formulaire" : "",
+    e.secret ? "secret : Charles seulement" : "",
+    e.disabled ? "désactivé" : "",
+    e.checked === true ? "coché" : e.checked === false ? "non coché" : "",
+    e.expanded === true ? "ouvert" : e.expanded === false ? "fermé" : "",
+    e.selected ? "choisi" : "",
+  ].filter(Boolean);
+  const parts = [e.ref, roleOf(e) + (states.length ? ` (${states.join(", ")})` : ""), e.name || "(sans nom)"];
   if (e.value) parts.push(`valeur : « ${e.value} »`);
   if (e.href && !e.href.startsWith("javascript:")) parts.push(`→ ${e.href.slice(0, 120)}`);
   return parts.join(" · ");
@@ -147,16 +164,23 @@ export function describeElement(e: ElementInfo): string {
 
 export function formatView(v: PageView): string {
   const els = v.elements.map(describeElement).join("\n");
-  return [`Page : ${v.title || "(sans titre)"} — ${v.url}`, NOT_INSTRUCTIONS, "", "Éléments (réf · type · nom) :", els || "(aucun)", "", "Texte visible :", v.text || "(vide)"].join("\n");
+  const modal = v.modal ? [`Une fenêtre (modale) est ouverte : « ${v.modal} ». Seuls ses éléments sont listés ; ferme-la (bouton, ou browser_key Escape) pour revenir à la page.`] : [];
+  const more = v.more ? [`… et ${v.more} autres éléments non listés (plafond atteint). Cherche ce qu'il te faut dans le texte, ou fais défiler et relis.`] : [];
+  return [`Page : ${v.title || "(sans titre)"} — ${v.url}`, NOT_INSTRUCTIONS, ...modal, "", "Éléments (réf · type · nom) :", els || "(aucun)", ...more, "", "Texte visible :", v.text || "(vide)"].join("\n");
 }
 
 /** Pourquoi cette action demande l'accord de l'utilisateur (null : elle est libre). */
-export function needsApproval(action: BrowserAction, el: ElementInfo | undefined, args: { submit?: boolean }): string | null {
+export function needsApproval(action: BrowserAction, el: ElementInfo | undefined, args: { submit?: boolean; key?: string }): string | null {
   if (action === "click" && el) {
     if (el.submits) return "envoie un formulaire";
     if (SENSITIVE.test(el.name)) return "action qui engage";
   }
   if (action === "type" && args.submit) return "envoie un formulaire";
+  if (action === "press") {
+    // Entrée valide souvent un formulaire, même sans bouton visé ; Espace sur un bouton le clique.
+    if (args.key === "Enter") return "peut envoyer un formulaire";
+    if (args.key === "Space" && el && (el.submits || SENSITIVE.test(el.name))) return el.submits ? "envoie un formulaire" : "action qui engage";
+  }
   return null;
 }
 
@@ -412,13 +436,17 @@ export class BrowserService {
   }
 
   /** Une action d'un agent. Rend un texte pour l'agent ; ne lève pas d'erreur pour un refus. */
-  async act(taskId: number, action: BrowserAction, args: { url?: string; ref?: string; text?: string; submit?: boolean; value?: string; direction?: "down" | "up" }): Promise<string> {
+  async act(
+    taskId: number,
+    action: BrowserAction,
+    args: { url?: string; ref?: string; text?: string; submit?: boolean; slowly?: boolean; value?: string; direction?: "down" | "up"; key?: string; seconds?: number; tab?: string },
+  ): Promise<string> {
     // Pendant que tu te connectes à un site (vue distante), l'agent ne touche pas au navigateur.
     if (this.remoteActive()) return "Charles utilise le navigateur en ce moment (il se connecte à un site). Réessaie dans quelques minutes, ou fais sans.";
     let release = await this.lock();
     try {
       const d = this.deps.driver;
-      if (!d.available()) return "Le navigateur n'est pas disponible : Google Chrome est introuvable sur ce Mac.";
+      if (!d.available()) return d.unavailable?.() ?? "Le navigateur n'est pas disponible : Google Chrome est introuvable sur ce Mac.";
       // Une action (clic/touche) d'une autre tâche attend l'accord de Charles : on ne bouge pas la page sous elle.
       if (this.reserved !== null && this.reserved.taskId !== taskId && this.deps.taskAlive(this.reserved.taskId)) {
         return `Le navigateur est réservé par la tâche #${this.reserved.taskId} (action en attente de l'accord de Charles). Réessaie plus tard.`;
@@ -474,18 +502,76 @@ export class BrowserService {
             if (!this.last && !d.running()) return "Aucune page ouverte : commence par browser_open.";
             this.lastAction = "lit la page";
             break;
-          case "scroll":
-            await d.scroll(args.direction === "up" ? "up" : "down");
+          case "scroll": {
+            let ref: string | undefined;
+            if (args.ref) {
+              const el = find();
+              if (typeof el === "string") return el;
+              ref = el.ref;
+            }
+            await d.scroll(args.direction === "up" ? "up" : "down", ref);
             this.lastAction = "fait défiler";
             break;
+          }
+          case "hover": {
+            const el = find();
+            if (typeof el === "string") return el;
+            if (!d.hover) return "Le survol n'est pas disponible avec ce navigateur.";
+            await d.hover(el.ref);
+            this.lastAction = `survole « ${el.name || el.ref} »`;
+            break;
+          }
+          case "wait": {
+            const text = (args.text ?? "").trim();
+            if (!text) return "Dis quel texte attendre.";
+            if (!d.waitForText) return "L'attente n'est pas disponible avec ce navigateur.";
+            const ms = Math.min(Math.max(Number(args.seconds) || 10, 1), 30) * 1000;
+            const found = await d.waitForText(text, ms);
+            if (!found) note = `« ${text} » n'est pas apparu en ${ms / 1000} s. `;
+            this.lastAction = "attend la page";
+            break;
+          }
+          case "tabs":
+          case "switch_tab":
+          case "close_tab": {
+            if (!d.listTabs) return "La liste des onglets n'est pas disponible avec ce navigateur.";
+            if (action === "switch_tab" || action === "close_tab") {
+              const id = String(args.tab ?? "");
+              const tab = (await d.listTabs()).find((t) => t.id === id);
+              if (!tab) return `Onglet « ${id} » introuvable : liste les onglets (browser_tabs).`;
+              if (action === "switch_tab") {
+                const rule = blockedRule(tab.url);
+                if (rule) return blockedText(rule);
+                await d.switchTab!(id);
+                this.lastAction = "change d'onglet";
+              } else {
+                await d.closeTab!(id);
+                this.lastAction = "ferme un onglet";
+              }
+            }
+            const tabs = await d.listTabs();
+            // Un onglet sensible n'est désigné que par son domaine : ni titre, ni chemin.
+            const list = tabs.map((t) => {
+              const rule = blockedRule(t.url);
+              return `${t.id}${t.active ? " (actif)" : ""} · ${rule ? `site sensible (${describeRule(rule)}) : je n'y touche pas` : `${t.title || "(sans titre)"} — ${redactUrl(t.url)}`}`;
+            });
+            note = `Onglets :\n${list.join("\n") || "(aucun)"}\n\n`;
+            if (action === "tabs") this.lastAction = "liste les onglets";
+            break;
+          }
           case "back":
             await d.back();
             this.lastAction = "revient en arrière";
             break;
           case "click":
           case "type":
-          case "select": {
-            const el = find();
+          case "select":
+          case "press": {
+            if (action === "press" && !PAGE_KEYS.includes(args.key as PageKey)) return `Touche refusée : ${PAGE_KEYS.join(", ")}.`;
+            if (action === "press" && !d.key) return "Les touches ne sont pas disponibles avec ce navigateur.";
+            // Une touche sans élément visé : elle va là où est le focus. Le reste vise un élément.
+            const el: ElementInfo | string =
+              action === "press" && !args.ref ? { ref: "", tag: "page", role: "", name: "élément actif de la page", type: "", href: null, submits: false, secret: false, disabled: false } : find();
             if (typeof el === "string") return el;
             if (el.disabled) return `« ${el.name} » est désactivé sur la page.`;
             const target = el.href ? blockedRule(el.href) : null;
@@ -501,7 +587,9 @@ export class BrowserService {
               const what =
                 action === "click"
                   ? `cliquer « ${el.name || el.ref} »`
-                  : `écrire « ${(args.text ?? "").slice(0, 300)} » dans « ${el.name || el.ref} » puis valider (Entrée)`;
+                  : action === "press"
+                    ? `appuyer sur ${args.key} dans « ${el.name || el.ref} »`
+                    : `écrire « ${(args.text ?? "").slice(0, 300)} » dans « ${el.name || el.ref} » puis valider (Entrée)`;
               const page = this.last?.url ?? "";
               const before = formState(this.last);
               // Pendant que l'utilisateur décide, le navigateur reste libre (il peut l'afficher pour regarder).
@@ -518,7 +606,8 @@ export class BrowserService {
                 return lockedText(opened.rule);
               }
               await this.capture();
-              const same = this.last?.url === page ? this.last.elements.find((e) => e.tag === el.tag && e.name === el.name && e.submits === el.submits) : undefined;
+              const same =
+                this.last?.url !== page ? undefined : el.tag === "page" ? el : this.last.elements.find((e) => e.tag === el.tag && e.name === el.name && e.submits === el.submits);
               // L'utilisateur a validé une page précise : si elle a changé (rechargée, champs modifiés), on n'envoie rien.
               if (!same || formState(this.last) !== before) {
                 this.reloaded = false;
@@ -531,9 +620,13 @@ export class BrowserService {
               await d.click(chosen.ref);
               this.lastAction = `clique « ${el.name || el.ref} »`;
             } else if (action === "type") {
-              await d.fill(chosen.ref, args.text ?? "");
+              if (args.slowly && d.typeSlowly) await d.typeSlowly(chosen.ref, args.text ?? "");
+              else await d.fill(chosen.ref, args.text ?? "");
               if (args.submit) await d.press(chosen.ref, "Enter");
               this.lastAction = `remplit « ${el.name || el.ref} »`;
+            } else if (action === "press") {
+              await d.key!(args.key as PageKey, chosen.ref || undefined);
+              this.lastAction = `appuie sur ${args.key}`;
             } else {
               await d.select(chosen.ref, args.value ?? "");
               this.lastAction = `choisit « ${args.value} »`;
@@ -618,7 +711,7 @@ export class BrowserService {
     let release = await this.lock();
     try {
       const d = this.deps.driver;
-      if (!d.available()) return fail("Le navigateur n'est pas disponible : Google Chrome est introuvable sur ce Mac.");
+      if (!d.available()) return fail(d.unavailable?.() ?? "Le navigateur n'est pas disponible : Google Chrome est introuvable sur ce Mac.");
       if (!d.clickAt || !d.pressKey) return fail("Ce navigateur ne permet pas le mode vision.");
       // Une action d'une autre tâche attend l'accord de Charles : on ne bouge rien sous elle (réservation non expirante).
       if (this.reserved !== null && this.reserved.taskId !== taskId && this.deps.taskAlive(this.reserved.taskId)) {
@@ -827,7 +920,7 @@ export class BrowserService {
         this.changed();
         return;
       }
-      if (!d.available()) throw new Error("Google Chrome est introuvable sur cette machine.");
+      if (!d.available()) throw new Error(d.unavailable?.() ?? "Google Chrome est introuvable sur cette machine.");
       if (r.action !== "start" && !this.remoteActive()) throw new Error("La vue distante est fermée : rouvre-la.");
       if (!d.clickAt || !d.typeText || !d.pressKey) throw new Error("Ce navigateur ne permet pas la vue distante.");
       // Charles reprend la main : toute capture « vision » est invalidée AVANT la moindre mutation, même si elle échoue.

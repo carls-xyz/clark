@@ -320,6 +320,7 @@ function renderIMessagePlugin() {
 function renderBrowserPlugin() {
   const b = state.browser;
   if (!b) return "";
+  if (b.mode === "perso" && !b.available) return "";
   if (!b.available) return plugin("Navigateur de Clark", "off", "Clark ouvre des pages, remplit des formulaires et utilise tes comptes, dans un Chrome à lui.", `<p class="quiet">Google Chrome est introuvable sur cette machine (sur Linux : <code>CLARK_BROWSER_EXECUTABLE</code>).</p>`);
   const where = b.running ? `${b.visible ? "Affiché" : "En arrière-plan"}${b.url && b.url !== "about:blank" ? ` · ${esc(hostOf(b.url))}` : ""}` : "Fermé (il s'ouvre quand Clark en a besoin)";
   const shot = b.running && b.shotAt ? `<img class="browser-shot" src="/api/browser/screenshot?t=${b.shotAt}" alt="Ce que voit le navigateur de Clark${b.title ? ` : ${esc(b.title)}` : ""}" />` : "";
@@ -339,6 +340,63 @@ function renderBrowserPlugin() {
     <p class="inline-error" id="browser-error" role="alert" hidden></p>`,
   );
 }
+
+/**
+ * Ton Chrome, par l'extension Clark : l'état du lien, le jeton à coller, et le choix du navigateur de l'agent.
+ * Le jeton n'est demandé au serveur qu'au clic (il ne part pas dans l'état poussé à l'interface).
+ */
+function renderExtensionPlugin() {
+  const b = state.browser;
+  if (!b) return "";
+  const ext = b.extension;
+  const perso = b.mode === "perso";
+  const linked = ext?.connected;
+  const steps = `<ol class="quiet">
+      <li>Dans Chrome, ouvre <code>chrome://extensions</code> et active le mode développeur.</li>
+      <li>« Charger l'extension non empaquetée » : choisis le dossier <code>extension</code> de Clark.</li>
+      <li>Clique l'icône Clark dans la barre de Chrome et colle le jeton ci-dessous.</li>
+    </ol>`;
+  return plugin(
+    "Ton Chrome",
+    linked ? "on" : "off",
+    "Clark agit dans ses propres onglets de ton Chrome (groupe « Clark »), où tu es déjà connecté : pas de profil à part, pas de blocage « robot ». Mêmes règles : accord pour tout ce qui envoie, sites sensibles fermés, jamais de mot de passe, de carte ni de code. Chrome affiche une barre « Clark a commencé à déboguer » sur ses onglets : la fermer lui retire l'onglet.",
+    `<p class="quiet">${linked ? `Extension reliée${ext.version ? ` (version ${esc(ext.version)})` : ""}.` : "Extension pas reliée."} ${perso ? "L'agent utilise ton Chrome." : "L'agent utilise encore le Chrome de Clark."}</p>
+    ${linked ? "" : steps}
+    <p class="quiet" id="extension-token" hidden></p>
+    <div class="card-actions">
+      <button type="button" class="btn secondary" data-extension="token">Afficher le jeton</button>
+      ${perso ? `<button type="button" class="btn ghost" data-extension="clark">Revenir au Chrome de Clark</button>` : `<button type="button" class="btn secondary" data-extension="perso">Utiliser ton Chrome</button>`}
+      <button type="button" class="btn ghost" data-extension="renew">Nouveau jeton</button>
+    </div>
+    <p class="inline-error" id="extension-error" role="alert" hidden></p>`,
+  );
+}
+
+side.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-extension]");
+  if (!b) return;
+  const action = b.dataset.extension;
+  const error = $("#extension-error");
+  if (action === "renew" && !(await ask("Nouveau jeton pour l'extension ?", "L'extension installée perd l'accès : il faudra coller le nouveau jeton dans son réglage.", "Changer"))) return;
+  if (action === "perso" && !(await ask("Laisser Clark agir dans ton Chrome ?", "Il ouvre ses propres onglets dans ton Chrome, où tu es connecté à tes comptes. Il ne touche pas à tes onglets ; tout ce qui envoie attend ton accord ; banques, mots de passe et comptes Apple/Google/Microsoft lui restent fermés.", "Utiliser mon Chrome"))) return;
+  b.disabled = true;
+  try {
+    if (action === "token" || action === "renew") {
+      const data = action === "renew" ? await post("/api/extension", { action: "renew" }) : await (await fetch("/api/extension")).json();
+      const box = $("#extension-token");
+      box.innerHTML = `Jeton : <code>${esc(data.token)}</code>`;
+      box.hidden = false;
+    } else await post("/api/settings", { key: "browserMode", value: action });
+    if (error) error.hidden = true;
+  } catch (err) {
+    if (error) {
+      error.textContent = err.message;
+      error.hidden = false;
+    }
+  } finally {
+    b.disabled = false;
+  }
+});
 
 // Pendant qu'une tâche navigue : sa capture en direct au-dessus du fil (reconstruite seulement si elle change).
 let browserLiveKey = "";
@@ -469,6 +527,7 @@ function buildPlugins() {
       ${renderObsidianPlugin()}
       ${renderIMessagePlugin()}
       ${renderBrowserPlugin()}
+      ${renderExtensionPlugin()}
       ${plugin("Réseaux sociaux", "built", "Clark monte des vidéos verticales pour TikTok à partir de tes clips, sur ton Mac. Tu publies toi-même dans TikTok.")}
       ${notify}
     </div>`,

@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Clark",
+  "version": "0.1.0",
+  "description": "Laisse Clark agir dans ses propres onglets de ce Chrome, avec ton accord pour tout ce qui envoie.",
+  "minimum_chrome_version": "120",
+  "permissions": ["debugger", "tabs", "tabGroups", "storage", "alarms"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Clark", "default_popup": "options.html" },
+  "options_page": "options.html"
+}
