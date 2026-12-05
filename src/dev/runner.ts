@@ -4,7 +4,8 @@ import { chooseForTier } from "../core/agent-tier.ts";
 import { stepView } from "../tasks/journal.ts";
 import type { Access } from "../policy/permissions.ts";
 import { doneAccepting, startAccepting } from "./accepting.ts";
-import { announceDev, crossReview } from "./binome.ts";
+import { announceDev, crossReview, otherEngine } from "./binome.ts";
+import { autoAccept } from "./code-autonomy.ts";
 import { autopilotReady, isAutopilot } from "./autopilot.ts";
 import { integrateGroup, openPullRequest, prDraft } from "./groups.ts";
 import { spawn } from "node:child_process";
@@ -172,6 +173,13 @@ export function startDevTask(
   if (input.compareWith) {
     store.dev.update(id, { compare_with: input.compareWith });
     store.dev.update(input.compareWith, { compare_with: id });
+  }
+  // Autonomie « Tâches de code » : Clark n'accepte seul qu'une version relue. Hors binôme et comparaison,
+  // l'autre moteur la relit avant (relecture croisée), s'il est connecté.
+  const made = store.dev.get(id)!;
+  if (autoAccept() && !made.duo && !made.compare_with && !made.reviewer && hub.canRun("claude") && hub.canRun("codex")) {
+    const author = ((made.engine as EngineName | null) ?? hub.deps.config.engine) as EngineName;
+    store.dev.update(id, { reviewer: otherEngine(author) });
   }
   if (!input.waiting) void prepareAndRun(hub, id);
   return { ok: true, id };
@@ -1473,4 +1481,4 @@ async function warnConflicts(hub: Hub, id: number) {
 }
 
 /** Ce dont le binôme en relais a besoin du runner (passé en argument : pas d'import circulaire). */
-const duoDeps: DuoDeps = { runTurn, runTests: runDevTests, patchOf: devPatch };
+const duoDeps: DuoDeps = { runTurn, runTests: runDevTests, patchOf: devPatch, ready: (hub, id) => pilot(hub, id) };
