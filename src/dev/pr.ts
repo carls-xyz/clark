@@ -6,6 +6,7 @@ import { git } from "./git.ts";
 import { addPrComments } from "./thread.ts";
 import { startDevTask } from "./runner.ts";
 import { once } from "./in-flight.ts";
+import { AUTO_REPAIRS, autoRepair } from "./code-autonomy.ts";
 
 const run = promisify(execFile);
 const ghBin = () => process.env.CLARK_GH_BIN?.trim() || "gh";
@@ -227,13 +228,78 @@ export async function refreshPr(hub: Hub, ref: Ref, opts: { notify?: boolean; au
     const name = ref.kind === "task" ? `tâche dev #${ref.id}` : `groupe dev #${ref.id}`;
     await hub.post(OWNER_CHAT, `PR #${next.number ?? "?"} (${found.project.name}, ${name}) : ${changes.join(" ; ")}.`, "system", "pr");
   }
-  // Fusion automatique (réglage du projet) : dès que rien ne l'empêche, CI finie comprise.
-  if (opts.autoMerge !== false && found.project.auto_merge === "on" && !mergeBlocker(next, { auto: true, followUpOpen: followUpOpen(hub, ref) })) {
+  // Autonomie « Tâches de code » sur « tout » : une CI rouge, un conflit ou des changements demandés se
+  // réparent seuls (une tâche de suivi sur la branche de la PR, acceptée seule si relue et verte).
+  if (opts.autoMerge !== false && next.state === "OPEN" && autoRepair() && (await autoRepairPr(hub, ref, next, found.project.name))) return next;
+  // Fusion automatique (réglage du projet, ou autonomie « tout ») : dès que rien ne l'empêche, CI finie comprise.
+  // Jamais une PR marquée « ⚠️ Sensible » (auto-amélioration qui touche aux accords ou aux permissions).
+  const autoMerge = found.project.auto_merge === "on" || autoRepair();
+  if (opts.autoMerge !== false && autoMerge && !mergeBlocker(next, { auto: true, followUpOpen: followUpOpen(hub, ref) })) {
+    if (await sensitivePr(hub, ref, next.head)) {
+      await tellOnce(hub, `sensible:${ref.kind}:${ref.id}:${next.head}`, `PR #${next.number ?? "?"} (${found.project.name}) prête, mais marquée « Sensible » : je ne la fusionne pas seul. À toi de la relire et de la fusionner.`);
+      return next;
+    }
     const r = await mergePr(hub, ref, "auto");
     if (r !== "missing" && "error" in r) await hub.post(OWNER_CHAT, `Fusion automatique de la PR #${next.number ?? "?"} (${found.project.name}) impossible : ${r.error}`, "system", "pr");
     return (locate(hub, ref)?.status as PrStatus | null) ?? next;
   }
   return next;
+}
+
+const told = new Set<string>();
+/** Un message qu'on ne répète pas à chaque relecture de la PR (toutes les 3 minutes). */
+async function tellOnce(hub: Hub, key: string, text: string) {
+  if (told.has(key)) return;
+  told.add(key);
+  await hub.post(OWNER_CHAT, text, "system", "pr");
+}
+
+const sensitiveSeen = new Map<string, boolean>();
+/** La PR porte la mention « ⚠️ Sensible » (auto-amélioration touchant aux accords, permissions, sites sensibles). */
+export async function sensitivePr(hub: Hub, ref: Ref, head: string | null | undefined): Promise<boolean> {
+  const key = `${ref.kind}:${ref.id}:${head ?? ""}`;
+  if (sensitiveSeen.has(key)) return sensitiveSeen.get(key)!;
+  const { prDraft } = await import("./groups.ts");
+  let flagged = false;
+  try {
+    flagged = Boolean(prDraft(hub, ref.kind, ref.id)?.body.startsWith("⚠️ Sensible :"));
+  } catch {
+    flagged = true; // illisible : prudence, Charles fusionne
+  }
+  sensitiveSeen.set(key, flagged);
+  return flagged;
+}
+
+const REPAIR_TITLE: Record<PrFix, string> = { ci: "Corrige la CI", conflict: "Résous le conflit", review: "Traite la review" };
+const REPAIR_WHY: Record<PrFix, string> = { ci: "la CI est rouge", conflict: "elle est en conflit avec sa base", review: "des changements sont demandés en relecture" };
+const bot = (author: string) => /\[bot\]$|^(vercel|github-actions|dependabot|netlify|codecov)\b/i.test(author);
+
+/**
+ * Ce qu'il faut réparer sur une PR ouverte, dans l'ordre : le conflit, la CI (une fois finie), les
+ * changements demandés en relecture (avec des commentaires pas encore traités, d'une personne).
+ */
+export function repairNeeded(st: PrStatus): PrFix | null {
+  if (st.state !== "OPEN" || st.draft) return null;
+  if (st.mergeable === "CONFLICTING") return "conflict";
+  if (failing(st).length && !st.checks.some((c) => c.state === "pending")) return "ci";
+  if (st.reviewDecision === "CHANGES_REQUESTED" && st.comments.some((c) => c.body.trim() && !bot(c.author) && !st.seen.includes(c.id))) return "review";
+  return null;
+}
+
+/** Lance la réparation (true) ; au-delà de AUTO_REPAIRS essais du même genre, rend la main à Charles. */
+async function autoRepairPr(hub: Hub, ref: Ref, st: PrStatus, project: string): Promise<boolean> {
+  const what = repairNeeded(st);
+  if (!what || followUpOpen(hub, ref)) return false;
+  const tries = hub.deps.store.dev.followUps(`${ref.kind}:${ref.id}`).filter((t) => t.title.startsWith(REPAIR_TITLE[what])).length;
+  const name = `PR #${st.number ?? "?"} (${project})`;
+  if (tries >= AUTO_REPAIRS) {
+    await tellOnce(hub, `repair-max:${ref.kind}:${ref.id}:${what}:${st.head}`, `${name} : ${REPAIR_WHY[what]}, et j'ai déjà essayé ${tries} fois de la réparer. Je m'arrête là : à toi de regarder.`);
+    return false;
+  }
+  const r = await fixPr(hub, ref, what);
+  if (r === "missing" || "error" in r) return false;
+  await hub.post(OWNER_CHAT, `${name} : ${REPAIR_WHY[what]}. Je la répare seul (tâche dev #${r.id}, essai ${tries + 1} sur ${AUTO_REPAIRS}) ; relue et verte, la correction sera poussée sur la PR.`, "system", "pr");
+  return true;
 }
 
 /** L'utilisateur a lu les commentaires : ils ne comptent plus comme nouveaux. */
