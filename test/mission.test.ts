@@ -331,3 +331,17 @@ test("tâche acceptée d'un groupe fini : la discussion la rouvre ; groupe encor
   assert.match((r as { error: string }).error, /groupe encore en cours/);
   assert.equal(store.dev.get(busy)!.status, "accepted");
 });
+
+test("tâche de suivi d'une PR : l'état de la PR est lu sur la tâche qui la porte", async () => {
+  const { hub, store } = setup();
+  const p = (await addProject(hub, { name: "suivi", path: repo("suivi"), testCommand: "true" })) as any;
+  const url = "https://github.com/demo/x/pull/3";
+  const owner = store.dev.create({ projectId: p.id, title: "Projets", instruction: "Projets", engine: null, branch: "clark/projets", worktree: join(root, "o"), status: "accepted" });
+  store.db.prepare("UPDATE dev_tasks SET pr_url = ?, pr_status = ? WHERE id = ?").run(url, JSON.stringify({ state: "OPEN", draft: false, number: 3, branch: "clark/projets", reviewDecision: "APPROVED", mergeable: "MERGEABLE", checks: [{ name: "ci", state: "success" }], comments: [], seen: [], head: "abc" }), owner);
+  const fix = store.dev.create({ projectId: p.id, title: "Résous le conflit de la PR #3", instruction: "Résous le conflit", engine: null, branch: "clark/projets", worktree: join(root, "f"), status: "review" });
+  store.db.prepare("UPDATE dev_tasks SET pr_url = ?, pr_of = ?, diff_stat = ?, tests = ? WHERE id = ?").run(url, `task:${owner}`, JSON.stringify({ files: [{ path: "a" }], added: 1, removed: 0 }), JSON.stringify({ ok: true }), fix);
+  const s = missionState(hub, store.dev.get(fix)!);
+  assert.doesNotMatch(s.todo.join(), /état pas encore lu/);
+  assert.ok(s.done.some((x) => /^PR : /.test(x)), s.done.join(" | "));
+  assert.equal(s.verdict, "terminé");
+});
