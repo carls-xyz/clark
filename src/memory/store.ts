@@ -383,8 +383,15 @@ export class Store {
     return ok;
   }
 
-  /** Recherche plein texte, classée par pertinence puis importance. */
-  recall(query: string, limit = 8): Memory[] {
+  /** Un souvenir archivé ou remplacé redevient en vigueur (annulation d'une décision de Clark). */
+  restore(id: number): boolean {
+    const r = this.db.prepare("UPDATE memories SET archived = 0, status = 'confirmed' WHERE id = ? AND status IN ('confirmed', 'superseded')").run(id);
+    if (r.changes) this.emit("changed");
+    return r.changes > 0;
+  }
+
+  /** Recherche plein texte, classée par pertinence puis importance. touch : compter l'usage (pas pour un rappel automatique). */
+  recall(query: string, limit = 8, opts: { touch?: boolean } = {}): Memory[] {
     const match = toFtsQuery(query);
     if (!match) return this.top(limit);
     const rows = this.db
@@ -395,7 +402,7 @@ export class Store {
          LIMIT ?`,
       )
       .all(match, limit) as Memory[];
-    this.touch(rows.map((r) => r.id));
+    if (opts.touch !== false) this.touch(rows.map((r) => r.id));
     return rows;
   }
 

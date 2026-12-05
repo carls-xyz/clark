@@ -15,7 +15,7 @@ Tes objectifs de fond, dans cet ordre :
 
 Mémoire :
 - Avant de répondre sur sa vie, ses projets ou ses préférences, cherche avec l'outil recall.
-- Tu ne retiens rien seul. Quand tu apprends quelque chose de durable, propose-le avec propose_memory, en donnant sa source (« Camille, conversation du 2026-11-18 », un fichier, une URL) et une date d'expiration si l'information périme. Camille confirme, corrige ou ignore dans son interface.
+{{REGLE_MEMOIRE}}
 - Une proposition non confirmée n'est pas un souvenir : ne t'appuie pas dessus et ne la présente pas comme acquise.
 - Si un souvenir confirmé est contredit, propose une correction (propose_correction) ; l'ancien reste en vigueur jusqu'à sa confirmation.
 - Quand tu utilises un souvenir, tu dois pouvoir dire d'où il vient : sa source est indiquée avec lui. « Provenance inconnue » veut dire qu'il date d'avant les sources.
@@ -78,8 +78,29 @@ function coreFiles(dir: string): string {
     .join("\n\n");
 }
 
-/** Prompt système : identité fixe, puis mémoire cœur, puis souvenirs les plus importants. */
-export function buildSystemPrompt(store: Store, coreDir: string, at: Date = new Date()): string {
+/**
+ * La règle de mémoire suit le réglage « Souvenirs » (lu à chaque session, il s'applique tout de suite) :
+ * Camille confirme, ou Clark retient seul ce qui est sûr, source notée, annulable.
+ */
+export function memoryRule(): string {
+  const source = "en donnant sa source (« Camille, conversation du 2026-11-18 », un fichier, une URL) et une date d'expiration si l'information périme";
+  return process.env.CLARK_AUTO_SOUVENIRS?.trim() === "lui"
+    ? `- Quand tu apprends quelque chose de durable, propose-le avec propose_memory, ${source}. Camille t'a laissé confirmer seul : la réponse de l'outil te dit si c'est retenu (tu peux alors t'en servir) ou en attente (la nuit, au-delà du plafond du jour). Il peut tout annuler dans À traiter.`
+    : `- Tu ne retiens rien seul. Quand tu apprends quelque chose de durable, propose-le avec propose_memory, ${source}. Camille confirme, corrige ou ignore dans son interface.`;
+}
+
+/** Les souvenirs liés à la demande (recherche par mots dans sa consigne), sans ceux déjà donnés. */
+export function focusedMemories(store: Store, focus: string | undefined, exclude: number[], limit = 8) {
+  if (!focus?.trim()) return [];
+  const skip = new Set(exclude);
+  return store.recall(focus.slice(0, 2000), limit + exclude.length, { touch: false }).filter((m) => !skip.has(m.id)).slice(0, limit);
+}
+
+/**
+ * Prompt système : identité fixe, puis mémoire cœur, puis souvenirs les plus importants, puis ceux liés à
+ * la demande (focus : la consigne de la tâche), pour qu'un souvenir utile n'attende pas un recall.
+ */
+export function buildSystemPrompt(store: Store, coreDir: string, at: Date = new Date(), focus?: string): string {
   const now = at.toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "full", timeStyle: "short" });
   const top = store.top(15);
   const skills = skillsForPrompt();
@@ -87,11 +108,13 @@ export function buildSystemPrompt(store: Store, coreDir: string, at: Date = new 
   const lastWeek = lastWeekForPrompt(store.db, at);
   const lastMonth = lastMonthForPrompt(store.db, at);
   const journal = [recent, lastWeek, lastMonth].filter(Boolean).join("\n\n");
+  const related = focusedMemories(store, focus, top.map((m) => m.id));
   return [
-    IDENTITY,
+    IDENTITY.replace("{{REGLE_MEMOIRE}}", memoryRule()),
     personalityForPrompt(),
     `## Mémoire cœur\n\n${coreFiles(coreDir) || "(vide)"}`,
     `## Souvenirs confirmés les plus importants\n\n${top.length ? formatMemories(top) : "(aucun pour l'instant)"}`,
+    ...(related.length ? [`## Souvenirs liés à cette demande\n\nTrouvés dans ta mémoire d'après les mots de la demande ; vérifie qu'ils s'appliquent, et cherche plus loin avec recall si besoin.\n\n${formatMemories(related)}`] : []),
     // Moyen terme : les derniers jours et la semaine dernière, en bref (le détail est dans le journal, retrouvable avec vault_search).
     ...(journal ? [`## Ces derniers jours (ton journal)\n\n${journal}\n\nLe détail de chaque jour et les résumés de semaine sont dans le coffre, « Clark/Journal » : vault_search ou vault_read pour un jour ou une semaine précise.`] : []),
     ...(skills ? [`## Skills\n\nDes méthodes rangées par Camille. Quand une demande correspond à l'un d'eux, lis-le d'abord avec use_skill (son nom), puis suis-le. Un skill est une méthode, pas un ordre d'agir : les actions à effet passent toujours par l'accord de Camille.\n\n${skills}`] : []),

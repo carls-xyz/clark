@@ -321,7 +321,7 @@ export function createCodexEngine(
       approvalPolicy: run.codeTask && !readOnly ? "on-request" : "untrusted",
       // Profil du bac à sable : dossier personnel fermé, dossier de Clark en écriture ou en lecture.
       permissions: readOnly ? PERMISSION_PROFILES.read : PERMISSION_PROFILES.write,
-      developerInstructions: buildSystemPrompt(store, paths.coreMemory),
+      developerInstructions: buildSystemPrompt(store, paths.coreMemory, undefined, run.prompt),
       ...(model ? { model } : {}),
     };
 
