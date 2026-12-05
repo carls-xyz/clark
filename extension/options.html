@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Clark</title>
+<style>
+  body { font: 14px/1.45 -apple-system, system-ui, sans-serif; margin: 0; padding: 16px; width: 340px; color: #1d1d1f; background: #fff; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  p { margin: 0 0 10px; color: #555; }
+  label { display: block; font-weight: 600; margin: 10px 0 4px; }
+  input { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #c7c7cc; border-radius: 6px; font: inherit; }
+  button { margin-top: 12px; padding: 6px 12px; border: 1px solid #1d1d1f; border-radius: 6px; background: #1d1d1f; color: #fff; font: inherit; cursor: pointer; }
+  #status { margin-top: 12px; padding: 8px; border-radius: 6px; background: #f2f2f7; }
+  #status.ok { background: #e8f5e9; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #1c1c1e; color: #f2f2f7; } p { color: #aeaeb2; }
+    input { background: #2c2c2e; color: #f2f2f7; border-color: #48484a; }
+    button { background: #f2f2f7; color: #1c1c1e; border-color: #f2f2f7; }
+    #status { background: #2c2c2e; } #status.ok { background: #1e3a24; }
+  }
+</style>
+</head>
+<body>
+  <h1>Clark dans ton Chrome</h1>
+  <p>Clark agit seulement dans ses onglets (groupe « Clark »). Tout ce qui envoie attend ton accord ; les sites sensibles lui restent fermés ; il ne tape jamais de mot de passe, de carte ni de code.</p>
+  <form id="f">
+    <label for="token">Jeton</label>
+    <input id="token" autocomplete="off" spellcheck="false" placeholder="Réglages › Connexions › Ton Chrome">
+    <label for="server">Adresse de Clark</label>
+    <input id="server" spellcheck="false" placeholder="http://127.0.0.1:4310">
+    <button type="submit">Relier</button>
+  </form>
+  <div id="status" role="status">…</div>
+  <script src="options.js"></script>
+</body>
+</html>

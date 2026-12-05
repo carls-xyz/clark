@@ -29,7 +29,7 @@ import { startTopics, topicsOf } from "./obsidian/topics.ts";
 import { startWorktreeSweep } from "./dev/cleanup.ts";
 import type { Quota } from "./engines/quota.ts";
 import { createTelegram } from "./gateway/telegram.ts";
-import { ChromeDriver } from "./browser/driver.ts";
+import { defaultDriver, extensionBridge } from "./browser/extension.ts";
 import { BrowserService, setBrowser } from "./browser/service.ts";
 import { MacMessages } from "./imessage/backend.ts";
 import { MessagesService, setMessages } from "./imessage/service.ts";
@@ -140,7 +140,8 @@ onClaudeLimit((info) => {
 });
 // Le navigateur de Clark : un seul, tenu ici, pour les deux moteurs (Codex passe par l'adresse interne).
 const browser = new BrowserService({
-  driver: new ChromeDriver(),
+  // Le Chrome de Clark (profil à part) ou ton Chrome par l'extension, selon le réglage « Navigateur ».
+  driver: defaultDriver(),
   approve: (taskId, req) => hub.approveTaskOutcome(taskId, req),
   taskAlive: (id) => !wasStopped(id) && ["queued", "running"].includes(journal.get(id)?.status ?? ""),
   readOnly: (id) => journal.get(id)?.access !== "write",
@@ -292,6 +293,7 @@ const web = await startWeb(hub, {
   },
   port: config.webPort,
   browser,
+  extension: extensionBridge(),
   messages,
   plugins,
   settings,
