@@ -258,7 +258,7 @@ const terminalWatch = setInterval(() => {
     if (announced.has(r.id)) continue;
     announced.add(r.id);
     // Une note dans le fil (et sur Telegram, pour prévenir) ; le bouton Lancer n'existe que sur le Mac.
-    void hub.post(OWNER_CHAT, `Je propose de lancer dans ton Terminal : ${r.command}\nDossier : ${r.cwd}${r.reason ? `\nPourquoi : ${r.reason}` : ""}\nÀ valider dans Terminal, sur ton Mac.`, "system", "approval");
+    void hub.post(OWNER_CHAT, `Je propose de lancer dans ton Terminal : ${r.command}\nDossier : ${r.cwd}${r.reason ? `\nPourquoi : ${r.reason}` : ""}\nBouton Lancer dans le panneau Terminal de l'interface, sur ton Mac (pas dans cette conversation).`, "system", "approval");
   }
 }, 1000);
 terminalWatch.unref();
