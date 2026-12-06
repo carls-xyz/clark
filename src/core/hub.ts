@@ -308,7 +308,7 @@ export function createHub(
   const say = async (chatId: number, text: string, role: Exclude<Role, "user"> = "clark", taskId?: number, kind?: NotifyKind, agent?: string | null, improvement?: ImprovementNotice) => {
     const m = conversation.add({ chatId, role, text, taskId, kind: kind ?? (role === "clark" ? "reply" : "system"), agent: agent ?? null });
     // Ta conversation seulement : les fils des objectifs et du dev restent dans l'interface.
-    await each((c) => c.deliver?.(m, improvement), (m.kind ?? "system") as NotifyKind, chatId === OWNER_CHAT ? text : undefined);
+    await each((c) => c.deliver?.(m, improvement), (m.kind ?? "system") as NotifyKind, chatId === OWNER_CHAT ? m.text : undefined);
   };
 
   /**
