@@ -25,6 +25,7 @@ import { listSkills, readSkill } from "../skills/library.ts";
 import { PAGE_KEYS } from "../browser/driver.ts";
 import { BROWSER_WRITES, readOnlyOpenRefusal, VISION_KEYS, VISION_WRITES, localBrowser, type BrowserAction, type VisionAction } from "../browser/service.ts";
 import { localMessages, NO_ACCESS } from "../imessage/service.ts";
+import { cardText, clarkDecisionReply, localTriage, NO_ACCORD_REPLY, remoteTriage, type TriageCall } from "../dev/agent-questions.ts";
 import { CHARLES_SOURCES, remindersOf, toSql } from "../core/reminders.ts";
 import { agentLabel, delegationsOf } from "../core/delegation.ts";
 import { parisParts } from "../scheduler/automations.ts";
@@ -147,7 +148,7 @@ const source = z
  * en serveur MCP interne, Codex en serveur MCP séparé (src/memory/mcp-server.ts).
  * Clark ne confirme jamais seul : il propose, l'utilisateur confirme, corrige ou ignore.
  */
-export function memoryTools(store: Store, ctx: { taskId: () => number | undefined; writeRefusal: () => string | null; google?: GoogleApi; browser?: BrowserCall; messages?: MessagesCall; semantic?: SemanticSearch }) {
+export function memoryTools(store: Store, ctx: { taskId: () => number | undefined; writeRefusal: () => string | null; google?: GoogleApi; browser?: BrowserCall; messages?: MessagesCall; semantic?: SemanticSearch; triage?: TriageCall }) {
   const google = ctx.google ?? realGoogle;
   // Les agents créés par l'utilisateur : relus de la base (ce processus peut être le serveur MCP de Codex).
   const customRegistry = new CustomAgents(store.db);
@@ -287,7 +288,7 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
     },
     ask_charles: {
       description:
-        "Pose une question à Charles quand une décision lui revient ou qu'une information manque, au lieu de deviner. Propose 2 à 4 réponses courtes quand c'est possible. Tu attends sa réponse (30 minutes au plus) ; sans réponse, continue sans, en le signalant dans ton résultat.",
+        "Pose une question à Charles quand une décision lui revient ou qu'une information manque, au lieu de deviner. Propose 2 à 4 réponses courtes quand c'est possible. Dans une tâche de code, Clark relit d'abord le brief et tranche lui-même s'il le peut (réponse immédiate) ; sinon tu attends la réponse de Charles (30 minutes au plus) ; sans réponse, continue sans, en le signalant dans ton résultat.",
       shape: {
         question: z.string().min(5).max(500),
         options: z.array(z.string().min(1).max(80)).max(4).optional().describe("Réponses proposées, sous forme de boutons"),
@@ -297,8 +298,12 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         if (taskId === undefined) return "Refusé : je ne retrouve pas la tâche Clark qui pose cette question.";
         const task = store.db.prepare("SELECT label FROM tasks WHERE id = ?").get(taskId) as { label: string } | undefined;
         const agent = task && task.label !== "chat" && task.label !== "team" ? agentName(task.label) : null;
-        const id = store.questions.ask({ taskId, agent, question, options });
+        // Tâche de code : Clark tranche d'abord ce que le brief permet de trancher, sans interrompre Charles.
+        const triage = await (ctx.triage ?? localTriage() ?? remoteTriage)({ taskId, question, options: options ?? [] }).catch(() => null);
+        if (triage?.route === "clark") return clarkDecisionReply(triage);
+        const id = store.questions.ask({ taskId, agent, question: triage ? cardText(question, triage) : question, options });
         const answer = await store.questions.wait(id);
+        if (answer === null && triage?.accord) return NO_ACCORD_REPLY;
         return answer === null
           ? "Pas de réponse de Charles dans les 30 minutes. Continue sans cette information et signale-le clairement dans ton résultat."
           : `Réponse de Charles : ${answer}`;

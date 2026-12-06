@@ -86,6 +86,7 @@ import { browserJournal } from "../browser/journal.ts";
 import { rulesView, TRUST_LIST_ENABLED } from "../browser/sensitive.ts";
 import { isInternal } from "../core/internal.ts";
 import { semanticOf } from "../memory/semantic.ts";
+import { localTriage } from "../dev/agent-questions.ts";
 import { improvementProposal } from "../core/improve.ts";
 import { READ_ONLY_REFUSAL } from "../policy/permissions.ts";
 import type { MessagesService } from "../imessage/service.ts";
@@ -1336,6 +1337,18 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       const limit = Math.min(Math.max(Number(body.limit) || 8, 1), 20);
       const hits = await semanticOf(store).search(query, { ...(kind ? { kind } : {}), limit }).catch(() => []);
       return json(res, 200, { hits });
+    }
+
+    // Le tri d'une question d'agent de code, pour le serveur MCP de Codex : Clark tranche ou la pose à Charles.
+    if (path === "/internal/agent-question") {
+      if (!isInternal(req.headers["x-clark-internal"])) throw new HttpError(403, "Refusé");
+      const body = await readJson(req);
+      const taskId = Number(body.taskId);
+      const question = typeof body.question === "string" ? body.question.slice(0, 500) : "";
+      const options = Array.isArray(body.options) ? body.options.filter((o): o is string => typeof o === "string").slice(0, 4) : [];
+      const triage = localTriage();
+      if (!Number.isInteger(taskId) || !question.trim() || !triage) return json(res, 200, { triage: null });
+      return json(res, 200, { triage: await triage({ taskId, question, options }).catch(() => null) });
     }
 
     // Pareil pour iMessage : lire tes conversations, envoyer avec ton accord.
