@@ -175,6 +175,13 @@ const fakeExecute: typeof executeTask = async (deps, taskId, opts) => {
     return { text, costUsd: 0, status: "done" as const };
   }
   const prompt = opts.prompt.startsWith("[Message système") ? "" : opts.prompt;
+  // Une réponse qui attend un choix de Charles : Clark propose des réponses en fin de message (src/core/suggestions.ts).
+  if (/\b(choix|options?|choisir)\b/i.test(prompt)) {
+    await step("Read", { file_path: "/workspace/portfolio/index.html" }, "ok");
+    const text = `Deux pistes pour la page d'accueil de ton portfolio :\n\n- garder la grille de projets, en serrant les marges ;\n- passer à une seule colonne, plus lisible sur téléphone.\n\nTu préfères laquelle ? (Données fictives de la démo.)\n\n<propositions>\n- Garde la grille\n- Passe à une colonne\n- Montre-moi les deux\n</propositions>`;
+    journal.finish(taskId, "done", text, 0);
+    return { text, costUsd: 0, status: "done" as const };
+  }
   if (/\bmails?\b/i.test(prompt)) return fakeMail(deps, taskId, step);
   if (/\b(site|navigue|formulaire|navigateur)\b/i.test(prompt)) return fakeBrowse(deps, taskId);
   if (/\b(imessages?|sms|textos?|messages?)\b/i.test(prompt)) return fakeIMessage(deps, taskId);

@@ -5322,6 +5322,21 @@ ui-dialog-content.palette:not([hidden]) {
   text-decoration: none;
 }
 
+/* Réponses proposées sous le dernier message de Clark : des boutons ordinaires, à la ligne si besoin. */
+.msg-replies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.msg-replies .btn {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Messages : le nom de Clark au début d'une série seulement ; l'heure au survol. */
 .msg.clark.cont .meta > .sprite,
 .msg.clark.cont .meta > span {
