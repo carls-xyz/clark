@@ -28,6 +28,17 @@ document.addEventListener("click", async (e) => {
   }
 });
 
+/**
+ * Réponses proposées par Clark sous son dernier message (le serveur ne les sert que là, et plus après ta réponse).
+ * Un clic envoie le texte comme ton message, par le même chemin que le champ (15-entete-notifications-envoi.js).
+ */
+function suggestionButtons(m) {
+  if (!m.suggestions?.length) return "";
+  return `<div class="msg-replies" role="group" aria-label="Réponses proposées">${m.suggestions
+    .map((t) => `<button type="button" class="btn secondary" data-suggestion="${esc(t)}">${esc(t)}</button>`)
+    .join("")}</div>`;
+}
+
 function renderMessage(m, cont = false) {
   const d = parseDate(m.at);
   const fresh = !firstRender && !seen.has(m.id) ? " is-new" : "";
@@ -49,7 +60,7 @@ function renderMessage(m, cont = false) {
     // Dans « Toute l'équipe », chaque réponse est signée par son agent.
     const author = m.agent ?? threadAgent;
     const who = contactOf(author);
-    return `<article class="msg clark${cont ? " cont" : ""}${fresh}"><span class="msg-avatar" aria-hidden="true">${cont ? "" : sprite(agentRole(author), { size: 26 })}</span><div class="msg-body"><div class="meta"><span class="msg-name">${esc(who.name)}</span><time datetime="${d.toISOString()}">${time(d)}</time>${listen}${branchButton(m)}</div><div class="prose">${md(m.text)}</div></div></article>`;
+    return `<article class="msg clark${cont ? " cont" : ""}${fresh}"><span class="msg-avatar" aria-hidden="true">${cont ? "" : sprite(agentRole(author), { size: 26 })}</span><div class="msg-body"><div class="meta"><span class="msg-name">${esc(who.name)}</span><time datetime="${d.toISOString()}">${time(d)}</time>${listen}${branchButton(m)}</div><div class="prose">${md(m.text)}</div>${suggestionButtons(m)}</div></article>`;
   }
   return `<div class="log${fresh}" title="${time(d)}"><span class="body">${esc(m.text)}</span></div>`;
 }

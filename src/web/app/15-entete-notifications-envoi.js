@@ -279,6 +279,33 @@ $("#composer").addEventListener("submit", async (e) => {
   }
 });
 
+// Une réponse proposée par Clark : envoyée telle quelle comme ton message, dans la même conversation.
+// Ce que tu as commencé à taper reste dans le champ. Une tâche dev ou un objectif choisis dans le mode
+// ne s'appliquent pas : c'est une réponse à Clark.
+thread.addEventListener("click", async (e) => {
+  const b = e.target.closest?.("[data-suggestion]");
+  if (!b || sending) return;
+  const text = b.dataset.suggestion;
+  sending = true;
+  const group = b.closest(".msg-replies");
+  group?.querySelectorAll("button").forEach((x) => (x.disabled = true));
+  try {
+    if (pastId) {
+      await post(`/api/conversations/${pastId}/open`, {});
+      location.hash = "#conversation";
+    }
+    await post("/api/messages", { text, mode: $("#mode").value === "team" ? "team" : "chat" });
+    jumpBottom = true;
+    sendError.hidden = true;
+  } catch (err) {
+    group?.querySelectorAll("button").forEach((x) => (x.disabled = false));
+    sendError.textContent = `Message non envoyé : ${err.message}`;
+    sendError.hidden = false;
+  } finally {
+    sending = false;
+  }
+});
+
 // Dans une conversation avec un agent : en commencer une autre avec lui.
 $("#head-new").addEventListener("click", async (e) => {
   const agent = e.currentTarget.dataset.agent || null;
