@@ -1042,6 +1042,35 @@ test("binôme en relais : deux plans, plan commun validé, Claude puis Codex éc
   assert.ok(conversation.recent(OWNER_CHAT).some((m) => /Binôme, tâche dev #\d+ prête à relire .*2 relais de Claude et 1 de Codex/.test(m.text)));
 });
 
+test("binôme en relais vérifié « prêt » : les tests de Clark portent sur la version rendue, pas sur le tour d'avant", async () => {
+  const dir = repo("duo-pret");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const fake = (async (deps: any, taskId: number, opts: RunOptions) => {
+    const kind = (opts.prompt.match(/^\[Binôme — ([^\]]+)\]/)?.[1] ?? "?").replace(/^ton plan$/, "plan");
+    let text = "";
+    if (kind === "plan commun") text = "PLAN COMMUN : écrire a.txt\nDÉSACCORDS : aucun\nQUESTION POUR CAMILLE : aucune";
+    else if (kind === "validation du plan commun") text = "ACCORD\nDÉSACCORDS : aucun\nQUESTION POUR CAMILLE : aucune";
+    else if (kind === "premier relais" || kind === "second relais") {
+      writeFileSync(join(opts.cwd!, "a.txt"), "A\n");
+      text = "CARNET : a.txt.\nBILAN : réussi";
+    } else if (kind === "vérification du travail intégré") text = "VERDICT : prêt";
+    else text = "Plan : a.txt.";
+    deps.journal.finish(taskId, "done", text, 0);
+    return { text, costUsd: 0, status: "done" };
+  }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute: fake, executors: { claude: fake, codex: fake } });
+  hub.setConnection("codex", { ready: true, account: "ChatGPT", problem: null });
+  const p = (await addProject(hub, { name: "duo-pret", path: dir, testCommand: "test -f a.txt" })) as any;
+  const r = startDevTask(hub, { projectId: p.id, instruction: "Ajoute a.txt", duo: true }) as any;
+  await until(() => store.dev.get(r.id)!.status === "review", 30_000);
+  const t = store.dev.get(r.id)!;
+  const tests = JSON.parse(t.tests!);
+  assert.equal(tests.ok, true);
+  assert.equal(tests.round, t.rounds, "le tour de vérification compte : les tests sont relancés sur la version rendue");
+});
+
 test("binôme en relais : une question de produit arrête avant le code ; la réponse part dans le plan", async () => {
   const dir = repo("duo-question");
   const store = new Store(":memory:");

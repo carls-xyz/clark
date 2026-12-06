@@ -1,3 +1,4 @@
+import { openPreviewFor, previewExpected, previewPublicUrl } from "./preview.ts";
 import type { EngineName } from "../config.ts";
 import { projectRule } from "./wrong-project.ts";
 import { addThread } from "./thread.ts";
@@ -337,8 +338,29 @@ export async function duoAfterTurn(hub: Hub, id: number, result: string, deps: D
 /** Fin du binôme : un seul diff à relire, avec les tests et les contributions de chacun. */
 async function finish(hub: Hub, id: number, d: Duo, deps: DuoDeps, retest: boolean) {
   const { store } = hub.deps;
-  // Les tests d'abord : « terminé » ne s'affiche qu'une fois la fiche à jour, en même temps que « à relire ».
-  if (retest) await deps.runTests(hub, id, undefined, { duringWork: true });
+  // Les vérifications d'abord : « terminé » ne s'affiche qu'une fois la fiche à jour, en même temps que « à relire ».
+  // Elles doivent porter sur cette version : le tour de vérification qui suit les relais compte pour un tour,
+  // et des tests du tour d'avant ne valent pas pour le pilote automatique.
+  const before = store.dev.get(id)!;
+  let ran: { round?: number | null } | null = null;
+  try {
+    ran = before.tests ? (JSON.parse(before.tests) as { round?: number | null }) : null;
+  } catch {}
+  if (retest || ran?.round !== before.rounds) await deps.runTests(hub, id, undefined, { duringWork: true });
+  // Puis l'aperçu, comme pour une tâche seule : le lien part avec la note, et l'acceptation le trouve prêt.
+  const proj = store.dev.project(before.project_id);
+  let changed = false;
+  try {
+    changed = Boolean((JSON.parse(before.diff_stat ?? "null") as { files?: unknown[] } | null)?.files?.length);
+  } catch {}
+  let look = "";
+  if (changed && proj && previewExpected(proj)) {
+    const r = await openPreviewFor(id);
+    look = "error" in r ? ` Aperçu en échec : ${clip(r.error, 200)}` : (() => {
+      const far = previewPublicUrl(r.url);
+      return far ? ` Aperçu : ${far}` : " Aperçu prêt dans Dev.";
+    })();
+  }
   d.phase = "done";
   store.dev.update(id, { status: "review", duo: JSON.stringify(d) });
   const t = store.dev.get(id)!;
@@ -347,7 +369,7 @@ async function finish(hub: Hub, id: number, d: Duo, deps: DuoDeps, retest: boole
   const by = (e: EngineName) => d.notebook.filter((n) => n.engine === e && (n.phase === "code" || n.phase === "code2" || n.phase === "fix")).length;
   await hub.post(
     OWNER_CHAT,
-    `Binôme, tâche dev #${id} prête à relire (${p.name}) : « ${clip(t.title, 100)} ». Plan commun, puis ${by("claude")} relais de Claude et ${by("codex")} de Codex ; tests ${testsLine(t).startsWith("réussis") ? "réussis" : testsLine(t).startsWith("pas de") ? "non configurés" : "en échec"}. Le carnet dit qui a fait quoi.`,
+    `Binôme, tâche dev #${id} prête à relire (${p.name}) : « ${clip(t.title, 100)} ». Plan commun, puis ${by("claude")} relais de Claude et ${by("codex")} de Codex ; tests ${testsLine(t).startsWith("réussis") ? "réussis" : testsLine(t).startsWith("pas de") ? "non configurés" : "en échec"}. Le carnet dit qui a fait quoi.${look}`,
     "system",
     "dev",
   );
