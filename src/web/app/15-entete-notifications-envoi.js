@@ -236,7 +236,7 @@ $("#composer").addEventListener("submit", async (e) => {
     const mode = $("#mode").value;
     if (mode === "dev" || mode === "dev-split" || mode === "dev-compare" || mode === "dev-binome") {
       let projectId = Number($("#dev-project").value);
-      if (!projectId) throw new Error("Ajoute d'abord un projet dans Réglages › Projets dev.");
+      if (!projectId) throw new Error("Ajoute d'abord un projet : « Nouveau projet… » dans le choix du projet.");
       // La consigne parle d'un autre projet que celui de la puce (« sur mon portfolio », puce sur clark) : on demande.
       const named = projectNamedIn(text, projectId);
       if (named) {

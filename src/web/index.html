@@ -486,6 +486,27 @@
         </div>
       </form>
     </dialog>
+    <dialog class="shortcuts new-conv" id="new-project" aria-labelledby="new-project-title">
+      <form class="auto-form" id="new-project-form" novalidate>
+        <h2 id="new-project-title">Nouveau projet</h2>
+        <p class="quiet new-conv-hint">Un dépôt git de ton Mac : les tâches de code y travaillent dans une copie à part.</p>
+        <label for="np-path">Dossier du dépôt</label>
+        <div class="voice-pick">
+          <input id="np-path" name="path" type="text" autocomplete="off" placeholder="/Users/charles/Developer/mon-projet" />
+          <button type="button" class="btn secondary" data-np-pick>Parcourir…</button>
+        </div>
+        <label for="np-name">Nom</label>
+        <input id="np-name" name="name" type="text" maxlength="40" autocomplete="off" placeholder="mon-projet" aria-describedby="np-name-hint" />
+        <p class="quiet field-hint" id="np-name-hint">Minuscules, chiffres et tirets : c'est le nom que tu donneras à Clark.</p>
+        <label for="np-test">Commande de test <span class="optional">(facultatif)</span></label>
+        <input id="np-test" name="testCommand" type="text" autocomplete="off" placeholder="npm test" />
+        <p class="inline-error" id="np-error" role="alert" hidden></p>
+        <div class="card-actions">
+          <button type="submit" class="btn primary">Ajouter le projet</button>
+          <button type="button" class="btn ghost" data-new-project-close>Annuler</button>
+        </div>
+      </form>
+    </dialog>
     <ui-overlay-host></ui-overlay-host>
     <script src="/app.js" type="module"></script>
   </body>
