@@ -203,6 +203,9 @@ export type Project = {
   preview_command: string | null;
   /** Page ouverte par l'aperçu (fichier de la copie, ou chemin sur le serveur de dev). */
   preview_path: string | null;
+  /** Vérification de types et build, lancés après les tests (facultatifs). */
+  typecheck_command: string | null;
+  build_command: string | null;
   /** « on » : Clark fusionne lui-même ses PR de ce projet quand la CI est verte et qu'il n'y a pas de conflit. */
   auto_merge: string | null;
   created_at: string;
@@ -280,6 +283,8 @@ export type DevTask = {
   thread: string | null;
   /** JSON : le contexte du dernier blocage (cause, besoin, étapes restantes, répétitions). */
   block_ctx: string | null;
+  /** État de l'aperçu (JSON, voir PreviewRecord dans src/dev/preview.ts). */
+  preview: string | null;
   /** Tâche de suivi d'une PR : « task:5 » ou « group:2 ». Accepter pousse sur la PR. */
   pr_of: string | null;
   /** Issue GitHub d'origine (« Closes #n » dans la PR). */
@@ -444,7 +449,7 @@ export class DevStore {
         created_at  TEXT NOT NULL DEFAULT (datetime('now'))
       );
     `);
-    for (const col of ["default_engine", "default_model", "default_effort", "setup_command", "copy_paths", "preview_command", "preview_path", "auto_merge"]) {
+    for (const col of ["default_engine", "default_model", "default_effort", "setup_command", "copy_paths", "preview_command", "preview_path", "auto_merge", "typecheck_command", "build_command"]) {
       const cols = db.prepare("PRAGMA table_info(projects)").all() as { name: string }[];
       if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE projects ADD COLUMN ${col} TEXT`);
     }
@@ -493,6 +498,9 @@ export class DevStore {
       ["thread", "TEXT"],
       // Mission bloquée : la cause, ce qui débloque et ce qui restait, pour « reprends » (src/dev/mission.ts).
       ["block_ctx", "TEXT"],
+      // L'aperçu de la tâche (src/dev/preview.ts) : état, tour, adresse, erreur, fin du journal (JSON).
+      // Gardé en base : l'acceptation exige un aperçu prêt sur la version relue.
+      ["preview", "TEXT"],
     ]) {
       const cols = db.prepare("PRAGMA table_info(dev_tasks)").all() as { name: string }[];
       if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE dev_tasks ADD COLUMN ${col} ${def}`);
@@ -722,7 +730,7 @@ export class DevStore {
 
   updateProject(
     id: number,
-    p: { baseBranch?: string; testCommand?: string | null; defaultEngine?: string | null; defaultModel?: string | null; defaultEffort?: string | null; setupCommand?: string | null; copyPaths?: string[] | null; previewCommand?: string | null; previewPath?: string | null; autoMerge?: boolean },
+    p: { baseBranch?: string; testCommand?: string | null; defaultEngine?: string | null; defaultModel?: string | null; defaultEffort?: string | null; setupCommand?: string | null; copyPaths?: string[] | null; previewCommand?: string | null; previewPath?: string | null; autoMerge?: boolean; typecheckCommand?: string | null; buildCommand?: string | null },
   ) {
     if (p.baseBranch) this.db.prepare("UPDATE projects SET base_branch = ? WHERE id = ?").run(p.baseBranch, id);
     if (p.testCommand !== undefined) this.db.prepare("UPDATE projects SET test_command = ? WHERE id = ?").run(p.testCommand?.trim() || null, id);
@@ -735,6 +743,8 @@ export class DevStore {
       ["preview_command", p.previewCommand],
       ["preview_path", p.previewPath],
       ["auto_merge", p.autoMerge === undefined ? undefined : p.autoMerge ? "on" : null],
+      ["typecheck_command", p.typecheckCommand],
+      ["build_command", p.buildCommand],
     ];
     for (const [col, v] of cols) if (v !== undefined) this.db.prepare(`UPDATE projects SET ${col} = ? WHERE id = ?`).run((typeof v === "string" ? v.trim() || null : v) as any, id);
     this.changed();
@@ -796,7 +806,7 @@ export class DevStore {
         DevTask,
         | "status" | "error" | "summary" | "diff_stat" | "commit" | "tests" | "base_commit" | "rounds" | "pr_url" | "instruction" | "branch" | "worktree" | "project_id"
         | "engine" | "model" | "effort" | "attempts" | "depends_on" | "existing_branch" | "pr_of" | "issue_number" | "issue_url" | "pr_status" | "setup_log" | "at_round" | "agent_note" | "compare_with" | "pending_turn" | "merge_branch"
-        | "reviewer" | "review_rounds" | "review_state" | "review_notes" | "auto_continues" | "test_fixes" | "autopilot" | "blocked_on" | "arbiter" | "duo" | "thread" | "block_ctx"
+        | "reviewer" | "review_rounds" | "review_state" | "review_notes" | "auto_continues" | "test_fixes" | "autopilot" | "blocked_on" | "arbiter" | "duo" | "thread" | "block_ctx" | "preview"
       >
     >,
   ) {
