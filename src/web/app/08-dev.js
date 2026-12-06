@@ -586,6 +586,32 @@ function renderCrossReview(t) {
 }
 
 /** La préparation de la copie a échoué, ou a laissé des fichiers suivis par git. */
+/** Les vérifications lancées par Clark : chaque commande, son résultat, sa durée et la fin de sa sortie. */
+function devChecksBlock(tests) {
+  const verdict = (x) => (x.ok ? "réussi" : x.timedOut ? "trop long, arrêté" : `échec (code ${x.code ?? "?"})`);
+  const secs = (ms) => (ms < 1000 ? `${ms} ms` : `${Math.round(ms / 100) / 10} s`);
+  if (!tests.steps?.length) return `<details class="goal-log dev-tests" data-ok="${tests.ok}"><summary>Tests : ${tests.ok ? "réussis" : tests.timedOut ? "trop longs, arrêtés" : `échec (code ${tests.code ?? "?"})`} · ${time(new Date(tests.at))}</summary><pre class="command-prompt">${esc(tests.output || "(aucune sortie)")}</pre></details>`;
+  return `<div class="dev-checks"><p class="quiet">Vérifications de Clark · ${time(new Date(tests.at))}</p>${tests.steps
+    .map((x) => `<details class="goal-log dev-tests" data-ok="${x.ok}"${x.ok ? "" : " open"}><summary>${esc(x.label)} : ${verdict(x)} · <code>${esc(x.command)}</code> · ${secs(x.ms)}</summary><pre class="command-prompt">${esc(x.output || "(aucune sortie)")}</pre></details>`)
+    .join("")}</div>`;
+}
+
+/** L'aperçu de cette version, gardé en base : démarré ou non, son lien (le téléphone, par Tailscale), ce qui bloque. */
+function devPreviewBlock(t) {
+  const r = t.previewRec;
+  if (!r) return "";
+  const href = !["127.0.0.1", "localhost"].includes(location.hostname) ? r.publicUrl : r.url;
+  const fresh = r.ready_round === t.rounds;
+  const line = fresh
+    ? `Aperçu démarré sur cette version${href ? ` · <a class="link" href="${esc(href)}" target="_blank" rel="noreferrer noopener">l'ouvrir</a>` : ""}`
+    : r.status === "failed" && r.round === t.rounds
+      ? `Aperçu en échec : ${esc(r.error ?? "erreur inconnue")}`
+      : r.status === "starting"
+        ? "Aperçu en démarrage…"
+        : "Aperçu pas encore démarré sur cette version";
+  return `<div class="dev-preview-state" data-ok="${fresh}"><p class="${fresh ? "quiet" : "goal-reason"}">${line}</p>${r.blocker ? `<p class="quiet">Accepter démarre d'abord l'aperçu ; s'il ne démarre pas, rien n'est gardé.</p>` : ""}${!fresh && r.log ? `<details class="goal-log"><summary>Journal de l'aperçu</summary><pre class="command-prompt">${esc(r.log)}</pre></details>` : ""}</div>`;
+}
+
 function devSetupBlock(t) {
   if (!t.setup || (t.setup.ok && !t.setup.dirty?.length)) return "";
   return `<details class="goal-log dev-tests" data-ok="false"><summary>${!t.setup.ok ? `Préparation de la copie en échec (<code>${esc(t.setup.command)}</code>)` : `La préparation a créé ou changé ${t.setup.dirty.length} fichier(s) suivi(s) par git : ils sont dans le diff`}</summary>${
@@ -936,9 +962,9 @@ function renderDevTask(t, nested = false) {
     : tests?.running
       ? `<p class="quiet">Tests en cours…</p>`
       : tests
-        ? `<details class="goal-log dev-tests" data-ok="${tests.ok}"><summary>Tests : ${tests.ok ? "réussis" : tests.timedOut ? "trop longs, arrêtés" : `échec (code ${tests.code ?? "?"})`} · ${time(new Date(tests.at))}</summary><pre class="command-prompt">${esc(tests.output || "(aucune sortie)")}</pre></details>`
+        ? devChecksBlock(tests)
         : "";
-  if (open && !nested) return renderDevOpen(t, { files, tests, project, testBlock });
+  if (open && !nested) return renderDevOpen(t, { files, tests, project, testBlock: testBlock + devPreviewBlock(t) });
   return `<div class="card dev-task${nested ? " nested" : ""}" data-dev="${t.id}" data-status="${t.status}">
     <div class="goal-head">
       <span class="kind-line">${esc(nested ? `Sous-tâche · ${sideLabel(t)}` : `${t.project} · ${sideLabel(t)}`)}</span>
@@ -1091,6 +1117,11 @@ function renderProjectSettings(p) {
       <select id="ps-effort-${p.id}" name="effort"${p.engine ? "" : " disabled"}><option value="">Celui des réglages du moteur</option>${efforts.map((x) => `<option value="${x}"${p.effort === x ? " selected" : ""}>${esc(EFFORT_LABELS[x] ?? x)}</option>`).join("")}</select>
       <label for="ps-test-${p.id}">Commande de test</label>
       <input id="ps-test-${p.id}" name="testCommand" type="text" autocomplete="off" value="${esc(p.test ?? "")}" placeholder="npm test" />
+      <label for="ps-tc-${p.id}">Vérification de types <span class="optional">(facultatif)</span></label>
+      <input id="ps-tc-${p.id}" name="typecheckCommand" type="text" autocomplete="off" value="${esc(p.typecheck ?? "")}" placeholder="npx tsc --noEmit" />
+      <label for="ps-build-${p.id}">Build <span class="optional">(facultatif)</span></label>
+      <input id="ps-build-${p.id}" name="buildCommand" type="text" autocomplete="off" value="${esc(p.build ?? "")}" placeholder="npm run build" aria-describedby="ps-build-hint-${p.id}" />
+      <p class="quiet field-hint" id="ps-build-hint-${p.id}">Clark lance les tests, puis les types, puis le build, après chaque tour de l'agent et avant d'accepter. Il s'arrête à la première qui échoue.</p>
       <label for="ps-setup-${p.id}">Préparation de chaque copie <span class="optional">(facultatif)</span></label>
       <input id="ps-setup-${p.id}" name="setupCommand" type="text" autocomplete="off" value="${esc(p.setup ?? "")}" placeholder="npm ci" aria-describedby="ps-setup-hint-${p.id}" />
       <p class="quiet field-hint" id="ps-setup-hint-${p.id}">Lancée dans chaque nouvelle copie, avant l'agent, hors de la zone protégée (souvent besoin du réseau), 10 minutes au plus.</p>
@@ -1098,8 +1129,8 @@ function renderProjectSettings(p) {
       <textarea id="ps-copy-${p.id}" name="copyPaths" rows="3" placeholder="config/local.json" aria-describedby="ps-copy-hint-${p.id}">${esc(p.copy.join("\n"))}</textarea>
       <p class="quiet field-hint" id="ps-copy-hint-${p.id}">Jamais de secret : .env, clés et identifiants sont refusés, car l'agent lit sa copie.</p>
       <label for="ps-pcmd-${p.id}">Aperçu (mode design) : serveur de dev <span class="optional">(facultatif)</span></label>
-      <input id="ps-pcmd-${p.id}" name="previewCommand" type="text" autocomplete="off" value="${esc(p.preview?.command ?? "")}" placeholder="npm run dev -- --port $PORT" aria-describedby="ps-pcmd-hint-${p.id}" />
-      <p class="quiet field-hint" id="ps-pcmd-hint-${p.id}">Lancée dans la copie quand tu ouvres l'aperçu, avec le port à utiliser dans $PORT. Vide : Clark montre les fichiers de la copie tels quels.</p>
+      <input id="ps-pcmd-${p.id}" name="previewCommand" type="text" autocomplete="off" value="${esc(p.preview?.command ?? "")}" placeholder="${esc(p.preview?.guess ?? "npm run dev -- --port $PORT")}" aria-describedby="ps-pcmd-hint-${p.id}" />
+      <p class="quiet field-hint" id="ps-pcmd-hint-${p.id}">Lancée dans la copie avec le port à utiliser dans $PORT, dès qu'une version est prête à relire. ${p.preview?.guess ? `Vide : Clark lance <code>${esc(p.preview.guess)}</code> (projet web reconnu).` : "Vide : Clark montre les fichiers de la copie tels quels."} Sur un projet avec aperçu, une version ne s'accepte pas tant que son aperçu n'a pas démarré.</p>
       <label for="ps-ppath-${p.id}">Page ouverte par l'aperçu <span class="optional">(facultatif)</span></label>
       <input id="ps-ppath-${p.id}" name="previewPath" type="text" autocomplete="off" value="${esc(p.preview?.path ?? "")}" placeholder="index.html" />
       <label class="team-toggle" for="ps-automerge-${p.id}"><input type="checkbox" id="ps-automerge-${p.id}" name="autoMerge"${p.autoMerge ? " checked" : ""} aria-describedby="ps-automerge-hint-${p.id}" /> Fusionner automatiquement les PR de Clark</label>
@@ -1124,7 +1155,7 @@ side.addEventListener("change", (e) => {
   const tmp = document.createElement("div");
   tmp.innerHTML = renderProjectSettings({ ...p, engine: e.target.value || null, model: null, effort: null });
   const fresh = tmp.querySelector("form");
-  for (const name of ["testCommand", "setupCommand", "copyPaths", "previewCommand", "previewPath"]) fresh.elements[name].value = f.elements[name].value;
+  for (const name of ["testCommand", "typecheckCommand", "buildCommand", "setupCommand", "copyPaths", "previewCommand", "previewPath"]) fresh.elements[name].value = f.elements[name].value;
   fresh.elements.autoMerge.checked = f.elements.autoMerge.checked;
   fresh.dataset.dirty = "1";
   f.replaceWith(fresh);
@@ -1144,6 +1175,8 @@ side.addEventListener("submit", async (e) => {
       model: el.model.value,
       effort: el.effort.value,
       testCommand: el.testCommand.value,
+      typecheckCommand: el.typecheckCommand.value,
+      buildCommand: el.buildCommand.value,
       setupCommand: el.setupCommand.value,
       copyPaths: el.copyPaths.value.split("\n").map((x) => x.trim()).filter(Boolean),
       previewCommand: el.previewCommand.value,

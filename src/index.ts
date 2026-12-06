@@ -37,6 +37,7 @@ import { connectIMessage } from "./gateway/imessage.ts";
 import { Plugins } from "./plugins/plugins.ts";
 import { listSkills, ownCommands } from "./skills/library.ts";
 import { PreviewService } from "./dev/preview.ts";
+import { accessRules } from "./gateway/access.ts";
 import { startWeb } from "./gateway/web.ts";
 import { Store } from "./memory/store.ts";
 import { startScheduler } from "./scheduler/cron.ts";
@@ -169,7 +170,10 @@ setNotifyStore(notifyStore);
 startQuietDigest((text) => void hub.post(OWNER_CHAT, text, "system", "digest"));
 startAwake(() => journal.unfinished().some((t) => t.status === "running"));
 // Mode design : l'aperçu des copies, sur son propre port (une autre origine que l'interface).
-const preview = new PreviewService(hub, { port: Number(process.env.CLARK_PREVIEW_PORT) || 4320, webOrigins: [`http://127.0.0.1:${config.webPort}`, `http://localhost:${config.webPort}`] });
+// L'aperçu, cadré par l'interface : locale, ou ouverte depuis le téléphone (CLARK_WEB_HOSTS) ; publié
+// par Tailscale sur sa propre adresse si CLARK_PREVIEW_HOST est réglé (voir docs/GUIDE.md, Dev).
+const webAccess = accessRules(config.webPort);
+const preview = new PreviewService(hub, { port: Number(process.env.CLARK_PREVIEW_PORT) || 4320, webOrigins: [...webAccess.origins], publicHost: process.env.CLARK_PREVIEW_HOST ?? null, users: webAccess.users });
 const previewReady = await preview.listen().then(
   () => true,
   (err) => (console.warn("[clark] aperçu (mode design) indisponible :", err instanceof Error ? err.message : err), false),

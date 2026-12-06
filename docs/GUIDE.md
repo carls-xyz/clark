@@ -47,7 +47,7 @@ Le mode **Tâche dev** du composeur (projets dans Réglages › Projets dev) fai
 - **Projets** : un dépôt git (sa racine), sa branche de base (détectée par défaut) et, si tu veux, sa commande de test.
 - **Nouvelle tâche** : une consigne et un moteur (Claude, Codex ou le principal). Clark crée une **copie isolée** du dépôt (un worktree git, sur une branche `clark/…`, rangé dans `workspace/dev/`), puis un agent y travaille. Il ne modifie que cette copie, dans le bac à sable (pas de réseau, pas d'installation), et ne touche pas à git : c'est Clark qui s'en occupe. Ta branche et ton dossier de travail ne bougent pas.
 - **Relecture** : quand l'agent a fini, un message arrive dans la conversation et la tâche apparaît dans « À toi ». Son détail montre son résumé, les fichiers changés (A/M/D, +/−) et le **diff** en couleurs.
-  - **Lancer les tests** : la commande du projet, dans la copie, sur ton clic seulement (hors du bac à sable, car les tests ont souvent besoin du réseau ; les `node_modules` du dépôt sont reliés à la copie s'ils manquent). Résultat et sortie dans la carte.
+  - **Vérifications** : la commande de test du projet, puis, si tu les règles (Réglages › Projets dev), la vérification de types et le build. Clark les lance dans la copie, hors du bac à sable (elles ont souvent besoin du réseau ; les `node_modules` du dépôt sont reliés à la copie s'ils manquent), après chaque tour de l'agent et avant d'accepter. Il s'arrête à la première qui échoue. La carte montre chaque commande, son résultat, sa durée et la fin de sa sortie ; **Lancer les tests** les relance.
   - **Retoucher** : une consigne de plus ; le même agent reprend dans la même copie, avec sa session.
   - **Accepter** : tout devient un commit sur la branche `clark/…`, la copie est retirée, la branche reste. Tu la fusionnes (ou ouvres une PR) quand tu veux. Les crochets git (hooks) du dépôt ne tournent pas, pour qu'un crochet modifié par l'agent ne s'exécute jamais.
   - **Jeter** : la copie et sa branche sont supprimées.
@@ -80,6 +80,17 @@ Le mode **Tâche dev** du composeur (projets dans Réglages › Projets dev) fai
 **Mode design (aperçu).** Sur une tâche dev à relire, **Aperçu** montre la copie dans Clark, à la largeur choisie (ordinateur, tablette, mobile) :
 - sans réglage, les fichiers de la copie (`index.html`, ou la page indiquée dans Réglages › Projets dev) ;
 - avec une commande de serveur de dev (par exemple `npm run dev -- --port $PORT`), Clark la lance dans la copie et relaie ses pages ; elle s'arrête à la fermeture de l'aperçu.
+
+**Pas de version prête sans aperçu.** Sur un projet qui a un aperçu (une commande ou une page réglée, ou un projet web reconnu : `package.json` avec un script `dev` et Next, Vite, Astro, Nuxt, SvelteKit, Remix ou react-scripts, lancé par `npm run dev -- --port $PORT`) :
+- l'aperçu démarre de lui-même quand une version est prête à relire, et la note « prête à relire » dit s'il a démarré (avec son lien quand il est publié pour le téléphone) ;
+- son état est gardé en base sur la tâche (démarré, en échec, sur quel tour, la fin de son journal) et affiché dans la carte ;
+- **Accepter** (toi ou le pilote automatique) exige un aperçu qui a démarré sur cette version : sinon Clark le lance, et s'il ne démarre pas, rien n'est gardé et la carte dit pourquoi. Une retouche crée une nouvelle version : l'aperçu est à refaire.
+Un seul aperçu à la fois : en ouvrir un ferme le précédent.
+
+**L'aperçu sur le téléphone.** Le serveur d'aperçu n'écoute que sur ce Mac. Pour le voir depuis le téléphone, publie-le par Tailscale sur un port à part, puis indique cette adresse à Clark :
+- `tailscale serve --bg --https=8443 http://127.0.0.1:4320` (jamais `funnel`) ;
+- dans `.env` : `CLARK_PREVIEW_HOST=mac.tailXXXX.ts.net:8443` (ton adresse Tailscale), puis redémarre Clark.
+L'aperçu garde les règles de l'interface : seuls les comptes de `CLARK_TAILSCALE_USERS` passent, et le cookie de Clark comme l'identité Tailscale ne sont jamais transmis au code du site. Ouverte depuis le téléphone, l'interface charge l'aperçu par cette adresse. Sans réglage, elle dit que l'aperçu n'est visible que sur le Mac.
 
 L'aperçu vient d'un port à part (`CLARK_PREVIEW_PORT`, 4320 par défaut ; 4321 pour la démo) : le code du site ne peut rien demander à Clark, et ni `.git`, ni `.env`, ni rien hors de la copie n'est servi. **Choisir un élément**, puis un clic dans l'aperçu : son HTML, ses styles calculés et sa capture (prise par Chrome sans fenêtre) sont joints à la retouche suivante, présentés à l'agent comme de la donnée, la capture en vraie image (Claude et Codex). Accepter ou jeter la tâche ferme l'aperçu et efface ses captures (`data/design/`).
 

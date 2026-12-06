@@ -9,8 +9,8 @@ import type { Config } from "../src/config.ts";
 import type { executeTask, RunOptions } from "../src/core/agent.ts";
 import { Conversation } from "../src/core/conversation.ts";
 import { createHub } from "../src/core/hub.ts";
-import { designDir, PreviewService } from "../src/dev/preview.ts";
-import { acceptDevTask, addProject, readDesignPick, retouchDevTask, startDevTask } from "../src/dev/runner.ts";
+import { designDir, detectPreviewCommand, PreviewService, previewBlocker, readPreview } from "../src/dev/preview.ts";
+import { acceptDevTask, addProject, readDesignPick, retouchDevTask, runDevTests, startDevTask } from "../src/dev/runner.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
 
@@ -43,9 +43,9 @@ const until = async (check: () => boolean, ms = 20_000) => {
   assert.ok(check(), "condition jamais atteinte");
 };
 
-const get = (port: number, path: string, host = `127.0.0.1:${port}`) =>
+const get = (port: number, path: string, host = `127.0.0.1:${port}`, extra: Record<string, string> = {}) =>
   new Promise<{ status: number; headers: Record<string, any>; body: string }>((ok, fail) => {
-    const r = request({ host: "127.0.0.1", port, path, headers: { host } }, (res) => {
+    const r = request({ host: "127.0.0.1", port, path, headers: { host, ...extra } }, (res) => {
       let body = "";
       res.on("data", (c) => (body += c));
       res.on("end", () => ok({ status: res.statusCode!, headers: res.headers, body }));
@@ -54,7 +54,7 @@ const get = (port: number, path: string, host = `127.0.0.1:${port}`) =>
     r.end();
   });
 
-function setup() {
+function setup(extra: { publicHost?: string; users?: Set<string> } = {}) {
   const store = new Store(":memory:");
   const journal = new TaskJournal(store.db);
   const conversation = new Conversation(store.db);
@@ -70,6 +70,7 @@ function setup() {
   const preview = new PreviewService(hub, {
     port: 0,
     webOrigins: ["http://127.0.0.1:4310", "http://localhost:4310"],
+    ...extra,
     shooter: async (url, selector, width) => {
       shots.push({ url, selector, width });
       return Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
@@ -196,4 +197,103 @@ test("aperçu refusé : pas de page, ou tâche sans copie", async () => {
   } finally {
     await preview.stop();
   }
+});
+
+test("pas d'acceptation sans aperçu démarré sur la version relue : Clark le lance, et refuse s'il échoue", async () => {
+  const dir = repo("porte");
+  const { store, hub, preview } = setup();
+  await preview.listen();
+  try {
+    const p = (await addProject(hub, { name: "porte", path: dir })) as any;
+    store.dev.updateProject(p.id, { previewPath: "absente.html" });
+    const t = startDevTask(hub, { projectId: p.id, instruction: "Change le titre du site" }) as any;
+    await until(() => store.dev.get(t.id)!.status === "review");
+    // La fin du tour a tenté l'aperçu : l'échec est gardé en base, sur ce tour.
+    const rec = readPreview(store.dev.get(t.id)!)!;
+    assert.equal(rec.status, "failed");
+    assert.equal(rec.ready_round, null);
+    assert.match(previewBlocker(store.dev.project(p.id)!, store.dev.get(t.id)!)!, /^l'aperçu n'a pas démarré \(Pas de absente\.html/);
+
+    const r = (await acceptDevTask(hub, t.id)) as any;
+    assert.match(r.error, /^Pas acceptée : l'aperçu n'a pas démarré/);
+    assert.equal(store.dev.get(t.id)!.status, "review", "rien n'est gardé");
+    assert.equal(store.dev.get(t.id)!.commit, null);
+
+    store.dev.updateProject(p.id, { previewPath: "index.html" });
+    assert.equal(await acceptDevTask(hub, t.id), "done", "l'aperçu démarre à l'acceptation, puis elle passe");
+    assert.equal(readPreview(store.dev.get(t.id)!)!.ready_round, store.dev.get(t.id)!.rounds);
+  } finally {
+    await preview.stop();
+  }
+});
+
+test("un aperçu démarré sur un ancien tour ne vaut pas pour la version retouchée", () => {
+  const p = { path: "/nulle/part", preview_command: null, preview_path: "index.html" };
+  const ready = JSON.stringify({ status: "ready", round: 1, ready_round: 1, at: 0, url: "u", error: null, log: "" });
+  assert.equal(previewBlocker(p, { rounds: 1, preview: ready }), null);
+  assert.equal(previewBlocker(p, { rounds: 2, preview: ready }), "l'aperçu n'a jamais démarré sur cette version");
+  assert.equal(previewBlocker(p, { rounds: 1, preview: null }), "l'aperçu n'a jamais démarré sur cette version");
+  // Sans aperçu réglé ni deviné (pas de projet web) : rien n'est exigé.
+  assert.equal(previewBlocker({ path: "/nulle/part", preview_command: null, preview_path: null }, { rounds: 1, preview: null }), null);
+});
+
+test("aperçu deviné pour un projet web (script dev et cadriciel), pas pour le reste", () => {
+  const dir = join(root, "web-detect");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { dev: "next dev", test: "node --test" }, dependencies: { next: "15" } }));
+  assert.equal(detectPreviewCommand(dir), "npm run dev -- --port $PORT");
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { dev: "node --watch src/index.ts" }, dependencies: {} }));
+  assert.equal(detectPreviewCommand(dir), null, "un script dev sans cadriciel web : pas d'aperçu imposé");
+  assert.equal(detectPreviewCommand(join(root, "absent")), null);
+});
+
+test("aperçu publié par Tailscale : son adresse, mêmes comptes que l'interface, redirections ramenées, cookie de Clark jamais relayé", async () => {
+  const dir = repo("loin");
+  const { store, hub, preview } = setup({ publicHost: "https://mac.tail1.ts.net:8443/", users: new Set(["moi@exemple.fr"]) });
+  const port = await preview.listen();
+  try {
+    const p = (await addProject(hub, { name: "loin", path: dir })) as any;
+    const server = `node -e "require('http').createServer((q,s)=>{if(q.url==='/go'){s.writeHead(302,{Location:'http://127.0.0.1:'+process.env.PORT+'/'});return s.end()}s.setHeader('Content-Type','text/plain');s.end('cookie='+(q.headers.cookie||'')+';ts='+(q.headers['tailscale-user-login']||''))}).listen(+process.argv[1])" $PORT`;
+    store.dev.updateProject(p.id, { previewCommand: server });
+    const t = startDevTask(hub, { projectId: p.id, instruction: "Change le titre du site" }) as any;
+    await until(() => store.dev.get(t.id)!.status === "review");
+    const r = (await preview.open(t.id)) as any;
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.equal(preview.publicUrl(r.url), "https://mac.tail1.ts.net:8443/");
+    assert.equal(preview.publicOrigin, "https://mac.tail1.ts.net:8443");
+
+    const far = "mac.tail1.ts.net:8443";
+    assert.equal((await get(port, "/", far)).status, 403, "sans compte Tailscale");
+    assert.equal((await get(port, "/", far, { "tailscale-user-login": "autre@exemple.fr" })).status, 403, "compte non autorisé");
+    const ok = await get(port, "/", far, { "tailscale-user-login": "moi@exemple.fr", cookie: "clark_browser=secret; site=1" });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body, "cookie=site=1;ts=", "ni le cookie de Clark ni l'identité Tailscale ne partent au site");
+    assert.equal((await get(port, "/go", far, { "tailscale-user-login": "moi@exemple.fr" })).headers.location, "https://mac.tail1.ts.net:8443/");
+    assert.equal((await get(port, "/go")).headers.location, `http://127.0.0.1:${port}/`, "en local, l'adresse locale");
+    assert.equal((await get(port, "/", "mac.tail1.ts.net")).status, 421, "une autre adresse reste refusée");
+  } finally {
+    await preview.stop();
+  }
+});
+
+test("vérifications en plusieurs commandes : tests, types, build, arrêt à la première en échec, détail par commande", async () => {
+  const dir = repo("etapes");
+  const { store, hub } = setup();
+  const p = (await addProject(hub, { name: "etapes", path: dir })) as any;
+  const t = startDevTask(hub, { projectId: p.id, instruction: "Change le titre du site" }) as any;
+  await until(() => store.dev.get(t.id)!.status === "review");
+  store.dev.updateProject(p.id, { testCommand: "echo tests-ok", typecheckCommand: "echo types-ko; exit 3", buildCommand: "echo jamais" });
+  assert.equal(await runDevTests(hub, t.id), "done");
+  const r = JSON.parse(store.dev.get(t.id)!.tests!);
+  assert.equal(r.ok, false);
+  assert.equal(r.code, 3);
+  assert.deepEqual(r.steps.map((x: any) => [x.label, x.ok, x.code]), [["Tests", true, 0], ["Types", false, 3]], "le build ne tourne pas après un échec");
+  assert.match(r.output, /^\$ echo types-ko; exit 3\ntypes-ko/);
+  assert.equal(typeof r.steps[0].ms, "number");
+
+  store.dev.updateProject(p.id, { typecheckCommand: "echo types-ok" });
+  assert.equal(await runDevTests(hub, t.id), "done");
+  const ok = JSON.parse(store.dev.get(t.id)!.tests!);
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.steps.map((x: any) => x.label), ["Tests", "Types", "Build"]);
 });

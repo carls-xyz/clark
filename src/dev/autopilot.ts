@@ -3,6 +3,7 @@ import type { Hub } from "../core/hub.ts";
 import { OWNER_CHAT } from "../core/hub.ts";
 import type { DevTask } from "./store.ts";
 import { autoAccept, autoRepair } from "./code-autonomy.ts";
+import { hasChecks } from "./checks.ts";
 
 /**
  * Pilote automatique (choisi par l'utilisateur au lancement d'une tâche de code, d'un groupe ou d'un
@@ -48,9 +49,9 @@ export function autopilotBlocker(hub: Hub, t: DevTask): string | null {
   if (!chosenAutopilot(hub, t)) {
     const duoDone = Boolean(t.duo) && (JSON.parse(t.duo!) as { phase?: string }).phase === "done";
     if (!duoDone && !(t.reviewer && t.review_state === "approved")) return "personne d'autre ne l'a relue (il faut Claude et Codex connectés)";
-    if (!p?.test_command) return "le projet n'a pas de commande de test : rien ne prouve qu'elle marche";
+    if (!hasChecks(p)) return "le projet n'a pas de commande de test : rien ne prouve qu'elle marche";
   }
-  if (p?.test_command) {
+  if (hasChecks(p)) {
     const tests = t.tests ? (JSON.parse(t.tests) as { ok?: boolean; round?: number | null; timedOut?: boolean }) : null;
     if (!tests || tests.round !== t.rounds) return "les tests n'ont pas tourné sur cette version";
     if (!tests.ok) return tests.timedOut ? "les tests sont trop longs" : "les tests sont rouges";

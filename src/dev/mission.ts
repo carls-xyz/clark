@@ -2,6 +2,8 @@ import type { Hub } from "../core/hub.ts";
 import type { DevTask } from "./store.ts";
 import { prHeadline, type PrStatus } from "./pr.ts";
 import { previewChecksOf } from "./preview-check.ts";
+import { hasChecks } from "./checks.ts";
+import { previewBlocker } from "./preview.ts";
 
 /**
  * Une mission de code vue de l'extérieur : où elle en est, ce qui est réellement vérifié, et si Camille
@@ -213,8 +215,15 @@ export function missionState(hub: Hub, t: DevTask): MissionState {
 
   if (tests?.running) todo.push("tests en cours");
   else if (tests) (tests.ok ? done : todo).push(tests.ok ? "tests réussis" : `tests en échec${tests.timedOut ? " (trop longs, arrêtés)" : tests.code != null ? ` (code ${tests.code})` : ""}`);
-  else if (p?.test_command && files) todo.push("tests pas encore lancés");
-  else if (!p?.test_command && files) todo.push("pas de commande de test pour ce projet : rien n'a été testé");
+  else if (hasChecks(p) && files) todo.push("tests pas encore lancés");
+  else if (!hasChecks(p) && files) todo.push("pas de commande de test pour ce projet : rien n'a été testé");
+
+  // L'aperçu local de cette version (src/dev/preview.ts) : sans lui, pas d'acceptation.
+  if (p && t.status === "review" && files) {
+    const why = previewBlocker(p, t);
+    if (why) todo.push(why);
+    else if (t.preview) done.push("aperçu démarré sur cette version");
+  }
 
   if (t.pr_url) {
     if (pr) {

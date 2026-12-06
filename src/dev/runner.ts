@@ -20,7 +20,8 @@ import { DEV_ASK_CHAT_BASE, DEV_LABEL_PREFIX, DEV_QUESTION_PREFIX, devChat, type
 import { ignoreLink, isIgnored, linkSharedDirs, prepareCopy } from "./project-setup.ts";
 import { dropCheckpoints, restore, snapshot } from "./checkpoints.ts";
 import { projectRule, setProjectSource } from "./wrong-project.ts";
-import { closePreviewFor, designDir, dropDesignShots } from "./preview.ts";
+import { closePreviewFor, designDir, dropDesignShots, openPreviewFor, previewBlocker, previewExpected, previewPublicUrl } from "./preview.ts";
+import { checkSteps, checksLabel, hasChecks, type StepResult } from "./checks.ts";
 import { resumePreviewCheck } from "./preview-check.ts";
 import { killTree } from "../core/kill-tree.ts";
 import { checkExistingPr } from "./existing-pr.ts";
@@ -548,7 +549,7 @@ export async function collect(hub: Hub, id: number) {
   }
   // L'agent dit lui-même qu'il a échoué ou qu'il est bloqué : pas de relecture d'un travail raté.
   const report = parseDevReport(run?.result);
-  const deferredTests = report.outcome === "blocked" && Boolean(p.test_command) && isDeferredDevTestBlock(report.reason);
+  const deferredTests = report.outcome === "blocked" && hasChecks(p) && isDeferredDevTestBlock(report.reason);
   // Bloqué sur ce que son bac à sable ne fait pas (serveur, Terminal, navigateur…), ou réglage « Accords » sur
   // « sauf » / « tout seul » : Clark le fait repartir lui-même, quelques fois au plus, au lieu d'attendre un clic.
   if (run?.status === "done" && report.outcome === "blocked" && !deferredTests && t.auto_continues < AUTO_CONTINUES) {
@@ -593,7 +594,7 @@ export async function collect(hub: Hub, id: number) {
   }
   // Avant l'utilisateur (et avant le relecteur d'un binôme) : les tests du projet. Rouges, l'agent corrige
   // tout seul (2 fois au plus) ; toujours rouges, la tâche arrive à l'utilisateur avec les tests affichés.
-  if (run?.status === "done" && p.test_command && !t.merge_branch) {
+  if (run?.status === "done" && hasChecks(p) && !t.merge_branch) {
     store.dev.update(id, { summary: run.result, diff_stat: stat });
     const r = await runDevTests(hub, id, undefined, { duringWork: true });
     const tests = r === "done" ? (JSON.parse(store.dev.get(id)!.tests ?? "{}") as { ok?: boolean; output?: string; timedOut?: boolean }) : null;
@@ -602,7 +603,7 @@ export async function collect(hub: Hub, id: number) {
       void runTurn(
         hub,
         id,
-        `Clark a lancé les tests du projet (${p.test_command}) : ils échouent${tests.timedOut ? " (délai dépassé)" : ""}. Correction automatique ${t.test_fixes + 1} sur ${AUTO_TEST_FIXES}. Corrige le code pour qu'ils passent, sans les désactiver ni les contourner. Si l'échec ne vient pas de ton changement (test déjà cassé, réseau), dis-le dans ton résumé.\n\nSortie des tests (la fin) :\n${(tests.output ?? "").slice(-3000)}\n\nMêmes règles : seulement cette copie, pas de git, pas de réseau. Termine par un résumé puis la ligne « BILAN : … ».`,
+        `Clark a lancé les vérifications du projet (${checksLabel(p)}) : elles échouent${tests.timedOut ? " (délai dépassé)" : ""}. Correction automatique ${t.test_fixes + 1} sur ${AUTO_TEST_FIXES}. Corrige le code pour qu'ils passent, sans les désactiver ni les contourner. Si l'échec ne vient pas de ton changement (test déjà cassé, réseau), dis-le dans ton résumé.\n\nSortie des tests (la fin) :\n${(tests.output ?? "").slice(-3000)}\n\nMêmes règles : seulement cette copie, pas de git, pas de réseau. Termine par un résumé puis la ligne « BILAN : … ».`,
       );
       return;
     }
@@ -622,10 +623,12 @@ export async function collect(hub: Hub, id: number) {
     const said = (run.result ?? "").replace(/\n?\s*BILAN\s*:.*$/is, "").trim();
     if (said) addThread(hub, id, { who: run.engine === "codex" ? "codex" : "claude", kind: "synthese", text: said.length > 6000 ? `${said.slice(0, 5999)}…` : said });
     if (t.group_id) void warnConflicts(hub, id);
+    // L'aperçu démarre de lui-même sur la version à relire : le lien part avec la note.
+    const look = diff.files.length && previewExpected(p) ? await previewNote(id) : "";
     const what = diff.files.length ? `${diff.files.length} fichier${diff.files.length > 1 ? "s" : ""} (+${diff.added} −${diff.removed})` : "aucun fichier changé";
     if (t.compare_with) await compareNotice(hub, id);
     else if (await pilot(hub, id)) return;
-    else await announceMission(hub, id, `Tâche dev #${id} prête à relire (${p.name}) : « ${short(t.title, 100)} », ${what}.`);
+    else await announceMission(hub, id, `Tâche dev #${id} prête à relire (${p.name}) : « ${short(t.title, 100)} », ${what}.${look}`);
   } else {
     const why = run?.status === "needs_check" ? "le tour a été coupé en pleine écriture" : `l'agent n'a pas fini${run?.result ? ` : ${short(run.result, 200)}` : ""}`;
     store.dev.update(id, { status: "failed", error: why, diff_stat: stat, summary: run?.result ?? null });
@@ -1034,7 +1037,7 @@ export function unblockDevTask(hub: Hub, id: number): DevOutcome {
   // Question du binôme : « Laisse-les choisir » n'est pas une réponse, ils tranchent eux-mêmes.
   if (readDuo(t)?.phase === "question") return duoAnswer(hub, id, null, duoDeps) ? "done" : "already";
   if (isDeferredDevTestBlock(t.blocked_on)) {
-    if (!hub.deps.store.dev.project(t.project_id)?.test_command) {
+    if (!hasChecks(hub.deps.store.dev.project(t.project_id))) {
       return { error: "Ton accord ne change pas les permissions de l'agent. Configure une commande de test pour ce projet, puis reprends la tâche." };
     }
     return retouchDevTask(hub, id, "Reprends la copie et termine ton travail. Si seule la suite complète est inaccessible dans ton environnement, note la limite et conclus « BILAN : réussi » si le travail est terminé. Clark se charge des tests configurés du projet. Signale tout test réellement en échec.");
@@ -1143,7 +1146,7 @@ export async function acceptDevTask(hub: Hub, id: number): Promise<DevOutcome> {
   // en échec, pas de commit, un agent corrige avec la sortie des tests. Les crochets git restent
   // coupés : l'agent aurait pu en modifier un pour faire tourner son code hors du bac à sable.
   const project = store.dev.project(first.project_id);
-  if (first.status === "review" && project?.test_command && !first.merge_branch) {
+  if (first.status === "review" && hasChecks(project) && !first.merge_branch) {
     const prev = first.tests ? (JSON.parse(first.tests) as { ok?: boolean; running?: boolean; at?: number; round?: number }) : null;
     const fresh = prev?.ok === true && prev.round === first.rounds;
     if (!fresh) {
@@ -1155,13 +1158,24 @@ export async function acceptDevTask(hub: Hub, id: number): Promise<DevOutcome> {
         const fix = retouchDevTask(
           hub,
           id,
-          `Les tests du projet échouent (${project.test_command})${tests.timedOut ? ", délai dépassé" : ""}. Corrige le code pour qu'ils passent, sans les désactiver ni les contourner.\n\nSortie des tests :\n${out}`,
+          `Les vérifications du projet échouent (${checksLabel(project)})${tests.timedOut ? ", délai dépassé" : ""}. Corrige le code pour qu'elles passent, sans les désactiver ni les contourner.\n\nSortie :\n${out}`,
         );
-        const error = `Tests en échec : rien n'est gardé. ${fix === "done" ? "Un agent corrige ; tu pourras accepter ensuite." : "Corrige ou retouche avant d'accepter."}`;
+        const error = `Vérifications en échec : rien n'est gardé. ${fix === "done" ? "Un agent corrige ; tu pourras accepter ensuite." : "Corrige ou retouche avant d'accepter."}`;
         store.dev.update(id, { error });
         await hub.post(OWNER_CHAT, `Tâche dev #${id} : ${error}`, "system", "dev");
         return { error };
       }
+    }
+  }
+  // Pas de version « prête » sans aperçu : un projet web (aperçu réglé ou deviné) doit l'avoir vu démarrer
+  // sur cette version. Clark le lance lui-même s'il ne l'a pas encore été ; en échec, rien n'est gardé.
+  if (first.status === "review" && project && !first.merge_branch && previewBlocker(project, store.dev.get(id)!)) {
+    await openPreviewFor(id);
+    const why = previewBlocker(project, store.dev.get(id)!);
+    if (why) {
+      const error = `Pas acceptée : ${why}. Regarde l'aperçu dans Dev (ou règle sa commande dans Réglages › Projets dev), puis accepte.`;
+      store.dev.update(id, { error });
+      return { error };
     }
   }
   const t = store.dev.get(id)!;
@@ -1372,18 +1386,56 @@ const testing = new Set<number>();
  * bac à sable (les tests ont souvent besoin du réseau ou des dépendances). Les node_modules
  * du dépôt sont reliés à la copie s'ils y manquent et sont ignorés par git.
  */
+/** Démarre l'aperçu d'une version à relire ; la phrase à joindre à la note (lien, ou pourquoi il a échoué). */
+async function previewNote(id: number): Promise<string> {
+  const r = await openPreviewFor(id);
+  if ("error" in r) return ` Aperçu en échec : ${short(r.error, 200)}`;
+  const far = previewPublicUrl(r.url);
+  return far ? ` Aperçu : ${far}` : " Aperçu prêt dans Dev.";
+}
+
+/** Une commande de vérification dans la copie, hors du bac à sable. */
+function runStep(command: string, cwd: string, timeoutMs: number): Promise<{ code: number | null; output: string; timedOut: boolean }> {
+  return new Promise((done) => {
+    const child = spawn(loginShell(), ["-lc", command], { cwd, env: { ...process.env, CI: "1" }, detached: true });
+    let out = "";
+    const keep = (d: Buffer) => (out = (out + d.toString()).slice(-8000));
+    child.stdout.on("data", keep);
+    child.stderr.on("data", keep);
+    const timer = setTimeout(() => {
+      killTree(child);
+      done({ code: null, output: out, timedOut: true });
+    }, timeoutMs);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      done({ code, output: out, timedOut: false });
+    });
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      done({ code: null, output: err.message, timedOut: false });
+    });
+  });
+}
+
+/**
+ * Les vérifications du projet (tests, puis types, puis build : src/dev/checks.ts), dans la copie.
+ * Elles s'arrêtent à la première en échec. tests.ok : toutes passent ; tests.output : la sortie de celle
+ * qui casse (ou de la dernière) ; tests.steps : chaque commande, son code, sa durée, la fin de sa sortie.
+ * timeoutMs vaut pour l'ensemble.
+ */
 export async function runDevTests(hub: Hub, id: number, timeoutMs = 10 * 60_000, opts: { duringWork?: boolean } = {}): Promise<DevOutcome> {
   const { store } = hub.deps;
   const t = store.dev.get(id);
   if (!t) return "missing";
   const p = store.dev.project(t.project_id)!;
-  if (!p.test_command) return { error: "Ce projet n'a pas de commande de test (à régler dans Dev › Projets)." };
+  const steps = checkSteps(p);
+  if (!steps.length) return { error: "Ce projet n'a pas de commande de test, de types ni de build (à régler dans Dev › Projets)." };
   // Pendant le travail (fin d'un tour, avant la relecture de l'utilisateur) : la tâche est encore « working ».
   const allowed = opts.duringWork ? ["working", "review", "failed"] : ["review", "failed"];
   if (!allowed.includes(t.status) || !existsSync(t.worktree)) return { error: "Les tests se lancent sur une tâche à relire." };
   if (testing.has(id)) return "already";
   testing.add(id);
-  store.dev.update(id, { tests: JSON.stringify({ running: true, at: Date.now() }) });
+  store.dev.update(id, { tests: JSON.stringify({ running: true, at: Date.now(), steps: steps.map((x) => ({ ...x, running: true })) }) });
   try {
     const nm = join(p.path, "node_modules");
     if (existsSync(nm) && !existsSync(join(t.worktree, "node_modules"))) {
@@ -1393,27 +1445,18 @@ export async function runDevTests(hub: Hub, id: number, timeoutMs = 10 * 60_000,
         await ignoreLink(t.worktree, "node_modules");
       }
     }
-    const result = await new Promise<{ code: number | null; output: string; timedOut: boolean }>((done) => {
-      const child = spawn(loginShell(), ["-lc", p.test_command!], { cwd: t.worktree, env: { ...process.env, CI: "1" }, detached: true });
-      let out = "";
-      const keep = (d: Buffer) => (out = (out + d.toString()).slice(-8000));
-      child.stdout.on("data", keep);
-      child.stderr.on("data", keep);
-      const timer = setTimeout(() => {
-        killTree(child);
-        done({ code: null, output: out, timedOut: true });
-      }, timeoutMs);
-      child.on("close", (code) => {
-        clearTimeout(timer);
-        done({ code, output: out, timedOut: false });
-      });
-      child.on("error", (err) => {
-        clearTimeout(timer);
-        done({ code: null, output: err.message, timedOut: false });
-      });
-    });
-    const ok = result.code === 0;
-    store.dev.update(id, { tests: JSON.stringify({ running: false, ok, code: result.code, timedOut: result.timedOut, output: result.output, at: Date.now(), round: store.dev.get(id)?.rounds ?? null }) });
+    const end = Date.now() + timeoutMs;
+    const done: StepResult[] = [];
+    for (const step of steps) {
+      const began = Date.now();
+      const r = await runStep(step.command, t.worktree, Math.max(1000, end - began));
+      done.push({ ...step, ok: r.code === 0, code: r.code, timedOut: r.timedOut, ms: Date.now() - began, output: r.output.slice(-4000) });
+      if (r.code !== 0) break;
+    }
+    const last = done.at(-1)!;
+    const ok = done.length === steps.length && done.every((x) => x.ok);
+    const output = steps.length > 1 ? `$ ${last.command}\n${last.output}` : last.output;
+    store.dev.update(id, { tests: JSON.stringify({ running: false, ok, code: last.code, timedOut: last.timedOut, output, steps: done, at: Date.now(), round: store.dev.get(id)?.rounds ?? null }) });
     return "done";
   } finally {
     testing.delete(id);

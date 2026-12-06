@@ -26,6 +26,64 @@ export type PreviewState = {
   log: string;
 };
 
+/**
+ * Ce que la base garde de l'aperçu d'une tâche (colonne dev_tasks.preview) : l'acceptation exige un
+ * aperçu qui a été prêt sur la version relue (ready_round = rounds), même s'il a été fermé depuis.
+ */
+export type PreviewRecord = {
+  status: PreviewState["status"];
+  round: number;
+  ready_round: number | null;
+  at: number;
+  url: string;
+  error: string | null;
+  log: string;
+};
+
+export function readPreview(t: { preview?: string | null }): PreviewRecord | null {
+  if (!t.preview) return null;
+  try {
+    const v = JSON.parse(t.preview);
+    return v && typeof v === "object" ? (v as PreviewRecord) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Les cadriciels web dont le serveur de dev accepte « --port » : l'aperçu se lance sans réglage. */
+const WEB_FRAMEWORKS = ["next", "vite", "astro", "nuxt", "@sveltejs/kit", "@remix-run/dev", "react-scripts"];
+
+/** La commande d'aperçu devinée pour un dépôt (package.json avec un script « dev » et un cadriciel web), ou null. */
+export function detectPreviewCommand(root: string): string | null {
+  try {
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts?: Record<string, string>; dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+    const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+    if (!pkg.scripts?.dev || !WEB_FRAMEWORKS.some((f) => f in deps)) return null;
+    return "npm run dev -- --port $PORT";
+  } catch {
+    return null;
+  }
+}
+
+/** La commande d'aperçu d'un projet : la sienne, sinon celle devinée. */
+export function previewCommandOf(p: { path: string; preview_command: string | null }): string | null {
+  return p.preview_command?.trim() || detectPreviewCommand(p.path);
+}
+
+/** Le projet a-t-il un aperçu (réglé ou deviné) ? Alors une version ne s'accepte pas sans lui. */
+export function previewExpected(p: { path: string; preview_command: string | null; preview_path: string | null }): boolean {
+  return Boolean(p.preview_path?.trim() || previewCommandOf(p));
+}
+
+/** Pourquoi cette version ne peut pas être acceptée faute d'aperçu (null : rien ne l'empêche). */
+export function previewBlocker(p: { path: string; preview_command: string | null; preview_path: string | null }, t: { rounds: number; preview?: string | null }): string | null {
+  if (!previewExpected(p)) return null;
+  const r = readPreview(t);
+  if (r?.ready_round === t.rounds) return null;
+  if (r && r.round === t.rounds && r.status === "failed") return `l'aperçu n'a pas démarré${r.error ? ` (${r.error})` : ""}`;
+  return "l'aperçu n'a jamais démarré sur cette version";
+}
+
 /** Capture d'un élément de l'aperçu (Chrome sans fenêtre) ; remplaçable dans la démo et les tests. */
 export type Shooter = (url: string, selector: string, width: number) => Promise<Buffer>;
 
@@ -102,18 +160,29 @@ export const chromeShooter: Shooter = async (url, selector, width) => {
 let current: PreviewService | null = null;
 /** Une tâche acceptée ou jetée n'a plus de copie : son aperçu se ferme. */
 export const closePreviewFor = (taskId: number) => current?.close(taskId);
+/** Ouvre l'aperçu d'une tâche depuis le code de Clark (fin d'un tour, acceptation). */
+export const openPreviewFor = (taskId: number): Promise<{ ok: true; url: string } | { error: string }> =>
+  current ? current.open(taskId) : Promise.resolve({ error: "Le serveur d'aperçu n'est pas lancé." });
+/** L'adresse de l'aperçu ouverte depuis le téléphone (par Tailscale), si elle est réglée. */
+export const previewPublicUrl = (url: string): string | null => current?.publicUrl(url) ?? null;
 
 export class PreviewService {
   private readonly hub: Hub;
   private readonly wantedPort: number;
   private readonly webOrigins: string[];
   private readonly shooter: Shooter;
+  /** CLARK_PREVIEW_HOST : l'adresse publiée par « tailscale serve » (ex. mac.tail1234.ts.net:8443). */
+  private readonly publicHost: string | null;
+  /** CLARK_TAILSCALE_USERS : par cette adresse, seuls ces comptes passent. */
+  private readonly users: Set<string> | null;
   private server: Server | null = null;
   private port = 0;
   private active: (PreviewState & { root: string; target: number | null; child: ChildProcess | null }) | null = null;
 
-  constructor(hub: Hub, opts: { port: number; webOrigins: string[]; shooter?: Shooter }) {
+  constructor(hub: Hub, opts: { port: number; webOrigins: string[]; shooter?: Shooter; publicHost?: string | null; users?: Set<string> | null }) {
     this.hub = hub;
+    this.publicHost = opts.publicHost?.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "") || null;
+    this.users = opts.users ?? null;
     this.wantedPort = opts.port;
     this.webOrigins = opts.webOrigins;
     this.shooter = opts.shooter ?? chromeShooter;
@@ -122,6 +191,28 @@ export class PreviewService {
 
   get origin() {
     return `http://127.0.0.1:${this.port}`;
+  }
+
+  /** L'origine vue du téléphone (HTTPS par Tailscale), ou null si elle n'est pas réglée. */
+  get publicOrigin(): string | null {
+    return this.publicHost ? `https://${this.publicHost}` : null;
+  }
+
+  /** La même page, par l'adresse du téléphone. */
+  publicUrl(url: string): string | null {
+    const o = this.publicOrigin;
+    return o && url.startsWith(this.origin) ? o + url.slice(this.origin.length) : null;
+  }
+
+  /** Note l'état de l'aperçu sur la tâche, en base. */
+  private record(state: { taskId: number; status: PreviewState["status"]; url: string; error: string | null; log: string }, round: number) {
+    const { store } = this.hub.deps;
+    const t = store.dev.get(state.taskId);
+    if (!t) return;
+    const prev = readPreview(t);
+    const ready_round = state.status === "ready" ? round : prev?.ready_round ?? null;
+    const rec: PreviewRecord = { status: state.status, round, ready_round, at: Date.now(), url: state.url, error: state.error, log: state.log.slice(-1500) };
+    store.dev.update(state.taskId, { preview: JSON.stringify(rec) });
   }
 
   async listen(): Promise<number> {
@@ -151,8 +242,23 @@ export class PreviewService {
     return { taskId, kind, status, url, origin, error, log };
   }
 
+  /** L'ouverture en cours (serveur de dev qui démarre) : une deuxième demande pour la même tâche l'attend. */
+  private opening: { taskId: number; done: Promise<{ ok: true; url: string } | { error: string }> } | null = null;
+
   /** Ouvre l'aperçu de cette tâche (et ferme celui d'une autre). */
   async open(taskId: number): Promise<{ ok: true; url: string } | { error: string }> {
+    if (this.opening?.taskId === taskId) return this.opening.done;
+    const done = this.openNow(taskId);
+    const mine = { taskId, done };
+    this.opening = mine;
+    try {
+      return await done;
+    } finally {
+      if (this.opening === mine) this.opening = null;
+    }
+  }
+
+  private async openNow(taskId: number): Promise<{ ok: true; url: string } | { error: string }> {
     const { store } = this.hub.deps;
     const t = store.dev.get(taskId);
     if (!t) return { error: "Tâche introuvable" };
@@ -163,15 +269,22 @@ export class PreviewService {
     await this.close();
     const page = (p.preview_path ?? "").replace(/^\/+/, "");
     const url = `${this.origin}/${page}`;
-    if (!p.preview_command) {
+    const round = t.rounds;
+    const cmd = previewCommandOf(p);
+    if (!cmd) {
       const entry = resolve(t.worktree, page || "index.html");
-      if (!existsSync(entry)) return { error: `Pas de ${page || "index.html"} dans la copie. Indique la page de l'aperçu, ou une commande de serveur de dev, dans Réglages › Projets dev.` };
+      if (!existsSync(entry)) {
+        const error = `Pas de ${page || "index.html"} dans la copie. Indique la page de l'aperçu, ou une commande de serveur de dev, dans Réglages › Projets dev.`;
+        this.record({ taskId, status: "failed", url, error, log: "" }, round);
+        return { error };
+      }
       this.active = { taskId, kind: "static", status: "ready", url, origin: this.origin, error: null, log: "", root: realpathSync(t.worktree), target: null, child: null };
+      this.record(this.active, round);
       this.hub.touch();
       return { ok: true, url };
     }
     const target = await freePort();
-    const command = p.preview_command.replaceAll("$PORT", String(target));
+    const command = cmd.replaceAll("$PORT", String(target));
     const child = spawn("/bin/sh", ["-c", command], {
       cwd: t.worktree,
       env: { ...process.env, PORT: String(target), BROWSER: "none", CI: "1" },
@@ -188,6 +301,7 @@ export class PreviewService {
       state.status = "failed";
       state.error = `Le serveur de dev s'est arrêté (code ${code ?? "?"}).`;
       state.child = null;
+      this.record(state, round);
       this.hub.touch();
     });
     child.on("error", (err) => {
@@ -195,13 +309,16 @@ export class PreviewService {
       state.status = "failed";
       state.error = `Serveur de dev impossible à lancer : ${err.message}`;
       state.child = null;
+      this.record(state, round);
       this.hub.touch();
     });
+    this.record(state, round);
     this.hub.touch();
     const end = Date.now() + 90_000;
     while (Date.now() < end && this.active === state && state.status === "starting") {
       if ((await answers(target)) && this.active === state) {
         state.status = "ready";
+        this.record(state, round);
         this.hub.touch();
         return { ok: true, url };
       }
@@ -212,6 +329,7 @@ export class PreviewService {
       state.error = "Le serveur de dev ne répond pas après 90 s.";
       this.kill(state.child);
       state.child = null;
+      this.record(state, round);
       this.hub.touch();
     }
     // Remplacé pendant le démarrage (deux ouvertures rapprochées) : ce serveur-là ne sert plus à
@@ -271,9 +389,19 @@ export class PreviewService {
 
   private async handle(req: IncomingMessage, res: ServerResponse) {
     const hosts = [`127.0.0.1:${this.port}`, `localhost:${this.port}`];
-    if (!hosts.includes(req.headers.host ?? "")) {
+    const host = String(req.headers.host ?? "").toLowerCase();
+    const far = Boolean(this.publicHost && host === this.publicHost);
+    if (!hosts.includes(host) && !far) {
       res.writeHead(421, { "Content-Type": "text/plain; charset=utf-8" });
       return void res.end("Hôte non autorisé");
+    }
+    // Par Tailscale : mêmes comptes que l'interface (CLARK_TAILSCALE_USERS).
+    if (far && this.users) {
+      const who = String(req.headers["tailscale-user-login"] ?? "").toLowerCase();
+      if (!who || !this.users.has(who)) {
+        res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+        return void res.end("Compte Tailscale non autorisé");
+      }
     }
     const url = new URL(req.url ?? "/", this.origin);
     if (url.pathname === "/__clark/pick.js") {
@@ -285,7 +413,7 @@ export class PreviewService {
       res.writeHead(404, { ...this.headers(true), "Content-Type": "text/html; charset=utf-8" });
       return void res.end(`<!doctype html><meta charset="utf-8"><title>Aperçu</title><p style="font:15px system-ui;padding:24px">Aucun aperçu ouvert. Ouvre-le depuis une tâche dev, dans Clark.</p>`);
     }
-    if (a.kind === "server") return this.proxy(req, res, a.target!);
+    if (a.kind === "server") return this.proxy(req, res, a.target!, far ? this.publicOrigin! : this.origin);
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405, this.headers(false));
       return void res.end();
@@ -316,15 +444,20 @@ export class PreviewService {
   }
 
   /** Relais vers le serveur de dev : les pages HTML reçoivent le script de choix d'élément. */
-  private proxy(req: IncomingMessage, res: ServerResponse, target: number) {
+  private proxy(req: IncomingMessage, res: ServerResponse, target: number, origin: string) {
     const headers = { ...req.headers, host: `127.0.0.1:${target}`, "accept-encoding": "identity" };
     delete headers.origin;
     delete headers.referer;
+    // Les cookies ne distinguent pas les ports : celui de l'interface ne part jamais au code du site.
+    const cookie = String(headers.cookie ?? "").split(/;\s*/).filter((c) => c && !c.startsWith("clark_")).join("; ");
+    if (cookie) headers.cookie = cookie;
+    else delete headers.cookie;
+    for (const k of Object.keys(headers)) if (k.startsWith("tailscale-")) delete (headers as Record<string, unknown>)[k];
     const up = request({ host: "127.0.0.1", port: target, method: req.method, path: req.url, headers }, (r) => {
       const out: Record<string, string | string[]> = {};
       for (const [k, v] of Object.entries(r.headers)) {
         if (v === undefined || ["content-security-policy", "x-frame-options", "content-length", "transfer-encoding", "connection"].includes(k)) continue;
-        out[k] = k === "location" ? String(v).replace(`http://127.0.0.1:${target}`, this.origin).replace(`http://localhost:${target}`, this.origin) : v;
+        out[k] = k === "location" ? String(v).replace(`http://127.0.0.1:${target}`, origin).replace(`http://localhost:${target}`, origin) : v;
       }
       const isHtml = String(r.headers["content-type"] ?? "").includes("text/html");
       if (!isHtml) {
