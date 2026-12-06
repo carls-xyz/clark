@@ -4163,6 +4163,12 @@ ui-alert-dialog-close[value="confirm"] > button[data-slot="alert-dialog-close"]:
   color: var(--warn-text);
 }
 
+/* « Laissée ouverte pour ta relecture » : Clark ne la fusionne pas seul. */
+.pr-hold {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
 .pr-comments .dc {
   margin-left: 0;
 }

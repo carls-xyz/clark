@@ -8,6 +8,7 @@ import type { Access } from "../policy/permissions.ts";
 import { doneAccepting, startAccepting } from "./accepting.ts";
 import { announceDev, crossReview, otherEngine } from "./binome.ts";
 import { autoAccept } from "./code-autonomy.ts";
+import { notePrHold } from "./pr-hold.ts";
 import { autopilotReady, isAutopilot } from "./autopilot.ts";
 import { integrateGroup, openPullRequest, prDraft } from "./groups.ts";
 import { spawn } from "node:child_process";
@@ -174,6 +175,8 @@ export function startDevTask(
   // Le modèle et l'effort du projet vont avec son moteur par défaut.
   if ((!input.engine || input.engine === p.default_engine) && (p.default_model || p.default_effort)) store.dev.update(id, { model: p.default_model, effort: p.default_effort });
   if (input.onBranch) store.dev.update(id, { existing_branch: 1, pr_of: input.prOf ?? null, pr_url: input.prUrl ?? null });
+  // « Laisse la PR ouverte pour ma relecture » : retenu sur la tâche (et la PR qu'elle suit), avant tout le reste.
+  notePrHold(hub, store.dev.get(id)!, instruction);
   if (input.mergeBranch) store.dev.update(id, { merge_branch: input.mergeBranch });
   if (input.duo) store.dev.update(id, { duo: JSON.stringify(newDuo("claude")), engine: "claude", model: null, effort: null });
   if (input.issue) store.dev.update(id, { issue_number: input.issue.number, issue_url: input.issue.url });
@@ -721,6 +724,7 @@ export function retouchDevTask(hub: Hub, id: number, instruction: string, design
   const t = store.dev.get(id);
   if (!t) return "missing";
   if (instruction.trim().length < 3) return { error: "Écris la retouche" };
+  if (!opts.message) notePrHold(hub, t, instruction);
   // Binôme qui attend la réponse à sa question : elle part dans le plan, et le code commence.
   if (readDuo(t)?.phase === "question") return duoAnswer(hub, id, instruction, duoDeps) ? "done" : "already";
   // Une retouche suppose une copie prête : sans point de départ, il faut la recréer (« Reprendre »).
@@ -769,6 +773,8 @@ export async function messageDevTask(hub: Hub, id: number, text: string, design:
   const msg = text.trim();
   if (msg.length < 2) return { error: "Écris ton message" };
   if (msg.length > 4000) return { error: "Message trop long (4000 caractères au plus)" };
+  // « Laisse la PR ouverte pour ma relecture », dit dans le fil : retenu tout de suite, quel que soit l'état.
+  notePrHold(hub, t, msg);
   // « C'est bon, reprends » : une vérification d'aperçu attend dans ce fil, elle reprend telle quelle (même
   // tâche, même fil, ni nouvelle copie, ni binôme, ni PR). Sinon le message suit son chemin ordinaire.
   if (!design && resumePreviewCheck(hub, id, msg)) return "done";
