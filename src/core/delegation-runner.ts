@@ -8,7 +8,7 @@ import { NICKNAMES } from "./contacts.ts";
 import { agentLabel, delegationsOf, missionPrompt, type Delegation } from "./delegation.ts";
 import { startDevTask } from "../dev/runner.ts";
 import { fixPr, prFixOfMission } from "../dev/pr.ts";
-import { checkExistingPr } from "../dev/existing-pr.ts";
+import { checkExistingPr, wantsFreshBranch } from "../dev/existing-pr.ts";
 import { isStatusRequest, missionCandidates, missionLine, missionRoute, statusReply } from "../dev/mission.ts";
 import { messageDevTask } from "../dev/runner.ts";
 
@@ -73,14 +73,15 @@ export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
       return delegations.finish(d.id, "done", `Tâche de code #${f.id} lancée sur la branche de la PR #${open.pr.number} (${open.pr.branch}). Accepter la tâche pousse le commit sur cette PR ; aucune autre PR n'est ouverte.`);
     }
     // La mission a déjà sa tâche (en cours, à relire, arrêtée) : elle y continue, pas de deuxième copie.
-    const candidates = missionCandidates(hub, match[0].id, d.mission, { project: match[0].name });
+    // « Pars de main sur une nouvelle branche » : une tâche neuve, jamais la reprise d'une autre.
+    const candidates = wantsFreshBranch(d.mission) ? [] : missionCandidates(hub, match[0].id, d.mission, { project: match[0].name });
     // Plusieurs tâches ressemblent autant à la mission : on demande laquelle, rien n'est lancé ni repris.
     if (candidates.length > 1) {
       const list = candidates.slice(0, 4);
       const question = `Plusieurs tâches portent déjà une mission proche : ${list.map((t) => missionLine(hub, t)).join(", ")}. Laquelle continuer, ou une nouvelle tâche ?`;
       return delegations.finish(d.id, "done", `Rien lancé. ${question} Pose la question à Charles (ask_charles, réponses : ${[...list.map((t) => `Tâche #${t.id}`), "Une nouvelle tâche"].join(", ")}), puis relance la mission en citant le numéro choisi (ou « nouvelle tâche, un seul agent »).`);
     }
-    const existing = candidates.length === 1 && !/\bnouvelle t[aâ]che\b/i.test(d.mission) ? candidates[0] : null;
+    const existing = candidates.length === 1 && !/\bnouvelle t[aâ]che\b/i.test(d.mission) && !wantsFreshBranch(d.mission) ? candidates[0] : null;
     if (existing) {
       const r = await messageDevTask(hub, existing.id, d.mission);
       if (r === "done") {

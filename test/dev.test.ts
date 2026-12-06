@@ -1272,6 +1272,44 @@ test("précision pendant le tour : glissée dans le tour en cours de l'agent, pa
   assert.equal(readFileSync(join(store.dev.get(t.id)!.worktree, "titre.txt"), "utf8"), "bleu\n");
 });
 
+test("accords automatiques : un blocage technique (git illisible) n'est pas relancé en boucle ; une vraie demande d'accord l'est", async () => {
+  const before = process.env.CLARK_AUTO_ACCORDS;
+  process.env.CLARK_AUTO_ACCORDS = "tout";
+  try {
+    for (const [reason, expectTurns] of [
+      ["métadonnées Git inaccessibles techniquement depuis cette copie", 1],
+      ["il me faut ton accord pour modifier package.json", 2],
+    ] as const) {
+      const dir = repo(`accords-${expectTurns}`);
+      const store = new Store(":memory:");
+      const journal = new TaskJournal(store.db);
+      const conversation = new Conversation(store.db);
+      let turns = 0;
+      const execute = (async (deps: any, taskId: number) => {
+        turns++;
+        const text = turns === 1 || expectTurns === 1 ? `Je ne peux pas continuer.\nBILAN : bloqué — ${reason}` : "Fait.\nBILAN : réussi";
+        deps.journal.finish(taskId, "done", text, 0);
+        return { text, costUsd: 0, status: "done" };
+      }) as unknown as typeof executeTask;
+      const hub = createHub({ config, store, journal, conversation }, { execute });
+      const p = (await addProject(hub, { name: `accords-${expectTurns}`, path: dir })) as any;
+      const t = startDevTask(hub, { projectId: p.id, instruction: "Change le titre" }) as any;
+      await until(() => ["failed", "review"].includes(store.dev.get(t.id)!.status) && journal.unfinished().length === 0, 20_000);
+      await new Promise((r) => setTimeout(r, 300));
+      assert.equal(turns, expectTurns, reason);
+      if (expectTurns === 1) {
+        const now = store.dev.get(t.id)!;
+        assert.equal(now.status, "failed");
+        const last = readThread(now).filter((e) => e.who === "clark").at(-1)!;
+        assert.match(last.text, /^Blocage technique : .*Un accord n'y change rien, je ne relance pas l'agent\.\nÀ faire : .*Réessayer de zéro/s);
+      } else assert.equal(store.dev.get(t.id)!.status, "review");
+    }
+  } finally {
+    if (before === undefined) delete process.env.CLARK_AUTO_ACCORDS;
+    else process.env.CLARK_AUTO_ACCORDS = before;
+  }
+});
+
 test("demande d'accord d'un agent de code : rattachée à sa tâche, pour y répondre sans quitter la tâche", async () => {
   const dir = repo("accord");
   const store = new Store(":memory:");
