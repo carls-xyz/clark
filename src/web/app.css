@@ -11355,9 +11355,82 @@ ui-select-content.skin-menu {
   color: var(--warn-text);
 }
 
+/* Prêt à relire : livré, contrôles de la version proposée, ce qui ne compte plus, la décision. */
+.mission-label {
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+}
+
+.mission-delivered {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.mission-delivered .mission-label {
+  margin-right: 4px;
+}
+
+.mission-proof-block {
+  margin-top: 10px;
+}
+
+.mission-proof-block > .mission-label {
+  margin: 0;
+}
+
+.mission-proof {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+}
+
+.mission-proof li {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.mission-proof-state {
+  color: var(--text-3);
+}
+
+.mission-proof li[data-state="ok"] .mission-proof-state {
+  color: var(--accent-text);
+}
+
+.mission-proof li[data-state="bad"] .mission-proof-state,
+.mission-proof li[data-state="todo"] .mission-proof-state {
+  color: var(--warn-text);
+}
+
+.mission-stale,
+.mission-hold {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-meta);
+}
+
+.mission-summary .mission-links {
+  margin-top: 6px;
+  font-size: var(--fs-small);
+}
+
+.mission-card > .mission-links {
+  margin: 8px 0 0;
+  font-size: var(--fs-meta);
+}
+
 @media (max-width: 600px) {
   .mission-card {
     margin-left: 0;
+  }
+
+  .mission-proof li {
+    grid-template-columns: 1fr;
+    gap: 0;
   }
 
   .mission-checks li {

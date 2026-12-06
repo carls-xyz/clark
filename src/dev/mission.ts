@@ -3,7 +3,8 @@ import type { DevTask } from "./store.ts";
 import { prHeadline, type PrStatus } from "./pr.ts";
 import { previewChecksOf } from "./preview-check.ts";
 import { hasChecks } from "./checks.ts";
-import { previewBlocker } from "./preview.ts";
+import { previewBlocker, previewExpected, readPreview } from "./preview.ts";
+import { prHold } from "./pr-hold.ts";
 
 /**
  * Une mission de code vue de l'extérieur : où elle en est, ce qui est réellement vérifié, et si Charles
@@ -149,9 +150,36 @@ export type MissionState = {
   blocked: { cause: string; need: string; remaining: string[] } | null;
   /** L'action attendue de Charles, ou null si rien ne l'attend. */
   expected: string | null;
+  /** Prêt à relire : livré, contrôles de la version proposée, décision et action principale (null sinon). */
+  review: MissionReview | null;
 };
 
-type Tests = { ok?: boolean; running?: boolean; timedOut?: boolean; code?: number | null; at?: string };
+/** Un contrôle de la version proposée : tests, CI, aperçu local, aperçu en ligne vérifié par Clark. */
+export type ReviewCheck = { key: "tests" | "ci" | "apercu" | "en-ligne"; label: string; state: "ok" | "bad" | "wait" | "todo"; text: string; url: string | null };
+/** Un lien de la carte : vers la fiche (« #dev/12/diff ») ou vers l'extérieur (la PR, l'aperçu). */
+export type ReviewLink = { label: string; href: string; external: boolean };
+export type MissionReview = {
+  /** Ce qui a été livré, en une ou deux phrases. */
+  delivered: string;
+  /** La version proposée : « tour 3 », ou le commit de la PR. */
+  version: string;
+  /** Les contrôles de CETTE version. */
+  checks: ReviewCheck[];
+  /** Les contrôles d'une version précédente : ils ne comptent pas pour celle-ci. */
+  stale: string[];
+  /** Ce qui reste à vérifier sur cette version. */
+  left: string[];
+  /** Ce qui attend la décision de Charles. */
+  decision: string;
+  /** L'action principale ; « preview » : lancer l'aperçu de cette version (pas encore démarré). */
+  primary: ReviewLink & { action?: "preview" };
+  /** Les autres liens : diff, PR, tests, Carnet, journal. */
+  links: ReviewLink[];
+  /** « Laisse-la ouverte pour ma relecture » : la phrase retenue, ou null. */
+  hold: string | null;
+};
+
+type Tests = { ok?: boolean; running?: boolean; timedOut?: boolean; code?: number | null; at?: string | number; round?: number | null };
 type BlockCtx = { cause: string; need: string; remaining: string[]; checkpoint: string | null; at: string; repeats: number };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
@@ -213,7 +241,9 @@ export function missionState(hub: Hub, t: DevTask): MissionState {
   if (files) done.push(changed);
   else if (t.status === "review") todo.push("aucun fichier modifié (le travail est-il fait ?)");
 
+  const staleTests = Boolean(tests && !tests.running && t.status === "review" && typeof tests.round === "number" && tests.round !== t.rounds);
   if (tests?.running) todo.push("tests en cours");
+  else if (staleTests) todo.push(`tests faits sur une version précédente (tour ${tests!.round}) : pas encore relancés sur celle-ci`);
   else if (tests) (tests.ok ? done : todo).push(tests.ok ? "tests réussis" : `tests en échec${tests.timedOut ? " (trop longs, arrêtés)" : tests.code != null ? ` (code ${tests.code})` : ""}`);
   else if (hasChecks(p) && files) todo.push("tests pas encore lancés");
   else if (!hasChecks(p) && files) todo.push("pas de commande de test pour ce projet : rien n'a été testé");
@@ -289,8 +319,164 @@ export function missionState(hub: Hub, t: DevTask): MissionState {
               : "rien d'autre à vérifier"
             : verdict;
   const cap = (x: string | null) => (x ? `${x[0].toUpperCase()}${x.slice(1)}` : x);
-  return { verdict, headline: `${cap(changed)} · ${where}`, done, todo, blocked, expected: cap(expected) };
+  const review = verdict === "terminé" || verdict === "à vérifier" || (verdict === "accepté" && pr?.state === "OPEN" && !t.pr_of) ? missionReview(hub, t, pr) : null;
+  return { verdict, headline: `${cap(changed)} · ${where}`, done, todo, blocked, expected: cap(expected) ?? review?.decision ?? null, review };
 }
+
+/** Ce que l'agent a livré, en une ou deux phrases de son compte rendu (sans mise en forme ni « BILAN »). */
+export function deliveredOf(summary: string | null | undefined, fallback: string): string {
+  const text = (summary ?? "")
+    .replace(/\n?\s*BILAN\s*:.*$/is, "")
+    .split("\n")
+    .map((l) => l.replace(/^[#>*\-•\s]+/, "").replace(/[*_`]/g, "").trim())
+    .filter((l) => l && !/^(?:fait|termin[ée]|r[ée]sum[ée]|ce que j'ai (?:fait|chang[ée])|changements?)\s*[.:!]?$/i.test(l))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!text) return fallback;
+  // Une phrase finit sur « . », « ! » ou « ? » suivi d'un espace et d'une majuscule : pas sur style.css ni 7.1.
+  const sentences = text.split(/(?<=[.!?])\s+(?=[A-ZÀ-ÖØ-Þ«"(])/);
+  let out = sentences[0].trim();
+  if (sentences[1] && out.length + sentences[1].length < 240) out = `${out} ${sentences[1].trim()}`;
+  return out.length > 280 ? `${out.slice(0, 279)}…` : out;
+}
+
+const sha7 = (s: string | null | undefined) => (s ? s.slice(0, 7) : "?");
+const DEPLOY = /vercel|netlify|preview|deploy|pages/i;
+
+/**
+ * Le retour sur une tâche prête à relire : ce qui a été livré, les contrôles de la version proposée (et
+ * ceux d'une version précédente, qui ne comptent plus), ce qui reste à vérifier, et l'action principale.
+ * Version proposée : avant d'accepter, le dernier tour de la copie ; après, le dernier commit de la PR.
+ */
+export function missionReview(hub: Hub, t: DevTask, pr: PrStatus | null): MissionReview {
+  const p = hub.deps.store.dev.project(t.project_id);
+  const diff = parse<{ files: unknown[]; added: number; removed: number }>(t.diff_stat);
+  const tests = parse<Tests>(t.tests);
+  const rec = readPreview(t);
+  const accepted = t.status === "accepted";
+  const head = pr?.head ?? null;
+  const prNumber = pr?.number ?? (Number(t.pr_url?.match(/\/pull\/(\d+)/)?.[1]) || null);
+  const checks: ReviewCheck[] = [];
+  const stale: string[] = [];
+  const add = (c: Omit<ReviewCheck, "url"> & { url?: string | null }) => checks.push({ url: null, ...c });
+  // Acceptée : la PR a-t-elle encore le commit de Clark, ou une correction a-t-elle été poussée depuis ?
+  const sameAsLocal = accepted ? Boolean(head && t.commit && head === t.commit) : true;
+  const version = accepted
+    ? `commit ${sha7(head)} de la PR${prNumber ? ` #${prNumber}` : ""}${t.commit && head && head !== t.commit ? ` (une correction a été poussée après ton commit ${sha7(t.commit)})` : ""}`
+    : `tour ${t.rounds}${t.rounds > 1 ? ` (après ${t.rounds - 1} tour${t.rounds > 2 ? "s" : ""} précédent${t.rounds > 2 ? "s" : ""})` : ""}`;
+
+  // Tests du projet, lancés par Clark sur une version précise.
+  if (!hasChecks(p)) add({ key: "tests", label: "Tests", state: "todo", text: "pas de commande de test pour ce projet : rien n'a été testé" });
+  else if (tests?.running) add({ key: "tests", label: "Tests", state: "wait", text: "en cours sur cette version" });
+  else if (tests && (typeof tests.round !== "number" || tests.round === t.rounds) && sameAsLocal)
+    add({ key: "tests", label: "Tests", state: tests.ok ? "ok" : "bad", text: tests.ok ? "réussis sur cette version" : `en échec${tests.timedOut ? " (trop longs, arrêtés)" : tests.code != null ? ` (code ${tests.code})` : ""}` });
+  else {
+    if (tests) stale.push(`Tests ${tests.ok ? "réussis" : "en échec"} sur ${accepted && !sameAsLocal ? `ton commit ${sha7(t.commit)}` : `le tour ${tests.round}`}`);
+    add({ key: "tests", label: "Tests", state: "todo", text: accepted ? (pr?.checks.length ? "pas relancés par Clark sur ce commit : la CI fait foi" : "pas relancés sur ce commit") : tests ? "pas encore relancés sur cette version" : "pas encore lancés (Accepter les lance d'abord)" });
+  }
+
+  // CI de la PR : elle porte sur le dernier commit poussé. Une tâche pas encore acceptée a une version que la
+  // PR n'a pas : sa CI est celle de la version d'avant.
+  if (pr && t.pr_url) {
+    const fail = pr.checks.filter((c) => c.state === "failure");
+    const pend = pr.checks.filter((c) => c.state === "pending");
+    if (!accepted) {
+      if (pr.checks.length) stale.push(`CI de la PR (commit ${sha7(head)}) : porte sur la version déjà poussée`);
+    } else if (!pr.checks.length) add({ key: "ci", label: "CI", state: "todo", text: "pas de CI sur ce dépôt" });
+    else if (fail.length) add({ key: "ci", label: "CI", state: "bad", text: `en échec : ${fail.map((c) => c.name).join(", ")}`, url: fail[0].url ?? t.pr_url });
+    else if (pend.length) add({ key: "ci", label: "CI", state: "wait", text: `en cours (${pend.length})`, url: pend[0].url ?? t.pr_url });
+    else add({ key: "ci", label: "CI", state: "ok", text: `verte sur ce commit (${pr.checks.length})`, url: `${t.pr_url}/checks` });
+  }
+
+  // Aperçu local (avant d'accepter) : démarré sur ce tour, sinon à démarrer.
+  let previewUrl: string | null = null;
+  if (p && previewExpected(p)) {
+    if (rec?.ready_round === t.rounds && sameAsLocal) {
+      if (!accepted) previewUrl = rec.url;
+      add({ key: "apercu", label: "Aperçu", state: "ok", text: accepted ? "vu démarrer sur cette version avant d'accepter" : "démarré sur cette version", url: accepted ? null : rec.url });
+    } else {
+      if (rec?.ready_round) stale.push(`Aperçu démarré au tour ${rec.ready_round}`);
+      if (!accepted) add({ key: "apercu", label: "Aperçu", state: rec?.round === t.rounds && rec.status === "failed" ? "bad" : rec?.status === "starting" ? "wait" : "todo", text: rec?.round === t.rounds && rec.status === "failed" ? `n'a pas démarré${rec.error ? ` (${rec.error})` : ""}` : rec?.status === "starting" ? "en démarrage" : "pas encore démarré sur cette version" });
+    }
+  }
+
+  // Aperçu en ligne vérifié par Clark (src/dev/preview-check.ts) : il porte sur le commit déployé.
+  const web = previewChecksOf(hub.deps.store.db, t.id);
+  const current = web.filter((c) => (accepted ? (c.head ? c.head === head : c.round === t.rounds && sameAsLocal) : !t.pr_url && c.round === t.rounds));
+  for (const c of web.filter((x) => !current.includes(x))) stale.push(`Aperçu en ligne vérifié ${c.head ? `sur le commit ${sha7(c.head)}` : c.round ? `au tour ${c.round}` : "sur une version précédente"} (${c.checks.filter((x) => x.state === "passed").length}/${c.checks.length} contrôles passés)`);
+  const last = current.at(-1);
+  if (last) {
+    const passed = last.checks.filter((c) => c.state === "passed").length;
+    const bad = last.checks.filter((c) => c.state === "anomaly" || c.state === "unverifiable");
+    add({
+      key: "en-ligne",
+      label: "Aperçu en ligne",
+      state: last.status === "blocked" ? "bad" : last.status === "running" ? "wait" : bad.length ? "bad" : passed === last.checks.length ? "ok" : "todo",
+      text: last.status === "blocked" ? `bloqué : ${last.reason ?? "pas accessible"}` : last.status === "running" ? "Clark le vérifie" : `${passed}/${last.checks.length} contrôles passés${bad.length ? ` ; à regarder : ${bad.map((c) => c.label).join(", ")}` : ""}`,
+      url: last.url,
+    });
+    previewUrl ??= last.url;
+  }
+  // L'aperçu déployé de la PR (Vercel, Netlify…), s'il y en a un parmi ses contrôles.
+  const deploy = accepted ? pr?.checks.find((c) => DEPLOY.test(c.name) && c.url) : undefined;
+  if (accepted && !last && deploy) add({ key: "en-ligne", label: "Aperçu en ligne", state: deploy.state === "success" ? "todo" : deploy.state === "failure" ? "bad" : "wait", text: deploy.state === "success" ? "déployé, pas encore regardé" : deploy.state === "failure" ? "le déploiement a échoué" : "déploiement en cours", url: deploy.url });
+  previewUrl ??= deploy?.url ?? null;
+
+  const left = checks.filter((c) => c.state !== "ok").map((c) => `${c.label.toLowerCase()} : ${c.text}`);
+  const hold = t.pr_url && !t.pr_of ? prHold(hub, { kind: "task", id: t.id }) : null;
+  const files = diff?.files.length ?? 0;
+  const delivered = deliveredOf(t.summary, files ? `${plural(files, "fichier modifié", "fichiers modifiés")} (+${diff!.added} −${diff!.removed}).` : "Aucun fichier modifié.");
+
+  // Liens : le diff (fiche avant d'accepter, PR après), la PR, les tests, le Carnet, le journal.
+  const diffLink: ReviewLink = accepted && t.pr_url ? { label: "Relire le diff", href: `${t.pr_url}/files`, external: true } : { label: "Relire le diff", href: `#dev/${t.id}/diff`, external: false };
+  const testsLink: ReviewLink = { label: "Voir les tests", href: `#dev/${t.id}/tests`, external: false };
+  const links: ReviewLink[] = [diffLink];
+  if (t.pr_url) links.push({ label: prNumber ? `PR #${prNumber}` : "PR", href: t.pr_url, external: true });
+  if (tests && !accepted) links.push(testsLink);
+  if (t.duo) links.push({ label: "Carnet", href: `#dev/${t.id}/carnet`, external: false });
+  links.push({ label: "Journal", href: `#dev/${t.id}/journal`, external: false });
+
+  // L'action principale : ce qui débloque d'abord, sinon ce qui reste à voir, sinon la décision.
+  const by = (k: ReviewCheck["key"]) => checks.find((c) => c.key === k);
+  const testsC = by("tests");
+  const ciC = by("ci");
+  const apercuC = by("apercu");
+  const webC = by("en-ligne");
+  let primary: MissionReview["primary"];
+  let decision: string;
+  if (!accepted) {
+    if (testsC?.state === "bad") {
+      primary = testsLink;
+      decision = "Les tests échouent sur cette version : regarde-les, puis demande une retouche.";
+    } else if (apercuC && apercuC.state !== "ok") {
+      primary = previewUrl ? { label: "Voir l'aperçu", href: previewUrl, external: true } : { label: "Voir l'aperçu", href: `#dev/${t.id}`, external: false, action: "preview" };
+      decision = `Regarde l'aperçu de cette version (${apercuC.text}), puis relis le diff et accepte, ou demande une retouche.`;
+    } else if (apercuC && previewUrl) {
+      primary = { label: "Voir l'aperçu", href: previewUrl, external: true };
+      decision = "Regarde l'aperçu et relis le diff, puis accepte cette version ou demande une retouche.";
+    } else {
+      primary = diffLink;
+      decision = `Relis le diff, puis accepte cette version${t.pr_of || (t.pr_url && t.existing_branch) ? " (elle partira sur la PR)" : ""} ou demande une retouche.`;
+    }
+    if (!links.includes(diffLink)) links.unshift(diffLink);
+  } else {
+    const merge = hold ? "Tu as demandé de la laisser ouverte : c'est toi qui la fusionnes." : "";
+    if (ciC?.state === "bad") {
+      primary = { label: "Voir la CI", href: ciC.url ?? t.pr_url!, external: true };
+      decision = `La CI échoue sur ce commit${autoRepairNote(hub, t)}. ${merge}`.trim();
+    } else if (webC && webC.state !== "ok" && previewUrl) {
+      primary = { label: "Voir l'aperçu", href: previewUrl, external: true };
+      decision = `Regarde l'aperçu en ligne de ce commit, puis relis le diff de la PR. ${merge || "Fusionne-la quand elle te va."}`.trim();
+    } else {
+      primary = diffLink;
+      decision = `Relis le diff de la PR${ciC?.state === "wait" ? " (la CI tourne encore)" : ""}, puis fusionne-la quand elle te va${hold ? " : Clark ne la fusionnera pas" : ""}.`;
+    }
+  }
+  return { delivered, version, checks, stale, left, decision, primary, links: links.filter((l) => l.href !== primary.href), hold };
+}
+
+const autoRepairNote = (hub: Hub, t: DevTask) => (hub.deps.store.dev.followUps(`task:${t.id}`).some((f) => ["waiting", "preparing", "working", "review"].includes(f.status)) ? " : une correction est en cours" : "");
 
 /** Le bilan en texte, pour une lecture directe (statut demandé) ou la fin d'un tour. */
 export function missionReport(hub: Hub, t: DevTask): string {

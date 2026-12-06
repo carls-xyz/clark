@@ -72,3 +72,34 @@ test("aperçu dans la fiche : bloqué, la raison, ce qui débloque, « Reprendre
   assert.match(done, /invérifiable<\/span><span>Mobile/);
   assert.match(ui.missionPreview(task()), /Lancer la vérification/);
 });
+
+test("carte prête à relire : livré, contrôles de cette version, ce qui ne compte plus, action principale et liens", () => {
+  const ui = load({ dev: { tasks: [] } });
+  (globalThis as any).location ??= { hostname: "127.0.0.1" };
+  const review = {
+    delivered: "Le menu s'ouvre en plein écran sur mobile.",
+    version: "tour 2 (après 1 tour précédent)",
+    checks: [
+      { key: "tests", label: "Tests", state: "todo", text: "pas encore relancés sur cette version", url: null },
+      { key: "apercu", label: "Aperçu", state: "todo", text: "pas encore démarré sur cette version", url: null },
+    ],
+    stale: ["Tests réussis sur le tour 1", "Aperçu démarré au tour 1"],
+    left: [],
+    decision: "Regarde l'aperçu de cette version, puis relis le diff et accepte, ou demande une retouche.",
+    primary: { label: "Voir l'aperçu", href: "#dev/7", external: false, action: "preview" },
+    links: [{ label: "Relire le diff", href: "#dev/7/diff", external: false }, { label: "Journal", href: "#dev/7/journal", external: false }],
+    hold: null,
+  };
+  const html = ui.missionCard(task({ mission: mission({ verdict: "à vérifier", review }) }));
+  assert.match(html, /Livré<\/span> Le menu s&#39;ouvre en plein écran sur mobile\./);
+  assert.match(html, /Contrôles de la version proposée <span class="quiet">· tour 2/);
+  assert.match(html, /data-state="todo"><span class="mission-proof-state">à vérifier<\/span><span>Tests : pas encore relancés/);
+  assert.match(html, /Ne comptent pas pour cette version : Tests réussis sur le tour 1 ; Aperçu démarré au tour 1\./);
+  assert.match(html, /data-mission-preview="7">Voir l&#39;aperçu</);
+  assert.match(html, /href="#dev\/7\/diff">Relire le diff</);
+  assert.match(html, /Demander une retouche/);
+
+  const held = ui.missionCard(task({ status: "accepted", mission: mission({ verdict: "accepté", review: { ...review, stale: [], hold: "laisse-la ouverte pour ma relecture", primary: { label: "Relire le diff", href: "https://github.com/x/y/pull/17/files", external: true }, links: [] } }) }));
+  assert.match(held, /PR laissée ouverte pour ta relecture : Clark ne la fusionne pas\./);
+  assert.match(held, /class="btn primary" href="https:\/\/github.com\/x\/y\/pull\/17\/files" target="_blank" rel="noreferrer noopener">Relire le diff</);
+});

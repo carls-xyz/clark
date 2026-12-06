@@ -10,10 +10,11 @@ import { Conversation } from "../src/core/conversation.ts";
 import { delegationsOf } from "../src/core/delegation.ts";
 import { runDelegation } from "../src/core/delegation-runner.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
-import { citedTasks, isStatusRequest, missionCandidates, missionReport, missionRoute, missionState, readBlockContext, remainingOf, statusReply } from "../src/dev/mission.ts";
+import { citedTasks, deliveredOf, isStatusRequest, missionCandidates, missionReport, missionRoute, missionState, readBlockContext, remainingOf, statusReply } from "../src/dev/mission.ts";
 import { addProject, messageDevTask, startDevTask } from "../src/dev/runner.ts";
 import { DevStore } from "../src/dev/store.ts";
 import { readThread } from "../src/dev/thread.ts";
+import { previewChecksOf } from "../src/dev/preview-check.ts";
 import { Store } from "../src/memory/store.ts";
 import { createServer, request } from "node:http";
 import { startWeb } from "../src/gateway/web.ts";
@@ -344,4 +345,72 @@ test("tâche de suivi d'une PR : l'état de la PR est lu sur la tâche qui la po
   assert.doesNotMatch(s.todo.join(), /état pas encore lu/);
   assert.ok(s.done.some((x) => /^PR : /.test(x)), s.done.join(" | "));
   assert.equal(s.verdict, "terminé");
+});
+
+test("prêt à relire : livré, contrôles de la version proposée ; une retouche rend caducs les tests et l'aperçu d'avant", async () => {
+  const { hub, store } = setup();
+  const p = (await addProject(hub, { name: "vitrine", path: repo("vitrine-carte"), testCommand: "true" })) as any;
+  store.dev.updateProject(p.id, { previewPath: "index.html" });
+  const id = store.dev.create({ projectId: p.id, title: "Menu mobile", instruction: "Refais le menu mobile", engine: null, branch: "clark/menu", worktree: join(root, "menu"), status: "review" });
+  const diff = JSON.stringify({ files: [{ path: "index.html" }], added: 12, removed: 3 });
+  store.dev.update(id, {
+    rounds: 1,
+    diff_stat: diff,
+    summary: "**Fait.**\nLe menu s'ouvre maintenant en plein écran sur mobile. Le bouton de fermeture est en haut à droite. J'ai aussi revu les marges.\nBILAN : réussi",
+    tests: JSON.stringify({ ok: true, round: 1, at: Date.now() }),
+    preview: JSON.stringify({ status: "ready", round: 1, ready_round: 1, at: Date.now(), url: "http://127.0.0.1:5190/index.html", error: null, log: "" }),
+  });
+  let r = missionState(hub, store.dev.get(id)!).review!;
+  assert.equal(r.delivered, "Le menu s'ouvre maintenant en plein écran sur mobile. Le bouton de fermeture est en haut à droite.");
+  assert.equal(r.version, "tour 1");
+  assert.deepEqual(r.checks.map((c) => [c.key, c.state]), [["tests", "ok"], ["apercu", "ok"]]);
+  assert.deepEqual(r.stale, []);
+  assert.equal(r.primary.label, "Voir l'aperçu");
+  assert.equal(r.primary.href, "http://127.0.0.1:5190/index.html");
+  assert.ok(r.links.some((l) => l.href === `#dev/${id}/diff`), "le diff est à un clic");
+
+  // Retouche : un nouveau tour. Les tests et l'aperçu du tour 1 ne comptent plus.
+  store.dev.update(id, { rounds: 2 });
+  const s = missionState(hub, store.dev.get(id)!);
+  r = s.review!;
+  assert.equal(s.verdict, "à vérifier");
+  assert.match(r.version, /^tour 2/);
+  assert.deepEqual(r.checks.map((c) => [c.key, c.state]), [["tests", "todo"], ["apercu", "todo"]]);
+  assert.deepEqual(r.stale, ["Tests réussis sur le tour 1", "Aperçu démarré au tour 1"]);
+  assert.doesNotMatch(s.done.join(), /tests réussis/, "pas comptés comme vérifiés");
+  assert.equal(r.primary.label, "Voir l'aperçu");
+  assert.equal(r.primary.action, "preview", "pas encore démarré : la carte le lance");
+});
+
+test("PR laissée ouverte : CI du dernier commit, aperçu en ligne d'un ancien commit caduc, relire le diff de la PR", async () => {
+  const { hub, store } = setup();
+  const p = (await addProject(hub, { name: "portfolio", path: repo("portfolio-carte"), testCommand: "true" })) as any;
+  const url = "https://github.com/carls-xyz/portfolio/pull/17";
+  const id = store.dev.create({ projectId: p.id, title: "Retouche mobile", instruction: "Ouvre une nouvelle PR et laisse-la ouverte pour ma relecture.", engine: null, branch: "clark/mobile", worktree: join(root, "mobile"), status: "accepted" });
+  const st = (head: string, ci: string) => JSON.stringify({ state: "OPEN", draft: false, number: 17, branch: "clark/mobile", reviewDecision: null, mergeable: "MERGEABLE", checks: [{ name: "Vercel", state: ci, url: "https://portfolio-git-mobile.vercel.app" }], comments: [], seen: [], head });
+  store.dev.update(id, { rounds: 1, commit: "aaaaaaa1111", pr_url: url, pr_status: st("aaaaaaa1111", "success"), diff_stat: JSON.stringify({ files: [{ path: "a.css" }], added: 4, removed: 1 }), tests: JSON.stringify({ ok: true, round: 1 }), summary: "Les cartes passent sur une colonne sous 600 px." });
+  previewChecksOf(store.db, id); // la table se crée à la première lecture
+  store.db.prepare("INSERT INTO dev_preview_checks (task_id, url, status, checks, round, head) VALUES (?, ?, 'done', ?, 1, 'aaaaaaa1111')").run(id, "https://portfolio-git-mobile.vercel.app", JSON.stringify([{ label: "Cartes sur une colonne", state: "passed", note: null }]));
+  let r = missionState(hub, store.dev.get(id)!).review!;
+  assert.match(r.hold ?? "", /laisse-la ouverte/);
+  assert.match(r.version, /^commit aaaaaaa de la PR #17$/);
+  assert.deepEqual(r.checks.map((c) => [c.key, c.state]), [["tests", "ok"], ["ci", "ok"], ["en-ligne", "ok"]]);
+  assert.equal(r.primary.href, `${url}/files`);
+  assert.match(r.decision, /Clark ne la fusionnera pas/);
+
+  // Une correction poussée sur la PR (nouveau commit) : tests locaux et aperçu en ligne vérifiés avant ne comptent plus.
+  store.dev.update(id, { pr_status: st("bbbbbbb2222", "pending") });
+  r = missionState(hub, store.dev.get(id)!).review!;
+  assert.match(r.version, /commit bbbbbbb de la PR #17 \(une correction a été poussée après ton commit aaaaaaa\)/);
+  assert.deepEqual(r.checks.map((c) => [c.key, c.state]), [["tests", "todo"], ["ci", "wait"], ["en-ligne", "wait"]]);
+  assert.ok(r.stale.some((x) => /Tests réussis sur ton commit aaaaaaa/.test(x)), r.stale.join(" | "));
+  assert.ok(r.stale.some((x) => /Aperçu en ligne vérifié sur le commit aaaaaaa \(1\/1/.test(x)), r.stale.join(" | "));
+});
+
+test("livré : les phrases ne se coupent pas sur un nom de fichier", () => {
+  assert.equal(
+    deliveredOf("J'ai foncé le texte secondaire dans style.css (#9a9a9a → #595959, contraste 7:1) et noté le pourquoi dans CONTRASTE.md. À vérifier : le rendu des liens survolés.", "x"),
+    "J'ai foncé le texte secondaire dans style.css (#9a9a9a → #595959, contraste 7:1) et noté le pourquoi dans CONTRASTE.md. À vérifier : le rendu des liens survolés.",
+  );
+  assert.equal(deliveredOf("Fait.\nBILAN : réussi", "2 fichiers modifiés."), "2 fichiers modifiés.");
 });
