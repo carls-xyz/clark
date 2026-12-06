@@ -7672,7 +7672,8 @@ ui-menu-separator {
 }
 
 /* Période (7, 30, 90 jours) : un groupe de boutons, celui choisi en surface pleine. */
-.dash-range {
+.dash-range,
+.code-seg {
   display: inline-flex;
   margin-left: auto;
   padding: 2px;
@@ -7681,7 +7682,8 @@ ui-menu-separator {
   background: var(--surface-2);
 }
 
-.dash-range button {
+.dash-range button,
+.code-seg button {
   height: 28px;
   padding: 0 12px;
   border: 0;
@@ -7694,11 +7696,13 @@ ui-menu-separator {
   transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
 
-.dash-range button:hover {
+.dash-range button:hover,
+.code-seg button:hover {
   color: var(--text);
 }
 
-.dash-range button[aria-pressed="true"] {
+.dash-range button[aria-pressed="true"],
+.code-seg button[aria-pressed="true"] {
   background: var(--surface);
   color: var(--text);
   box-shadow: 0 0 0 1px var(--line);
@@ -8365,6 +8369,141 @@ ui-menu-separator {
 
 .code-more {
   margin-top: 8px;
+}
+
+/* Organiser : filtre, projet, tri, regroupement ; puis, sur chaque tâche, renommer, épingler, ranger. */
+.code-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 24px;
+}
+
+.code-filter input {
+  width: 200px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+}
+
+.code-seg {
+  margin-left: 0;
+}
+
+.code-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.code-project {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 16px 0 8px;
+  font-size: var(--fs-small);
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.code-group-title + .code-project {
+  margin-top: 0;
+}
+
+.code-project + .code-card,
+.code-card + .code-card {
+  margin-top: 8px;
+}
+
+.code-row-head {
+  min-width: 0;
+}
+
+.code-row-side,
+.code-card-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: start;
+}
+
+.code-actions {
+  display: inline-grid;
+  grid-template-columns: repeat(3, 28px);
+  gap: 2px;
+}
+
+.code-actions:has(.code-act-text) {
+  display: inline-flex;
+}
+
+.code-act {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-tag);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.code-act:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.code-act[aria-pressed="true"] {
+  color: var(--accent-text);
+}
+
+.code-pinned {
+  display: inline-flex;
+  margin-right: 6px;
+  vertical-align: -2px;
+  color: var(--accent-text);
+}
+
+.code-rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.code-rename input {
+  flex: 1 1 240px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.code-rename .inline-error,
+.code-error {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+}
+
+.code-archived-toggle {
+  margin-left: 4px;
 }
 
 /* Seul, avec ses actions : le bonhomme et « Clark travaille » sur une ligne, la liste dessous, sur toute la largeur. */
