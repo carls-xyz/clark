@@ -40,6 +40,9 @@
 
   /* Trois rayons, pas un de plus : petit (étiquettes, puces), contrôle (boutons, champs), carte (cartes, panneaux). */
   --r-tag: 6px;
+  /* Hauteurs des contrôles : boutons et champs d'une ligne, puis contrôles compacts (pastilles, icônes de ligne). */
+  --h-control: 32px;
+  --h-compact: 28px;
   --r-control: 8px;
   --r-card: 12px;
 
@@ -154,8 +157,8 @@ kbd {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 36px;
-  padding: 0 16px;
+  height: var(--h-control);
+  padding: 0 12px;
   border: 1px solid transparent;
   border-radius: var(--r-control);
   font-size: var(--fs-small);
@@ -201,9 +204,6 @@ kbd {
   border-color: var(--line-strong);
   background: transparent;
   color: var(--text-2);
-  height: 32px;
-  padding: 0 12px;
-  font-size: var(--fs-small);
 }
 
 .btn.ghost:hover:not(:disabled) {
@@ -1079,12 +1079,6 @@ kbd {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-}
-
-.card-actions .btn {
-  height: 32px;
-  padding: 0 12px;
-  font-size: var(--fs-small);
 }
 
 /* Registre des étapes. Signature : carré plein = écriture, carré vide = lecture. */
@@ -6777,12 +6771,6 @@ ui-menu-separator {
   color: var(--text-2);
 }
 
-.idea-add .btn {
-  height: 32px;
-  padding: 0 12px;
-  font-size: var(--fs-small);
-}
-
 .idea-tour {
   margin-bottom: 16px;
 }
@@ -6995,12 +6983,6 @@ ui-menu-separator {
   display: flex;
   align-items: center;
   gap: 2px;
-}
-
-.cal-nav .btn {
-  height: 32px;
-  padding: 0 12px;
-  font-size: var(--fs-small);
 }
 
 .cal-nav .cal-arrow {
@@ -7442,11 +7424,6 @@ ui-menu-separator {
   outline-offset: 1px;
 }
 
-.remote-url .btn,
-.remote-type .btn {
-  height: 36px;
-}
-
 .browser-guard {
   margin-top: 32px;
 }
@@ -7499,12 +7476,6 @@ ui-menu-separator {
   flex-wrap: wrap;
   gap: 4px;
   margin: 0 0 12px;
-}
-
-.remote-keys .btn {
-  height: 32px;
-  padding: 0 12px;
-  font-size: var(--fs-small);
 }
 
 /* ── Mode vision du navigateur (lecture seule) ──────────────────────── */
@@ -7933,12 +7904,6 @@ ui-menu-separator {
   display: flex;
   flex: none;
   gap: 8px;
-}
-
-.dash-goal-head .btn {
-  height: 32px;
-  padding: 0 12px;
-  font-size: var(--fs-small);
 }
 
 .dash-progress {
@@ -8614,12 +8579,6 @@ ui-menu-separator {
   display: flex;
   gap: 8px;
   margin-top: auto;
-}
-
-.agent-actions .btn {
-  height: 32px;
-  padding: 0 12px;
-  font-size: var(--fs-small);
 }
 
 .agent-form {
@@ -11436,4 +11395,75 @@ ui-select-content.skin-menu {
     opacity: 0.35;
     transform: translateY(2px);
   }
+}
+
+/* ── Tailles uniformes ───────────────────────────────────────────────────
+   Un seul gabarit partout : boutons et champs d'une ligne à --h-control (32 px), carrés de 32 px pour les
+   boutons d'icône, contrôles compacts à --h-compact (28 px). Ce bloc vient en dernier : il l'emporte sur
+   les tailles locales qui s'étaient écartées (36, 34, 41 px…). */
+
+.btn,
+button[data-slot="alert-dialog-close"] {
+  height: var(--h-control);
+  padding: 0 12px;
+  border-radius: var(--r-control);
+  font-size: var(--fs-small);
+}
+
+:is(.question-free, .auto-form, .fix, .command-run, .settings-search, .term-form, .conv-rename, .remote-url, .remote-type, .dash-step-add, .dash-form, .code-filter, .code-rename, .agent-form, .set-control, .env-field, .conv-move, .activity-filter, .dev-retry-form, .engine-fields)
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), select) {
+  box-sizing: border-box;
+  height: var(--h-control);
+  padding-top: 0;
+  padding-bottom: 0;
+  border-radius: var(--r-control);
+  font-size: var(--fs-small);
+}
+
+.engine.compact .engine-fields select {
+  height: var(--h-compact);
+}
+
+.skin-trigger:not(.chip-select, .conv-sort) {
+  height: var(--h-control);
+  min-height: 0;
+}
+
+.idea-filter {
+  height: var(--h-control);
+  border-radius: var(--r-control);
+}
+
+.icon-btn,
+.menu-btn,
+.list-new {
+  width: var(--h-control);
+  height: var(--h-control);
+  border-radius: var(--r-control);
+}
+
+.chip,
+.chip-select,
+.skin-trigger.chip-select,
+.code-act,
+.conv-more,
+.conv-new-folder {
+  height: var(--h-compact);
+  border-radius: var(--r-tag);
+}
+
+.code-act,
+.conv-more,
+.conv-new-folder {
+  width: var(--h-compact);
+}
+
+.conv-more {
+  margin-top: calc(var(--h-compact) / -2);
+}
+
+/* Contrôle segmenté : 2 px de marge et 1 px de bord autour, l'ensemble fait la hauteur d'un bouton. */
+.dash-range button,
+.code-seg button {
+  height: calc(var(--h-control) - 6px);
 }
