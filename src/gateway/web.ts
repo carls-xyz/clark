@@ -52,7 +52,7 @@ import { describeStep, stepView, uncertainSteps } from "../tasks/journal.ts";
 import { teamView } from "./team-view.ts";
 import { HEARTBEAT_LABEL } from "../scheduler/heartbeat.ts";
 import { addIdeaFromOwner, decideIdea, ideasHour, ideasTourStatus, runIdeasTourNow, type IdeaAction } from "../scheduler/ideas.ts";
-import { IDEA_DIG_LABEL, IDEAS_TOUR_LABEL, SITES_PER_TOUR } from "../core/ideas.ts";
+import { IDEA_DIG_LABEL, IDEAS_TOUR_LABEL, SITES_PER_TOUR, SUGGESTED_SOURCES } from "../core/ideas.ts";
 import type { Task } from "../tasks/journal.ts";
 import { hasVar, type McpInput } from "../mcp/servers.ts";
 import { sandboxEnabled } from "../engines/sandbox.ts";
@@ -668,7 +668,10 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
     })),
     ideasTour: (() => {
       const s = ideasTourStatus(hub);
-      return { hour: ideasHour(), why: s.why, running: hub.deps.journal.unfinished().some((t) => t.label === IDEAS_TOUR_LABEL), sources: { projet: store.ideas.sources("projet"), design: store.ideas.sources("design") }, next: store.ideas.nextSites(), perTour: SITES_PER_TOUR };
+      return { hour: ideasHour(), why: s.why, running: hub.deps.journal.unfinished().some((t) => t.label === IDEAS_TOUR_LABEL), sources: { projet: store.ideas.sources("projet"), design: store.ideas.sources("design") }, next: store.ideas.nextSites(), perTour: SITES_PER_TOUR,
+        // Proposées en un clic (celles qui ne sont pas déjà dans la liste), et le navigateur utilisé : ton fil X demande ta session.
+        suggested: { projet: SUGGESTED_SOURCES.projet.filter((u) => !store.ideas.sources("projet").includes(u)), design: SUGGESTED_SOURCES.design.filter((u) => !store.ideas.sources("design").includes(u)) },
+        browserMode: browserMode() };
     })(),
     // Réseaux sociaux : brouillons à valider, avec leurs vérifications, et derniers contenus validés.
     posts: hub.posts().map((p) => ({

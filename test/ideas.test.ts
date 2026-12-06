@@ -8,7 +8,7 @@ import type { Config } from "../src/config.ts";
 import type { executeTask, RunOptions } from "../src/core/agent.ts";
 import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
-import { DEFAULT_SOURCES, IDEA_DIG_LABEL, IDEAS_CHAT, IDEAS_TOUR_LABEL, MAX_NEW } from "../src/core/ideas.ts";
+import { DEFAULT_SOURCES, IDEA_DIG_LABEL, IDEAS_CHAT, IDEAS_TOUR_LABEL, isFeed, MAX_NEW } from "../src/core/ideas.ts";
 import { Store } from "../src/memory/store.ts";
 import { memoryTools } from "../src/memory/tools.ts";
 import { effectOf } from "../src/policy/permissions.ts";
@@ -275,6 +275,22 @@ test("sites : quelques-uns par tour, à tour de rôle, sans en sauter", () => {
   assert.deepEqual(s.ideas.nextSites(true), { projet: ["https://e.dev", "https://f.dev", "https://a.dev", "https://b.dev"], design: ["https://z.dev", "https://x.dev"] });
   s.ideas.setSources("design", []);
   assert.deepEqual(s.ideas.nextSites().design, [], "liste vide : rien pour cette sorte");
+});
+
+test("fil X : lu à chaque tour en plus de la rotation, et vraiment défilé", () => {
+  const s = new Store(":memory:");
+  s.ideas.setSources("projet", ["https://a.dev", "https://x.com/home", "https://b.dev", "https://c.dev", "https://d.dev", "https://e.dev"]);
+  const first = s.ideas.nextSites(true).projet;
+  const second = s.ideas.nextSites(true).projet;
+  assert.equal(first[0], "https://x.com/home", "le fil d'abord");
+  assert.equal(second[0], "https://x.com/home", "et à chaque tour");
+  assert.deepEqual(first.slice(1), ["https://a.dev", "https://b.dev", "https://c.dev", "https://d.dev"], "la rotation continue sans le fil");
+  assert.ok(isFeed("https://x.com/home") && isFeed("https://twitter.com/i/lists/123") && !isFeed("https://x.com/someone/status/1"));
+  const p = ideasTourPrompt({ projet: first, design: [] }, [], []);
+  assert.match(p, /https:\/\/x\.com\/home \(fil\)/);
+  assert.match(p, /fais-le défiler 8 à 10 fois/);
+  assert.match(p, /Ne like, ne suis, ne réponds, ne reposte rien/);
+  assert.doesNotMatch(ideasTourPrompt({ projet: ["https://a.dev"], design: [] }, [], []), /\(fil\)|défiler 8 à 10/, "sans fil, rien en plus");
 });
 
 test("design : sorte notée par l'outil et par « design : … », recherche et note adaptées", async () => {
