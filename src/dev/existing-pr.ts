@@ -40,6 +40,27 @@ export function publishIntent(text: string): { publish: boolean; fix: boolean; m
   return { publish: PUBLISH.test(said), fix: FIX.test(said), mentionsPr: MENTIONS_PR.test(n) };
 }
 
+/**
+ * « Pars de main », « sur une nouvelle branche » : Camille choisit lui-même où partir. Ce choix prime sur toute
+ * PR ouverte, même citée (« laisse la PR #14 intacte »).
+ */
+export function wantsFreshBranch(text: string): boolean {
+  const n = norm(text).replace(/`/g, "");
+  return /\b(?:pars|partir|part|partant|repars|repartir)\s+(?:de|d'|depuis)\s+(?:la\s+)?(?:branche\s+)?(?:main|master|develop|la base|zero)\b|\b(?:depuis|a partir de)\s+(?:la\s+)?(?:branche\s+)?(?:main|master|develop)\b|\bnouvelle branche\b|\bbranche (?:neuve|a part|separee|dediee|distincte)\b/.test(n);
+}
+
+/** Les PR que Camille demande de ne pas toucher : « laisse la PR #14 intacte », « sans toucher à #14 ». */
+export function sparedPrs(text: string): number[] {
+  const n = norm(text);
+  const out: number[] = [];
+  for (const m of n.matchAll(/\b(?:laisse\w*|garde\w*|sans toucher|ne touche\w* pas|n'y touche\w* pas|ne modifie\w* pas|pas touche\w*|hors)\b[^.;,\n]{0,60}/g)) {
+    // La première PR de la clause seulement : « laisse la PR #14 intacte et regarde la #15 » ne protège que la #14.
+    const x = m[0].match(/(?:\/pull\/|#|\bpr\s*)(\d+)/);
+    if (x) out.push(Number(x[1]));
+  }
+  return out;
+}
+
 /** Les PR ouvertes du dépôt (gh pr list), les plus récentes d'abord. */
 export async function listOpenPrs(cwd: string): Promise<OpenPr[]> {
   const { stdout } = await run(ghBin(), ["pr", "list", "--state", "open", "--limit", "50", "--json", "number,title,url,headRefName,baseRefName,isDraft"], {
@@ -68,23 +89,38 @@ const words = (s: string) => new Set(norm(s).split(/[^a-z0-9]+/).filter((w) => w
  * (« publie le travail ») ne vise que les PR des branches connues : jamais une PR sans rapport.
  */
 export function matchPrs(prs: OpenPr[], text: string, opts: { project?: string; branches?: string[] } = {}): OpenPr[] {
+  return matchPrsBy(prs, text, opts).prs;
+}
+
+/** Comme matchPrs, avec la façon dont la PR a été trouvée : une PR trouvée par ses seuls mots ne vaut pas une désignation. */
+export function matchPrsBy(prs: OpenPr[], text: string, opts: { project?: string; branches?: string[] } = {}): { prs: OpenPr[]; by: "number" | "branch" | "known" | "words" | "none" } {
+  const spared = new Set(sparedPrs(text));
+  prs = prs.filter((p) => !spared.has(p.number));
+  const r = matchPrsRaw(prs, text, opts);
+  return r;
+}
+
+function matchPrsRaw(prs: OpenPr[], text: string, opts: { project?: string; branches?: string[] }): { prs: OpenPr[]; by: "number" | "branch" | "known" | "words" | "none" } {
   // « la tâche #28 », « l'issue #12 » : pas des numéros de PR.
   const cited = text.replace(/\b(?:t[aâ]che|issue|ticket)s?\s*(?:dev\s*)?(?:n°\s*)?#?\d+/gi, "");
   const numbers = [...cited.matchAll(/\/pull\/(\d+)|\b(?:PR|pull request)\s*(?:n°|no\.?)?\s*#?(\d+)|#(\d+)/gi)].map((m) => Number(m[1] ?? m[2] ?? m[3]));
-  if (numbers.length) return prs.filter((p) => numbers.includes(p.number));
+  if (numbers.length) return { prs: prs.filter((p) => numbers.includes(p.number)), by: "number" };
   const named = prs.filter((p) => text.includes(p.branch));
-  if (named.length) return named;
+  if (named.length) return { prs: named, by: "branch" };
   const known = new Set(opts.branches ?? []);
   const onKnown = prs.filter((p) => known.has(p.branch));
   const asked = words(text);
   for (const w of words(opts.project ?? "")) asked.delete(w);
-  if (!asked.size) return onKnown;
+  if (!asked.size) return { prs: onKnown, by: onKnown.length ? "known" : "none" };
   const scored = prs.map((p) => {
     const have = words(`${p.title} ${p.branch.replace(/[-/_]/g, " ")}`);
     return { p, score: [...asked].filter((w) => have.has(w)).length + (known.has(p.branch) ? 1 : 0) };
   });
   const best = Math.max(0, ...scored.map((s) => s.score));
-  return best ? scored.filter((s) => s.score === best).map((s) => s.p) : onKnown;
+  if (!best) return { prs: onKnown, by: onKnown.length ? "known" : "none" };
+  const top = scored.filter((s) => s.score === best);
+  // Une PR qui ne gagne que par une branche connue (celle de la tâche) compte comme désignée.
+  return { prs: top.map((s) => s.p), by: top.every((s) => known.has(s.p.branch)) ? "known" : "words" };
 }
 
 /** L'état de la PR, pour Camille : le lien, la ligne d'état, ce qui est confirmé et ce qui reste à faire. */
@@ -128,6 +164,8 @@ export function prReport(pr: OpenPr, st: PrStatus | null, error: string | null =
 export async function checkExistingPr(hub: Hub, input: { projectId: number; text: string; branches?: string[] }): Promise<PrCheckVerdict> {
   const intent = publishIntent(input.text);
   if (!intent.publish && !intent.mentionsPr) return { kind: "none" };
+  // « Pars de main sur une nouvelle branche » : son choix, même si une PR ouverte ressemble à la demande.
+  if (wantsFreshBranch(input.text)) return { kind: "none" };
   const p = hub.deps.store.dev.project(input.projectId);
   if (!p) return { kind: "none" };
   let prs: OpenPr[];
@@ -136,8 +174,12 @@ export async function checkExistingPr(hub: Hub, input: { projectId: number; text
   } catch {
     return { kind: "none" };
   }
-  const hits = matchPrs(prs, input.text, { project: p.name, branches: input.branches });
+  const found = matchPrsBy(prs, input.text, { project: p.name, branches: input.branches });
+  const hits = found.prs;
   if (!hits.length) return { kind: "none" };
+  // Travailler sur la branche d'une PR exige qu'elle soit désignée (numéro, lien, branche, celle de la tâche) :
+  // une PR ouverte du même dépôt dont le titre ressemble ne suffit pas.
+  if (intent.fix && found.by === "words") return { kind: "none" };
   if (hits.length > 1) {
     const list = hits.slice(0, 4);
     return {

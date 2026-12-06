@@ -554,8 +554,15 @@ export async function collect(hub: Hub, id: number) {
   const deferredTests = report.outcome === "blocked" && hasChecks(p) && isDeferredDevTestBlock(report.reason);
   // Bloqué sur ce que son bac à sable ne fait pas (serveur, Terminal, navigateur…), ou réglage « Accords » sur
   // « sauf » / « tout seul » : Clark le fait repartir lui-même, quelques fois au plus, au lieu d'attendre un clic.
-  if (run?.status === "done" && report.outcome === "blocked" && !deferredTests && t.auto_continues < AUTO_CONTINUES) {
+  // Un blocage technique (dossier ou métadonnées git illisibles, droits refusés) : ni un accord ni une reprise
+  // n'y changent rien. Pareil pour le même blocage qu'à la reprise d'avant. Pas de reprise automatique : le
+  // blocage et l'action à faire s'affichent, et la tâche attend.
+  // (Une limite du bac à sable garde ses reprises : l'agent y est poussé à finir sans.)
+  const sameAgain = report.outcome === "blocked" && !isSandboxLimit(report.reason) && fold(report.reason ?? "") !== "" && lastAutoReason.get(id) === fold(report.reason ?? "");
+  const technical = report.outcome === "blocked" && isTechnicalBlock(report.reason);
+  if (run?.status === "done" && report.outcome === "blocked" && !deferredTests && !technical && !sameAgain && t.auto_continues < AUTO_CONTINUES) {
     const reason = report.reason?.trim() || "";
+    lastAutoReason.set(id, fold(reason));
     const sandbox = isSandboxLimit(reason);
     const level = process.env.CLARK_AUTO_ACCORDS?.trim();
     if (sandbox || level === "tout" || level === "sauf") {
@@ -577,7 +584,14 @@ export async function collect(hub: Hub, id: number) {
     // Le contexte du blocage reste avec la tâche : « reprends » repart de là, même après un redémarrage.
     const ctx = blocked ? blockContext(t, blocked, run.result, run.checkpoint ?? null) : null;
     store.dev.update(id, { status: "failed", error: why, diff_stat: stat, summary: run.result, blocked_on: blocked, block_ctx: ctx ? JSON.stringify(ctx) : null });
-    if (ctx) {
+    if (ctx && (technical || sameAgain)) {
+      lastAutoReason.delete(id);
+      addThread(hub, id, {
+        who: "clark",
+        kind: "message",
+        text: `${technical ? "Blocage technique" : "Même blocage qu'à la reprise d'avant"} : ${ctx.cause}. Un accord n'y change rien, je ne relance pas l'agent.\nÀ faire : ${technical ? technicalAction(ctx.cause, t.worktree) : `${ctx.need.replace(/[.\s]+$/, "")}, puis écris « reprends » ici`}.`,
+      });
+    } else if (ctx) {
       const again = ctx.repeats > 0 ? `Toujours bloqué après la reprise. Il manque précisément : ${ctx.need}.` : `Bloqué : ${ctx.cause}.`;
       const left = ctx.remaining.length ? `\nIl restait : ${ctx.remaining.join(" ; ")}.` : "";
       addThread(hub, id, { who: "clark", kind: "message", text: `${again}${left}\nPour débloquer : ${ctx.need.replace(/[.\s]+$/, "")}, puis écris « reprends » ici.` });
@@ -695,6 +709,8 @@ export function readDesignPick(id: number, raw: any): DesignPick | { error: stri
 }
 
 export function retouchDevTask(hub: Hub, id: number, instruction: string, design: DesignPick | null = null, opts: { message?: boolean } = {}): DevOutcome {
+  // Une reprise voulue par Camille : le compteur « même blocage qu'à la reprise automatique » repart de zéro.
+  lastAutoReason.delete(id);
   const { store } = hub.deps;
   const t = store.dev.get(id);
   if (!t) return "missing";
@@ -1101,6 +1117,28 @@ export { blockedNeed } from "./mission.ts";
  * ouvrir le Terminal ou un navigateur, regarder le rendu, installer, aller sur le réseau. Un clic n'y change
  * rien : l'agent doit finir sans et dire ce qui reste à vérifier.
  */
+/** Le dernier blocage repris seul, par tâche : le même une deuxième fois, on s'arrête. */
+const lastAutoReason = new Map<number, string>();
+const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+
+/**
+ * Un blocage qu'aucun accord ne lève : l'environnement refuse techniquement (droits, dossier ou métadonnées git
+ * illisibles, système en lecture seule, fichier introuvable). Distinct d'une limite du bac à sable (serveur,
+ * navigateur…), que l'agent contourne en finissant sans.
+ */
+export function isTechnicalBlock(reason: string | null): boolean {
+  const t = fold(reason ?? "");
+  return /\b(?:metadonnees? git|\.git\b|depot git|repository|index git|git (?:est |sont )?(?:inaccessible|illisible|indisponible|corrompu))|\b(?:inaccessibles?|illisibles?|permission denied|operation not permitted|eperm|eacces|read-only file system|lecture seule|acces refuse|droits? (?:insuffisants?|refuses?)|techniquement)\b/.test(t) && !/\b(?:ton accord|ta validation|ton autorisation|ta permission|confirme|confirmation)\b/.test(t);
+}
+
+/** L'action concrète pour un blocage technique. */
+function technicalAction(cause: string, worktree: string): string {
+  const c = fold(cause);
+  if (/git|\.git|depot|repository/.test(c))
+    return `la copie de cette tâche (${worktree}) a des métadonnées git illisibles pour l'agent. « Réessayer de zéro » dans Dev recrée une copie neuve ; si ça recommence, vérifie les droits du dossier (git -C "${worktree}" status), puis écris « reprends » ici`;
+  return "corrige la cause (droits du dossier, fichier manquant), puis écris « reprends » ici ; « Réessayer de zéro » repart d'une copie neuve";
+}
+
 export function isSandboxLimit(reason: string | null): boolean {
   const t = (reason ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   return /\b(serveur|server|terminal|navigateur|browser|safari|simulateur|bac a sable|sandbox|reseau|network|hors du relais|capture d'ecran|visuel(le)?|rendu|installer|npm (install|ci)|demarr\w*|apercu|lancer l'app|localhost)\b/.test(t);
@@ -1139,6 +1177,7 @@ export function unblockDevTask(hub: Hub, id: number): DevOutcome {
  * contexte, et termine la consigne. Une tâche bloquée passe par « Autoriser et reprendre ».
  */
 export async function resumeDevTask(hub: Hub, id: number): Promise<DevOutcome> {
+  lastAutoReason.delete(id);
   const t = hub.deps.store.dev.get(id);
   if (!t) return "missing";
   if (t.status !== "failed" || t.blocked_on) return "already";

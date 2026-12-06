@@ -10,7 +10,7 @@ import { Conversation } from "../src/core/conversation.ts";
 import { delegationsOf } from "../src/core/delegation.ts";
 import { runDelegation } from "../src/core/delegation-runner.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
-import { matchPrs, publishIntent, type OpenPr } from "../src/dev/existing-pr.ts";
+import { matchPrs, matchPrsBy, publishIntent, sparedPrs, wantsFreshBranch, type OpenPr } from "../src/dev/existing-pr.ts";
 import { readThread } from "../src/dev/thread.ts";
 import { acceptDevTask, addProject, messageDevTask, startDevTask } from "../src/dev/runner.ts";
 import { Store } from "../src/memory/store.ts";
@@ -264,4 +264,39 @@ test("« push » sur une tâche à relire : Clark l'accepte puis ouvre la PR, l'
   assert.equal(await messageDevTask(hub, t.id, "push"), "done");
   assert.match(readThread(store.dev.get(t.id)!).at(-1)!.text, /est déjà ouverte : .*\n[\s\S]*pas ouvert d'autre PR/, "déjà publiée : il le dit, sans deuxième PR");
   assert.equal(Object.keys(ghState().prs).length, 1);
+});
+
+test("branche demandée : « pars de main sur une nouvelle branche » prime sur une PR ouverte, même citée pour être laissée intacte", async () => {
+  const { store, journal, hub, project, branch } = await acceptedTask();
+  // La PR Analytics est ouverte, sur la branche d'une tâche déjà là.
+  setPrs({ 14: { head: branch, title: "Analytics : suivi des visites" } });
+  const clarkTask = journal.create(OWNER_CHAT, "chat", "Retouche mobile");
+  const delegations = delegationsOf(store.db);
+  const mission = "Retouche mobile de la section Projets : pars de main sur une nouvelle branche, et laisse la PR #14 Analytics intacte.";
+  const id = delegations.add(clarkTask, "code", mission, project.name);
+  await runDelegation(hub, delegations.claim()!);
+  const d = delegations.get(id)!;
+  assert.equal(d.status, "done", d.result ?? "");
+  const child = store.dev.get(d.child_task_id!)!;
+  assert.notEqual(child.branch, branch, "pas la branche de la PR Analytics");
+  assert.equal(child.existing_branch, 0);
+  assert.equal(child.pr_url, null);
+  assert.equal(child.pr_of, null);
+  await until(() => store.dev.get(child.id)!.status === "review");
+  assert.equal(Object.keys(ghState().prs).length, 1, "la PR Analytics n'est pas touchée");
+});
+
+test("désignation d'une PR : numéro ou branche oui, ressemblance du titre non ; PR à laisser intacte écartée", () => {
+  const prs: OpenPr[] = [
+    { number: 14, title: "Analytics : section Projets suivie", url: "u14", branch: "feat/analytics", base: "main", draft: false },
+    { number: 15, title: "Titre mobile", url: "u15", branch: "fix/titre", base: "main", draft: false },
+  ];
+  assert.equal(wantsFreshBranch("Pars de main sur une nouvelle branche"), true);
+  assert.equal(wantsFreshBranch("Repars de `main`"), true);
+  assert.equal(wantsFreshBranch("Corrige la couleur du titre sur la PR #14"), false);
+  assert.deepEqual(sparedPrs("Corrige le menu et laisse la PR #14 intacte"), [14]);
+  assert.deepEqual(sparedPrs("Corrige la PR #14"), []);
+  assert.deepEqual(matchPrsBy(prs, "Corrige la couleur du titre sur la PR #14"), { prs: [prs[0]], by: "number" });
+  assert.equal(matchPrsBy(prs, "Corrige l'affichage de la section Projets").by, "words", "une ressemblance n'est pas une désignation");
+  assert.deepEqual(matchPrs(prs, "Corrige le menu, laisse la PR #14 intacte, et regarde la PR #15").map((p) => p.number), [15]);
 });
