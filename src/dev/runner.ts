@@ -304,7 +304,8 @@ async function prepareAndRun(hub: Hub, id: number) {
   conflictNote.delete(id);
   const reopen = reopenNote.get(id);
   reopenNote.delete(id);
-  if (fresh.duo) return startDuo(hub, id, duoDeps);
+  // Un binôme déjà fini (tâche rouverte) : la suite est un tour ordinaire du dernier auteur, pas un nouveau binôme.
+  if (fresh.duo && readDuo(fresh)?.phase !== "done") return startDuo(hub, id, duoDeps);
   await runTurn(hub, id, devPrompt(fresh, p.name, p.base_branch, p.test_command) + from + setupNote + (startNote ? `\n\nPoint de départ : ${startNote}.` : "") + (resolve ? `\n\n${resolve}` : "") + (reopen ? `\n\n${reopen}` : ""));
 }
 
@@ -771,10 +772,16 @@ export async function messageDevTask(hub: Hub, id: number, text: string, design:
   // « Publie ce travail » alors que sa PR est déjà ouverte : la réponse tout de suite, sans relancer l'agent
   // ni le binôme. Une correction en plus : elle se fait sur la branche de cette PR.
   const duoQuestion = (t.status === "review" || t.status === "failed") && readDuo(t)?.phase === "question";
+  // Une simple question (« c'est push ? », « good ? ») sur une tâche à relire, arrêtée ou acceptée : une réponse
+  // tirée des faits, sans nouveau tour ni réouverture. Le travail ne bouge pas.
+  if (!design && !duoQuestion && t.status !== "discarded" && isQuickQuestion(msg)) return quickAnswer(hub, id, msg);
   if (!duoQuestion) {
     const handled = await existingPrInThread(hub, t, msg, shown);
     if (handled) return handled;
   }
+  // « Push », « publie », « ouvre la PR » : c'est Clark qui le fait (accepter, puis pousser ou ouvrir la PR),
+  // jamais l'agent, qui n'a ni git distant ni réseau dans son bac à sable.
+  if (!design && !duoQuestion && isPublishRequest(msg) && (t.status === "review" || t.status === "accepted")) return publishFromThread(hub, id, shown);
   if (t.status === "review" || t.status === "failed") {
     // La question du binôme : le message est la réponse, le code commence.
     if (readDuo(t)?.phase === "question") {
@@ -898,6 +905,57 @@ export function isQuickQuestion(text: string): boolean {
   return !/\b(peux-tu|pourrais-tu|tu peux|tu pourrais|ajoute|corrige|change|modifie|retire|supprime|remplace|mets|fais|refais|enleve|renomme)\b/.test(n);
 }
 
+/** « push », « pousse sur github », « publie », « ouvre la PR » : une demande de publication, pas une consigne de code. */
+export function isPublishRequest(text: string): boolean {
+  const t = text.trim();
+  if (t.endsWith("?") || t.length > 160) return false;
+  const n = t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (/\b(ne|n')\b.*\b(pas|jamais)\b|\bpas (encore|tout de suite)\b|\b(attends|attend)\b/.test(n)) return false;
+  if (/\b(corrige|ajoute|change|modifie|retire|supprime|remplace|mets? (le|la|les|un|une)\b(?! (sur|en) (github|ligne)))/.test(n)) return false;
+  return /\b(push|pushe|pousse|publie|envoie (le|la|ca|tout)? ?sur github|mets? (le|la|ca|tout)? ?(sur github|en ligne)|(ouvre|fais|cree) (la|une) (pr|pull request))\b/.test(n);
+}
+
+/**
+ * Publier depuis le fil : accepter si la version est à relire (vérifications et aperçu exigés comme
+ * d'habitude), puis ouvrir la PR (ou dire où elle en est). Une tâche de suivi ou rouverte sur une PR ouverte
+ * l'a déjà mise à jour en étant acceptée.
+ */
+async function publishFromThread(hub: Hub, id: number, shown: string): Promise<DevOutcome> {
+  const { store } = hub.deps;
+  addThread(hub, id, { who: "toi", kind: "message", text: shown });
+  const reply = (text: string) => addThread(hub, id, { who: "clark", kind: "reponse", text });
+  let t = store.dev.get(id)!;
+  if (t.group_id && !groupFinished(hub, t.group_id)) {
+    reply("Elle fait partie d'un groupe : la PR s'ouvre pour tout le groupe, depuis sa carte, une fois les sous-tâches acceptées et réunies.");
+    return "done";
+  }
+  if (t.status === "review") {
+    const r = await acceptDevTask(hub, id);
+    if (r !== "done") {
+      reply(`Pas publiée : ${typeof r === "object" && "error" in r ? r.error : r === "already" ? "elle est déjà en cours d'acceptation" : "tâche introuvable"}`);
+      return "done";
+    }
+    t = store.dev.get(id)!;
+  }
+  if (!t.commit) {
+    reply("Rien à publier : cette version ne change aucun fichier.");
+    return "done";
+  }
+  if (t.pr_url) {
+    reply(`C'est sur GitHub : commit ${t.commit.slice(0, 7)} sur ${t.branch}, PR ${t.pr_url}.`);
+    return "done";
+  }
+  const draft = prDraft(hub, "task", id);
+  if (!draft) {
+    reply("Je ne peux pas préparer la PR de cette tâche : ouvre-la depuis sa carte, dans Dev.");
+    return "done";
+  }
+  const r = await openPullRequest(hub, "task", id, { title: draft.title, body: draft.body });
+  const url = store.dev.get(id)?.pr_url;
+  reply(r === "done" && url ? `PR ouverte : ${url} (branche ${t.branch}, commit ${t.commit.slice(0, 7)}).` : `La PR n'a pas pu s'ouvrir : ${typeof r === "object" && r && "error" in r ? r.error : String(r)}. Ouvre-la depuis la carte, dans Dev.`);
+  return "done";
+}
+
 const DEV_STATUS: Record<string, string> = { waiting: "en attente de son tour", preparing: "copie en préparation", working: "l'agent travaille", review: "à relire", failed: "arrêtée", accepted: "acceptée", discarded: "jetée" };
 
 /** La réponse immédiate à une question pendant le travail : un agent rapide, en lecture seule, avec les faits de la tâche. */
@@ -916,6 +974,14 @@ function quickAnswer(hub: Hub, id: number, question: string): DevOutcome {
     `État : ${DEV_STATUS[t.status] ?? t.status}${duo ? ` (binôme, étape ${duo.phase})` : ""}`,
     t.commit ? `Commit gardé : ${t.commit.slice(0, 7)}` : "Aucun commit gardé pour l'instant : rien n'est sur la branche du dépôt tant que la tâche n'est pas acceptée.",
     t.pr_url ? `PR : ${t.pr_url}${pr?.state ? ` (${pr.state === "OPEN" ? "ouverte" : pr.state === "MERGED" ? "fusionnée" : "fermée"})` : ""}` : "Pas de PR, rien n'est poussé sur GitHub.",
+    t.tests ? `Vérifications de Clark : ${(() => {
+      try {
+        const x = JSON.parse(t.tests) as { ok?: boolean; running?: boolean; round?: number | null };
+        return x.running ? "en cours" : `${x.ok ? "réussies" : "en échec"}${x.round === t.rounds ? " sur cette version" : " sur une version précédente"}`;
+      } catch {
+        return "illisibles";
+      }
+    })()}` : "Vérifications de Clark : pas encore lancées.",
     t.summary ? `Dernier résumé de l'agent :\n${short(t.summary.replace(/\n?\s*BILAN\s*:.*$/is, "").trim(), 1500)}` : "",
     steps ? `Ses dernières actions :\n${steps}` : "",
   ].filter(Boolean);
@@ -924,12 +990,13 @@ function quickAnswer(hub: Hub, id: number, question: string): DevOutcome {
   const pick = chooseForTier(hub, engine, "rapide");
   const label = `${DEV_QUESTION_PREFIX}${id}`;
   let taskId: number | null = null;
-  const prompt = `[Question de Camille sur la tâche dev #${id}, pendant que l'agent travaille]
+  const busy = ["waiting", "preparing", "working"].includes(t.status);
+  const prompt = `[Question de Camille sur la tâche dev #${id}${busy ? ", pendant que l'agent travaille" : ""}]
 ${facts.join("\n")}
 
 Question : ${question}
 
-Réponds en deux à quatre phrases, directement, à partir de ces faits. Ne lis un fichier de la copie (${t.worktree}) que si la réponse l'exige vraiment, et ne modifie rien : le travail continue à côté. Pas de « BILAN ».`;
+Réponds en deux à quatre phrases, directement, à partir de ces faits. Ne lis un fichier de la copie (${t.worktree}) que si la réponse l'exige vraiment, et ne modifie rien${busy ? " : le travail continue à côté" : ""}. Si Camille veut publier, dis-lui d'écrire « push » dans ce fil : Clark s'en charge. Pas de « BILAN ».`;
   void hub.enqueue(DEV_ASK_CHAT_BASE + id, prompt, label, label, { access: "read", engine, ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), onCreated: (x) => (taskId = x) }).then(() => {
     const run = taskId ? journal.get(taskId) : undefined;
     const answer = run?.status === "done" && run.result?.trim() ? run.result.trim() : `Pas de réponse${run?.result ? ` : ${short(run.result, 300)}` : ""}.`;
@@ -967,8 +1034,10 @@ async function reopenDevTask(hub: Hub, id: number, msg: string, shown = msg): Pr
   const pr = t.pr_status ? (JSON.parse(t.pr_status) as { state?: string; number?: number | null }) : null;
   const done = Boolean(t.pr_url) && pr?.state !== undefined && pr.state !== "OPEN";
   if (!store.dev.transition(id, ["accepted"], "preparing")) return "already";
-  // Binôme : son premier relais ne lit pas la note de réouverture, le message part donc avec lui.
-  addThread(hub, id, { who: "toi", kind: "message", text: t.duo ? msg : shown, ...(t.duo ? { pending: true } : {}) });
+  // Binôme pas encore fini : son premier relais ne lit pas la note de réouverture, le message part donc avec lui.
+  // Fini, la suite est un tour ordinaire, qui lit la note.
+  const fullDuo = Boolean(t.duo) && readDuo(t)?.phase !== "done";
+  addThread(hub, id, { who: "toi", kind: "message", text: fullDuo ? msg : shown, ...(fullDuo ? { pending: true } : {}) });
   const stamp = Date.now().toString(36);
   const where = done
     ? `sa PR${pr?.number ? ` #${pr.number}` : ""} est déjà ${pr?.state === "MERGED" ? "fusionnée" : "fermée"} : cette copie part de ${p.base_branch} à jour${pr?.state === "MERGED" ? ", qui contient ce travail" : ""}, sur une nouvelle branche`

@@ -183,19 +183,18 @@ test("conversation : deux PR ouvertes correspondent : une question avant d'agir,
   assert.equal(Object.keys(ghState().prs).length, 2);
 });
 
-test("PR sans rapport : le flux normal continue (la tâche rouvre sur sa branche)", async () => {
+test("PR sans rapport et « publie » : Clark ouvre lui-même la PR de la tâche, sans relancer l'agent", async () => {
   const { store, hub, prompts, id, branch } = await acceptedTask();
   setPrs({ 5: { head: "fix/titre-mobile", title: "Titre trop petit sur mobile" } });
   const turns = prompts.length;
   const r = await messageDevTask(hub, id, "Publie ce travail : pousse la branche et ouvre une PR");
   assert.equal(r, "done");
-  await until(() => store.dev.get(id)!.status === "review");
-  assert.equal(prompts.length, turns + 1, "l'agent a repris la tâche");
-  assert.match(prompts.at(-1)!, /Camille t'écrit dans le fil/);
+  assert.equal(prompts.length, turns, "aucun tour d'agent : il n'a ni git distant ni réseau");
   const t = store.dev.get(id)!;
+  assert.equal(t.status, "accepted");
   assert.equal(t.branch, branch);
-  assert.equal(t.pr_url, null, "pas rattachée à la PR sans rapport");
-  assert.ok(!readThread(t).some((e) => e.who === "clark" && /déjà ouverte/.test(e.text)));
+  assert.ok(t.pr_url && !/pull\/5$/.test(t.pr_url), `sa propre PR, pas celle sans rapport (${t.pr_url})`);
+  assert.ok(readThread(t).some((e) => e.who === "clark" && /^PR ouverte : /.test(e.text)));
 });
 
 test("correction demandée sur la PR ouverte : le travail se fait sur sa branche, et l'accepter met la PR à jour", async () => {
@@ -232,5 +231,37 @@ test("conversation : une correction qui vise une PR ouverte part sur sa branche"
   assert.equal(child.existing_branch, 1);
   assert.equal(child.pr_url, "https://github.com/demo/site-demo/pull/4");
   await until(() => store.dev.get(child.id)!.status === "review");
+  assert.equal(Object.keys(ghState().prs).length, 1);
+});
+
+test("une question sur une tâche acceptée : réponse tirée des faits, sans rouvrir ni relancer l'agent qui écrit", async () => {
+  const { store, hub, prompts, id } = await acceptedTask();
+  setPrs({});
+  const turns = prompts.length;
+  assert.equal(await messageDevTask(hub, id, "ok c push ?"), "done");
+  await until(() => readThread(store.dev.get(id)!).some((e) => e.kind === "reponse"));
+  assert.equal(store.dev.get(id)!.status, "accepted", "pas rouverte");
+  assert.equal(prompts.length, turns + 1, "un seul tour, la réponse");
+  assert.match(prompts.at(-1)!, /^\[Question de Camille sur la tâche dev #\d+\]/);
+  assert.match(prompts.at(-1)!, /Pas de PR, rien n'est poussé sur GitHub/);
+});
+
+test("« push » sur une tâche à relire : Clark l'accepte puis ouvre la PR, l'agent ne fait rien", async () => {
+  const dir = repo();
+  const { store, hub, prompts } = setup();
+  setPrs({});
+  const p = (await addProject(hub, { name: "portfolio", path: dir })) as any;
+  const t = startDevTask(hub, { projectId: p.id, instruction: "Corrige le bug des dossiers dans la section Projets" }) as any;
+  await until(() => store.dev.get(t.id)!.status === "review");
+  const turns = prompts.length;
+  assert.equal(await messageDevTask(hub, t.id, "push sur github"), "done");
+  const now = store.dev.get(t.id)!;
+  assert.equal(prompts.length, turns);
+  assert.equal(now.status, "accepted");
+  assert.ok(now.commit);
+  assert.ok(now.pr_url);
+  assert.ok(readThread(now).some((e) => e.who === "clark" && /^PR ouverte : /.test(e.text)));
+  assert.equal(await messageDevTask(hub, t.id, "push"), "done");
+  assert.match(readThread(store.dev.get(t.id)!).at(-1)!.text, /est déjà ouverte : .*\n[\s\S]*pas ouvert d'autre PR/, "déjà publiée : il le dit, sans deuxième PR");
   assert.equal(Object.keys(ghState().prs).length, 1);
 });

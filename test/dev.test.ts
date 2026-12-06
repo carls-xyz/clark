@@ -1,3 +1,4 @@
+import { readThread } from "../src/dev/thread.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, realpathSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -1202,6 +1203,42 @@ test("binôme fini : une retouche est un tour ordinaire et la tâche revient « 
   await until(() => store.dev.get(r.id)!.status === "review", 30_000);
   assert.equal(retouchDevTask(hub, r.id, "j'accepte, rien à retoucher"), "done");
   await until(() => store.dev.get(r.id)!.status === "review", 30_000);
+});
+
+test("binôme fini puis accepté : la suite demandée dans le fil est un seul tour du dernier auteur, pas un nouveau binôme", async () => {
+  const dir = repo("duo-rouvert");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const kinds: string[] = [];
+  const fake = (async (deps: any, taskId: number, opts: RunOptions) => {
+    const kind = opts.prompt.match(/^\[Binôme — ([^\]]+)\]/)?.[1] ?? "tour ordinaire";
+    kinds.push(kind);
+    let text = "CARNET : fait.\nBILAN : réussi";
+    if (kind === "plan commun") text = "PLAN COMMUN : un fichier\nDÉSACCORDS : aucun\nQUESTION POUR CAMILLE : aucune";
+    else if (kind === "validation du plan commun") text = "ACCORD\nQUESTION POUR CAMILLE : aucune";
+    else if (kind === "vérification du travail intégré") text = "VERDICT : prêt";
+    else if (kind === "premier relais") writeFileSync(join(opts.cwd!, "x.txt"), "ok\n");
+    else if (kind === "tour ordinaire") {
+      writeFileSync(join(opts.cwd!, "x.txt"), "plus gros\n");
+      text = "Point agrandi.\nBILAN : réussi";
+    }
+    deps.journal.finish(taskId, "done", text, 0);
+    return { text, costUsd: 0, status: "done" };
+  }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute: fake, executors: { claude: fake, codex: fake } });
+  hub.setConnection("codex", { ready: true, account: "ChatGPT", problem: null });
+  const p = (await addProject(hub, { name: "duo-rouvert", path: dir })) as any;
+  const r = startDevTask(hub, { projectId: p.id, instruction: "Ajoute un fichier au projet", duo: true }) as any;
+  await until(() => store.dev.get(r.id)!.status === "review", 30_000);
+  assert.equal(await acceptDevTask(hub, r.id), "done");
+  const before = kinds.length;
+  assert.equal(await messageDevTask(hub, r.id, "mets le point un peu plus gros"), "done");
+  await until(() => store.dev.get(r.id)!.status === "review", 30_000);
+  assert.deepEqual(kinds.slice(before), ["tour ordinaire"], "ni plans, ni plan commun, ni relais");
+  const t = store.dev.get(r.id)!;
+  assert.equal(readFileSync(join(t.worktree, "x.txt"), "utf8"), "plus gros\n");
+  assert.equal(readThread(t).filter((e) => e.who === "toi" && e.text === "mets le point un peu plus gros").length, 1, "le message n'est pas en double");
 });
 
 test("demande d'accord d'un agent de code : rattachée à sa tâche, pour y répondre sans quitter la tâche", async () => {
