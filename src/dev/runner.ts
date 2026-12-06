@@ -28,6 +28,7 @@ import { checkExistingPr } from "./existing-pr.ts";
 import { blockContext, blockedNeed, isStatusRequest, missionReport, missionState, readBlockContext } from "./mission.ts";
 import { isResumeRequest } from "./preview-check.ts";
 import { loginShell } from "../core/platform.ts";
+import { canSteer, steer } from "../core/steer.ts";
 
 /**
  * Côté dev, première passe : une consigne → une copie isolée du dépôt (worktree, branche
@@ -766,6 +767,12 @@ export async function messageDevTask(hub: Hub, id: number, text: string, design:
   if (["waiting", "preparing", "working"].includes(t.status)) {
     // Une simple question (« c'est push ? ») : réponse tout de suite, à côté du travail, sans l'attendre.
     if (isQuickQuestion(msg)) return quickAnswer(hub, id, msg);
+    // Une précision (« ah, et garde le titre en bleu ») : glissée dans le tour en cours, entre deux actions,
+    // au lieu d'attendre la fin. Sinon (tour pas encore lancé, phase de binôme qui n'écrit pas), au tour suivant.
+    if (!design && (await steerDevTurn(hub, t, msg))) {
+      addThread(hub, id, { who: "toi", kind: "message", text: shown });
+      return "done";
+    }
     said(true);
     return "done";
   }
@@ -903,6 +910,18 @@ export function isQuickQuestion(text: string): boolean {
   if (!t.endsWith("?") || t.length > 240) return false;
   const n = t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   return !/\b(peux-tu|pourrais-tu|tu peux|tu pourrais|ajoute|corrige|change|modifie|retire|supprime|remplace|mets|fais|refais|enleve|renomme)\b/.test(n);
+}
+
+/** Les phases d'un binôme où l'agent écrit : une précision peut y être appliquée tout de suite. */
+const STEERABLE_DUO = new Set(["code", "code2", "fix", "done"]);
+
+/** Glisse le message dans le tour en cours de l'agent de cette tâche. false : pas de tour en cours où l'appliquer. */
+async function steerDevTurn(hub: Hub, t: DevTask, msg: string): Promise<boolean> {
+  if (t.status !== "working") return false;
+  const duo = readDuo(t);
+  if (duo && !STEERABLE_DUO.has(duo.phase)) return false;
+  const run = hub.deps.journal.unfinished().find((x) => x.label === `${DEV_LABEL_PREFIX}${t.id}` && canSteer(x.id));
+  return run ? steer(run.id, msg) : false;
 }
 
 /** « push », « pousse sur github », « publie », « ouvre la PR » : une demande de publication, pas une consigne de code. */

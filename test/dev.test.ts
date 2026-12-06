@@ -1,3 +1,4 @@
+import { canSteer, onSteer } from "../src/core/steer.ts";
 import { readThread } from "../src/dev/thread.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -1239,6 +1240,36 @@ test("binôme fini puis accepté : la suite demandée dans le fil est un seul to
   const t = store.dev.get(r.id)!;
   assert.equal(readFileSync(join(t.worktree, "x.txt"), "utf8"), "plus gros\n");
   assert.equal(readThread(t).filter((e) => e.who === "toi" && e.text === "mets le point un peu plus gros").length, 1, "le message n'est pas en double");
+});
+
+test("précision pendant le tour : glissée dans le tour en cours de l'agent, pas reportée au tour suivant", async () => {
+  const dir = repo("en-cours");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const got: string[] = [];
+  let turns = 0;
+  const execute = (async (deps: any, taskId: number, opts: RunOptions) => {
+    turns++;
+    // Comme les vrais moteurs : la tâche de premier niveau accepte les messages pendant le tour.
+    const off = onSteer(taskId, async (text) => (got.push(text), true));
+    await until(() => got.length > 0 || turns > 1, 10_000);
+    off();
+    writeFileSync(join(opts.cwd!, "titre.txt"), got.length ? "bleu\n" : "rouge\n");
+    deps.journal.finish(taskId, "done", "Fait.\nBILAN : réussi", 0);
+    return { text: "Fait.", costUsd: 0, status: "done" };
+  }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute });
+  const p = (await addProject(hub, { name: "en-cours", path: dir })) as any;
+  const t = startDevTask(hub, { projectId: p.id, instruction: "Ajoute un titre" }) as any;
+  await until(() => store.dev.get(t.id)!.status === "working" && journal.unfinished().some((x) => canSteer(x.id)));
+  assert.equal(await messageDevTask(hub, t.id, "ah, et garde le titre en bleu"), "done");
+  await until(() => store.dev.get(t.id)!.status === "review");
+  assert.equal(turns, 1, "un seul tour : la précision est entrée dedans");
+  assert.match(got[0], /^\[Message de Camille pendant que tu travailles\]\nah, et garde le titre en bleu/);
+  const thread = readThread(store.dev.get(t.id)!);
+  assert.ok(thread.some((e) => e.who === "toi" && e.text === "ah, et garde le titre en bleu" && !e.pending), "dans le fil, sans attendre un tour suivant");
+  assert.equal(readFileSync(join(store.dev.get(t.id)!.worktree, "titre.txt"), "utf8"), "bleu\n");
 });
 
 test("demande d'accord d'un agent de code : rattachée à sa tâche, pour y répondre sans quitter la tâche", async () => {
