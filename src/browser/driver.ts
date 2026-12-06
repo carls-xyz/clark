@@ -186,8 +186,25 @@ export class ChromeDriver implements BrowserDriver {
     // (une modale ouverte y est presque toujours ; en haut à gauche, rien ne défilait).
     if (ref) await this.el(ref).hover({ timeout: 10_000 });
     else await this.current().mouse.move(VIEWPORT.width / 2, VIEWPORT.height / 2);
-    await this.current().mouse.wheel(0, direction === "down" ? 700 : -700);
-    await this.current().waitForTimeout(400);
+    const page = this.current();
+    const box = ref ? await this.el(ref).boundingBox().catch(() => null) : null;
+    const point = box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : { x: VIEWPORT.width / 2, y: VIEWPORT.height / 2 };
+    // La position de défilement sous le pointeur : l'élément visé et ses parents, puis la page.
+    const where = () =>
+      page.evaluate(({ x, y }) => {
+        const parts: number[] = [];
+        for (let n = document.elementFromPoint(x, y); n; n = n.parentElement) parts.push(n.scrollTop);
+        parts.push(window.scrollY);
+        return parts.join(",");
+      }, point);
+    const before = await where().catch(() => "");
+    await page.mouse.wheel(0, direction === "down" ? 700 : -700);
+    // La molette est traitée à part du script de la page (et peut s'animer) : on attend que la position
+    // bouge, jusqu'à 2 s, au lieu d'un délai fixe trop court sur une machine chargée. Rien ne bouge (bout de
+    // la liste atteint) : on rend la main après ce délai.
+    const end = Date.now() + 2000;
+    while (Date.now() < end && (await where().catch(() => before)) === before) await page.waitForTimeout(100);
+    await page.waitForTimeout(150);
   }
   async key(key: PageKey, ref?: string) {
     const k = key === "Space" ? " " : key;
