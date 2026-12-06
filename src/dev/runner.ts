@@ -1,5 +1,6 @@
 import { duoAfterTurn, duoAnswer, newDuo, readDuo, startDuo, type DuoDeps } from "./duo.ts";
 import { addThread, markQuestionAnswered, takePendingMessages } from "./thread.ts";
+import { pendingDevQuestion } from "./agent-question-triage.ts";
 import { chooseForTier } from "../core/agent-tier.ts";
 import { stepView } from "../tasks/journal.ts";
 import type { Access } from "../policy/permissions.ts";
@@ -103,6 +104,7 @@ Règles :
 - Vérifie ton travail toi-même avant de le rendre : lance les tests${testCommand ? ` (« ${testCommand} »)` : " du projet s'il y en a"} et, s'il y en a un, le build ou la vérification de types. Corrige ce qui casse. Si une commande a besoin du réseau ou d'une installation, dis-le dans ton résumé au lieu de contourner.
 - Ne pas pouvoir tout vérifier dans le bac à sable n'est PAS un blocage : Clark relance les tests du projet hors du bac à sable dès que tu as fini. Termine alors par « BILAN : réussi » et dis ce qui n'a pas pu tourner. « BILAN : bloqué » est réservé à ce qui empêche de faire la consigne.
 - Tu ne peux ni démarrer un serveur, ni ouvrir le Terminal ou un navigateur, ni regarder le rendu : ce n'est jamais un blocage. Fais le reste et dis ce qui reste à vérifier à la main (Camille a un aperçu dans Clark).
+- Une hésitation en cours de route : un détail d'implémentation réversible que la consigne fixe assez, tranche-le toi-même et dis-le dans ton résumé. Un choix entre deux options compatibles avec la consigne, ou un contexte qui te manque : demande avec l'outil ask_camille (deux à quatre options courtes). Clark relit le brief et te répond tout de suite s'il peut trancher ; sinon la question part à Camille et tu attends sa réponse dans ce même tour. Ce qui élargit la mission ou demande son accord passe aussi par ask_camille. Ne t'arrête pas sur « BILAN : bloqué » pour un choix.
 - Une longue tâche : avance par étapes, vérifie au fur et à mesure.
 - Lis le code concerné avant de le changer, garde le style du projet, fais des changements ciblés.
 - À la fin, résume en quelques lignes : ce que tu as changé (fichiers), pourquoi, et ce qui reste à vérifier.
@@ -766,6 +768,10 @@ export async function messageDevTask(hub: Hub, id: number, text: string, design:
   // « C'est bon, reprends » : une vérification d'aperçu attend dans ce fil, elle reprend telle quelle (même
   // tâche, même fil, ni nouvelle copie, ni binôme, ni PR). Sinon le message suit son chemin ordinaire.
   if (!design && resumePreviewCheck(hub, id, msg)) return "done";
+  // L'agent attend la réponse à sa question dans son tour : le message est cette réponse. Elle repart à la
+  // même tâche, dans le même tour (ni nouvelle tâche, ni binôme, ni relance).
+  const asked = design ? null : pendingDevQuestion(hub, id);
+  if (asked && hub.answerQuestion(asked.id, msg)) return "done";
   // Dans la discussion : ce que l'utilisateur a demandé (court), même quand la consigne à l'agent est plus longue.
   const shown = opts.shown?.trim() || msg;
   const said = (pending = false) => addThread(hub, id, { who: "toi", kind: "message", text: pending ? msg : shown, ...(pending ? { pending: true } : {}) });

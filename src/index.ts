@@ -33,6 +33,7 @@ import { defaultDriver, extensionBridge } from "./browser/extension.ts";
 import { BrowserService, setBrowser } from "./browser/service.ts";
 import { MacMessages } from "./imessage/backend.ts";
 import { MessagesService, setMessages } from "./imessage/service.ts";
+import { installAgentQuestions } from "./dev/agent-question-triage.ts";
 import { connectIMessage } from "./gateway/imessage.ts";
 import { Plugins } from "./plugins/plugins.ts";
 import { listSkills, ownCommands } from "./skills/library.ts";
@@ -152,6 +153,8 @@ setBrowser(browser);
 // iMessage : tes conversations (lecture, envoi avec accord) et, si CLARK_IMESSAGE_SELF est réglé, un canal pour parler à Clark.
 const messages = new MessagesService(new MacMessages(), store.db, { self: process.env.CLARK_IMESSAGE_SELF });
 setMessages(messages);
+// Questions des agents de code : Clark tranche ce que le brief permet, le reste part à Camille.
+installAgentQuestions(hub);
 connectIMessage(hub, messages);
 const bot = config.telegram ? createTelegram(hub, config.telegram) : null;
 let stopScheduler = () => {};
