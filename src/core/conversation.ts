@@ -1,3 +1,4 @@
+import { extractSuggestions } from "./suggestions.ts";
 import type { DatabaseSync } from "node:sqlite";
 
 /** Clark n'a qu'un interlocuteur : l'utilisateur. Une seule conversation, quel que soit le canal. */
@@ -23,6 +24,8 @@ export type Message = {
   kind: string | null;
   /** Agent qui a écrit (conversation « Toute l'équipe ») ; null : l'agent de la conversation. */
   agent?: string | null;
+  /** Réponses proposées sous un message de Clark (JSON, voir suggestions.ts) ; null : aucune. */
+  suggestions?: string | null;
   created_at: string;
 };
 
@@ -91,6 +94,8 @@ export class Conversation {
     if (!curCols.some((c) => c.name === "opened_at")) db.exec("ALTER TABLE conversation_current ADD COLUMN opened_at TEXT");
     // L'agent qui a écrit ce message (conversation « Toute l'équipe » : chacun signe sa réponse).
     if (!cols.some((c) => c.name === "agent")) db.exec("ALTER TABLE messages ADD COLUMN agent TEXT");
+    // Les réponses proposées par Clark sous son message (JSON) : gardées pour survivre à un rechargement.
+    if (!cols.some((c) => c.name === "suggestions")) db.exec("ALTER TABLE messages ADD COLUMN suggestions TEXT");
     if (!cols.some((c) => c.name === "conversation_id")) {
       db.exec("ALTER TABLE messages ADD COLUMN conversation_id INTEGER");
       this.splitOldMessages();
@@ -497,10 +502,12 @@ export class Conversation {
     // La suite d'une tâche (réponse, étape) reste dans la conversation où elle a été demandée,
     // même si l'utilisateur en a ouvert une autre entre-temps.
     const conv = (m.taskId === undefined ? null : this.conversationForTask(m.taskId, m.chatId)) ?? this.homeOf(m);
+    // Un message de Clark : son bloc de réponses proposées est retiré du texte et gardé à part.
+    const { text, suggestions } = m.role === "clark" ? extractSuggestions(m.text) : { text: m.text, suggestions: [] };
     const r = this.db
-      .prepare("INSERT INTO messages (chat_id, role, text, task_id, source, kind, conversation_id, agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(m.chatId, m.role, m.text, m.taskId ?? null, m.source ?? null, m.kind ?? (m.role === "clark" ? "reply" : m.role === "system" ? "system" : null), conv, m.agent ?? null);
-    this.touchConversation(conv, m.role, m.text);
+      .prepare("INSERT INTO messages (chat_id, role, text, task_id, source, kind, conversation_id, agent, suggestions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(m.chatId, m.role, text, m.taskId ?? null, m.source ?? null, m.kind ?? (m.role === "clark" ? "reply" : m.role === "system" ? "system" : null), conv, m.agent ?? null, suggestions.length ? JSON.stringify(suggestions) : null);
+    this.touchConversation(conv, m.role, text);
     const saved = this.db.prepare("SELECT * FROM messages WHERE id = ?").get(Number(r.lastInsertRowid)) as Message;
     for (const listener of this.listeners) listener(saved);
     return saved;

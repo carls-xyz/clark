@@ -1,3 +1,4 @@
+import { suggestionsFor } from "../core/suggestions.ts";
 import type { LoginEngine, Logins } from "../engines/login.ts";
 import { addThread, askDevTask, commentEntry, markComment, noteChangeRequest, noteDevTask, readThread, whoName } from "../dev/thread.ts";
 import { githubRepoOf, git } from "../dev/git.ts";
@@ -427,16 +428,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
     customAgents: customAgents().map((x) => ({ id: x.id, role: x.role, name: x.name, specialty: x.specialty, mission: x.mission, instructions: x.instructions, canWrite: Boolean(x.can_write) })),
     contacts: allContacts().map((c) => ({ role: c.role, name: c.name, badge: c.badge, mission: c.mission, access: c.access, latest: conversation.latestWith(OWNER_CHAT, c.role) })),
     // Ta conversation : toi, Clark, et les notes de vos échanges. Le reste est dans « notes » (Activité).
-    messages: threadMessages(hub, conversation.messagesOf(conversation.current(OWNER_CHAT), 200)).map((m) => ({
-      id: m.id,
-      role: m.role,
-      text: m.text,
-      taskId: m.task_id,
-      source: m.source,
-      kind: m.kind,
-      agent: m.agent ?? null,
-      at: m.created_at,
-    })),
+    messages: threadView(threadMessages(hub, conversation.messagesOf(conversation.current(OWNER_CHAT), 200))),
     notes: activityNotes(hub),
     running: mine(journal.unfinished()).map((t) => ({
       id: t.id,
@@ -849,6 +841,25 @@ function taskChats(hub: Hub) {
   };
 }
 
+/**
+ * Les messages d'un fil tels que l'interface les montre. Les réponses proposées (suggestions.ts) ne sont
+ * servies que sur le dernier message, s'il est de Clark : elles disparaissent dès que Charles a répondu.
+ */
+export function threadView(list: Message[]) {
+  const proposed = suggestionsFor(list);
+  return list.map((m) => ({
+    id: m.id,
+    role: m.role,
+    text: m.text,
+    taskId: m.task_id,
+    source: m.source,
+    kind: m.kind,
+    agent: m.agent ?? null,
+    at: m.created_at,
+    suggestions: proposed.get(m.id) ?? [],
+  }));
+}
+
 /** Les messages qui ont leur place dans ta conversation (voir src/core/thread.ts). */
 export function threadMessages(hub: Hub, list: Message[]): Message[] {
   const chatOf = taskChats(hub);
@@ -1038,8 +1049,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       if (past) {
         const c = hub.deps.conversation.conversation(Number(past[1]));
         if (!c || c.chat_id !== OWNER_CHAT || !hub.deps.conversation.hasContent(c.id)) return json(res, 404, { error: "Conversation introuvable" });
-        const messages = threadMessages(hub, hub.deps.conversation.messagesOf(c.id, 200))
-          .map((m) => ({ id: m.id, role: m.role, text: m.text, taskId: m.task_id, source: m.source, kind: m.kind, agent: m.agent ?? null, at: m.created_at }));
+        const messages = threadView(threadMessages(hub, hub.deps.conversation.messagesOf(c.id, 200)));
         const title = c.title ?? hub.deps.conversation.list(OWNER_CHAT, 500).find((x) => x.id === c.id)?.title ?? "Conversation";
         return json(res, 200, { id: c.id, title, agent: c.agent, at: c.updated_at, messages });
       }

@@ -1,3 +1,4 @@
+import { extractSuggestions } from "../core/suggestions.ts";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { effectOf, type Effect, type Tier } from "../policy/permissions.ts";
@@ -338,7 +339,8 @@ export class TaskJournal {
              alerted_at = CASE WHEN ?1 = 'needs_check' THEN NULL ELSE alerted_at END
            WHERE id = ?4 AND (?5 IS NULL OR attempt = ?5)`,
         )
-        .run(status, result, costUsd, id, attempt ?? null).changes > 0;
+        // Le bloc de réponses proposées (suggestions.ts) n'a pas sa place dans le résultat affiché.
+        .run(status, extractSuggestions(result).text, costUsd, id, attempt ?? null).changes > 0;
     this.changed();
     return ok;
   }

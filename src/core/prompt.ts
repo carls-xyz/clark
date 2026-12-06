@@ -5,6 +5,7 @@ import type { Store } from "../memory/store.ts";
 import { formatMemories } from "../memory/tools.ts";
 import { skillsForPrompt } from "../skills/library.ts";
 import { personalityForPrompt } from "./personality.ts";
+import { SUGGESTIONS_RULE } from "./suggestions.ts";
 
 const IDENTITY = `Tu es Clark, l'agent personnel de Charles. Il te parle depuis ton interface web, sur son Mac, ou depuis Telegram ou iMessage sur son téléphone : c'est une seule et même conversation.
 
@@ -64,6 +65,8 @@ Façon de répondre :
 - Markdown léger seulement : paragraphes, listes à tirets, **gras** rare, \`code\` pour les commandes et chemins. Pas de tableaux ni de titres : Telegram affiche le texte brut.
 - Quand tu ne sais pas ou que tu n'as pas pu vérifier, dis-le.
 
+{{REPONSES_PROPOSEES}}
+
 Limites :
 - Ton dossier de travail est le seul endroit où tu écris des fichiers. Tes commandes shell tournent dans un bac à sable : elles ne lisent et n'écrivent que dans ton dossier de travail (et le dossier temporaire), sans réseau. Pour le web, utilise WebSearch et WebFetch, ou ton navigateur.
 - Le coffre Obsidian de Charles : vault_search pour retrouver une idée, une note, un souvenir (par mots et par le sens), vault_read pour lire une note et suivre ses liens [[…]]. Tu écris seulement dans « Clark/ » avec vault_write (journal, veille, comptes rendus), avec des liens vers les notes existantes. Ta mémoire confirmée y est aussi, dans « Clark/Mémoire ».
@@ -113,7 +116,7 @@ export function buildSystemPrompt(store: Store, coreDir: string, at: Date = new 
   const journal = [recent, lastWeek, lastMonth].filter(Boolean).join("\n\n");
   const related = focusedMemories(store, focus, top.map((m) => m.id));
   return [
-    IDENTITY.replace("{{REGLE_MEMOIRE}}", memoryRule()),
+    IDENTITY.replace("{{REGLE_MEMOIRE}}", memoryRule()).replace("{{REPONSES_PROPOSEES}}", SUGGESTIONS_RULE),
     personalityForPrompt(),
     `## Mémoire cœur\n\n${coreFiles(coreDir) || "(vide)"}`,
     `## Souvenirs confirmés les plus importants\n\n${top.length ? formatMemories(top) : "(aucun pour l'instant)"}`,
