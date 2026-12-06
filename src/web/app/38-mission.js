@@ -61,11 +61,65 @@ function missionLastExchange(t) {
   </div>`;
 }
 
+const PROOF_STATE = { ok: "fait", bad: "échec", wait: "en cours", todo: "à vérifier" };
+
+/** Un lien de la carte : la fiche (même onglet) ou l'extérieur (PR, aperçu, CI) dans un nouvel onglet. */
+function missionHref(t, href) {
+  // L'aperçu local s'ouvre par son adresse du téléphone (Tailscale) quand on n'est pas sur le Mac.
+  const r = t.previewRec;
+  if (r && href === r.url && r.publicUrl && !["127.0.0.1", "localhost"].includes(location.hostname)) return r.publicUrl;
+  return href;
+}
+function missionLink(t, l, cls = "") {
+  return `<a${cls ? ` class="${cls}"` : ""} href="${esc(missionHref(t, l.href))}"${l.external ? ' target="_blank" rel="noreferrer noopener"' : ""}>${esc(l.label)}</a>`;
+}
+
+/**
+ * Prêt à relire : ce qui a été livré, les contrôles de la version proposée (tests, CI, aperçu), ceux d'une
+ * version précédente qui ne comptent plus, et ce qui attend la décision de Camille.
+ */
+function missionReviewBlock(t, r) {
+  return `<p class="mission-delivered"><span class="mission-label">Livré</span> ${esc(r.delivered)}</p>
+    <div class="mission-proof-block">
+      <p class="mission-label">Contrôles de la version proposée <span class="quiet">· ${esc(r.version)}</span></p>
+      <ul class="mission-proof">${r.checks
+        .map((c) => `<li data-state="${c.state}"><span class="mission-proof-state">${PROOF_STATE[c.state] ?? c.state}</span><span>${esc(c.label)} : ${esc(c.text)}${c.url ? ` · ${missionLink(t, { label: "voir", href: c.url, external: !c.url.startsWith("#") })}` : ""}</span></li>`)
+        .join("")}</ul>
+      ${r.stale.length ? `<p class="mission-stale">Ne comptent pas pour cette version : ${r.stale.map(esc).join(" ; ")}.</p>` : ""}
+    </div>
+    ${r.hold ? `<p class="mission-hold">PR laissée ouverte pour ta relecture : Clark ne la fusionne pas.</p>` : ""}
+    <p class="mission-expected"><strong>À toi :</strong> ${esc(r.decision)}</p>`;
+}
+
+/** L'action principale de la carte prête à relire ; « Voir l'aperçu » pas encore démarré : un bouton qui le lance. */
+function missionPrimary(t, r) {
+  if (r.primary.action === "preview") return `<button type="button" class="btn primary" data-mission-preview="${t.id}">${esc(r.primary.label)}</button>`;
+  return missionLink(t, r.primary, "btn primary");
+}
+
 /** La carte de la conversation : ce qui a changé, où en est la vérification, l'action attendue. */
 function missionCard(t) {
   const m = t.mission;
   if (!m) return "";
   const working = m.verdict === "en cours";
+  const r = m.review;
+  if (r) {
+    return `<section class="mission-card" data-mission="${t.id}" data-tone="${MISSION_TONE[m.verdict] ?? "wait"}" aria-label="Tâche dev #${t.id}">
+    <div class="mission-head">
+      <a class="mission-title" href="#dev/${t.id}">${esc(t.title)}</a>
+      ${missionTag(m)}
+    </div>
+    <p class="mission-meta">${esc(t.project)} · tâche #${t.id}</p>
+    ${missionReviewBlock(t, r)}
+    ${missionLastExchange(t)}
+    ${missionAskForm(t)}
+    <div class="card-actions mission-actions">
+      ${missionPrimary(t, r)}
+      ${missionAsk.has(t.id) ? "" : `<button type="button" class="btn ghost" data-mission-open="question" data-mission-id="${t.id}">Poser une question</button><button type="button" class="btn ghost" data-mission-open="retouche" data-mission-id="${t.id}">Demander une retouche</button>`}
+    </div>
+    <p class="mission-links">${[{ label: "Ouvrir la tâche", href: `#dev/${t.id}`, external: false }, ...r.links].map((l) => missionLink(t, l)).join(" · ")}</p>
+  </section>`;
+  }
   return `<section class="mission-card" data-mission="${t.id}" data-tone="${MISSION_TONE[m.verdict] ?? "wait"}" aria-label="Tâche dev #${t.id}">
     <div class="mission-head">
       <a class="mission-title" href="#dev/${t.id}">${esc(t.title)}</a>
@@ -89,6 +143,12 @@ function missionCard(t) {
 function missionSummary(t) {
   const m = t.mission;
   if (!m) return "";
+  if (m.review)
+    return `<div class="mission-summary" data-tone="${MISSION_TONE[m.verdict] ?? "wait"}">
+    <p class="mission-line">${missionTag(m)}<span>${esc(m.headline)}</span></p>
+    ${missionReviewBlock(t, m.review)}
+    <p class="mission-links">${[m.review.primary, ...m.review.links].filter((l) => !l.action && l.href !== `#dev/${t.id}`).map((l) => missionLink(t, l)).join(" · ")}</p>
+  </div>`;
   return `<div class="mission-summary" data-tone="${MISSION_TONE[m.verdict] ?? "wait"}">
     <p class="mission-line">${missionTag(m)}<span>${esc(m.headline)}</span></p>
     ${m.expected ? `<p class="mission-expected"><strong>À toi :</strong> ${esc(m.expected)}</p>` : ""}
@@ -155,6 +215,22 @@ document.addEventListener("click", async (e) => {
   if (cancel) {
     missionAsk.delete(Number(cancel.dataset.missionCancel));
     render();
+    return;
+  }
+  // « Voir l'aperçu » d'une version qui n'en a pas encore : Clark le lance, puis la fiche le montre.
+  const preview = e.target.closest("[data-mission-preview]");
+  if (preview) {
+    const id = preview.dataset.missionPreview;
+    preview.disabled = true;
+    preview.textContent = "Ouverture…";
+    try {
+      await post(`/api/dev/tasks/${id}`, { action: "preview" });
+      location.hash = `#dev/${id}`;
+    } catch (err) {
+      preview.disabled = false;
+      preview.textContent = "Voir l'aperçu";
+      preview.insertAdjacentHTML("afterend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
+    }
     return;
   }
   const resume = e.target.closest("[data-mission-resume]");

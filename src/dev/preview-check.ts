@@ -34,6 +34,9 @@ export type PreviewCheck = {
   checks: CheckItem[];
   run_task: number | null;
   choice_asked: number;
+  /** Tour de la tâche et commit de la PR vérifiés (null : vérification d'avant ces colonnes). */
+  round: number | null;
+  head: string | null;
   attempts: number;
   created_at: string;
   updated_at: string;
@@ -59,6 +62,11 @@ function table(db: DatabaseSync): DatabaseSync {
     updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE INDEX IF NOT EXISTS dev_preview_checks_task ON dev_preview_checks(task_id, status);`);
+  // La version vérifiée : le tour de la tâche et le dernier commit de sa PR au lancement. Une retouche
+  // (nouveau tour, nouveau commit) rend la vérification caduque pour la nouvelle version (src/dev/mission.ts).
+  const cols = db.prepare("PRAGMA table_info(dev_preview_checks)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "round")) db.exec("ALTER TABLE dev_preview_checks ADD COLUMN round INTEGER");
+  if (!cols.some((c) => c.name === "head")) db.exec("ALTER TABLE dev_preview_checks ADD COLUMN head TEXT");
   ready.add(db);
   return db;
 }
@@ -186,6 +194,18 @@ const probe = (url: string) => (probeOverride ?? browserProbe)(url);
 
 export type CheckOutcome = "done" | "missing" | { error: string };
 
+/** Le dernier commit lu de la PR de la tâche (la sienne, ou celle qu'elle suit), ou null. */
+export function prHeadOf(hub: Hub, t: { pr_of: string | null; pr_status: string | null }): string | null {
+  const m = t.pr_of?.match(/^(task|group):(\d+)$/);
+  const raw = m ? (m[1] === "task" ? hub.deps.store.dev.get(Number(m[2]))?.pr_status : hub.deps.store.dev.group(Number(m[2]))?.pr_status) : t.pr_status;
+  try {
+    const head = raw ? (JSON.parse(raw) as { head?: unknown }).head : null;
+    return typeof head === "string" ? head : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Lance la vérification d'un aperçu pour une tâche : le lien et les points à contrôler sont gardés en base. */
 export function startPreviewCheck(hub: Hub, taskId: number, input: { url: string; checks: string[] }): CheckOutcome {
   const { store } = hub.deps;
@@ -198,7 +218,7 @@ export function startPreviewCheck(hub: Hub, taskId: number, input: { url: string
   const db = table(store.db);
   if (previewChecksOf(db, taskId).some((c) => c.status !== "done" && c.url === url.href)) return { error: "Cette vérification attend déjà dans le fil : écris « reprends »." };
   const items: CheckItem[] = checks.map((label) => ({ label: clip(label, 300), state: "todo", note: null }));
-  const r = db.prepare("INSERT INTO dev_preview_checks (task_id, url, status, checks) VALUES (?, ?, 'running', ?)").run(taskId, url.href, JSON.stringify(items));
+  const r = db.prepare("INSERT INTO dev_preview_checks (task_id, url, status, checks, round, head) VALUES (?, ?, 'running', ?, ?, ?)").run(taskId, url.href, JSON.stringify(items), t.rounds, prHeadOf(hub, t));
   const id = Number(r.lastInsertRowid);
   addThread(hub, taskId, { who: "clark", kind: "message", text: `Vérification de l'aperçu lancée : ${url.href}\nÀ vérifier :\n${items.map((c, i) => `${i + 1}. ${c.label}`).join("\n")}` });
   void advance(hub, id);

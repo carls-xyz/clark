@@ -66,6 +66,8 @@ import { canStop } from "../core/stops.ts";
 import { checkExistingPr } from "../dev/existing-pr.ts";
 import { isStatusRequest, liveTasks, missionCandidates, missionLine, missionState, statusReply } from "../dev/mission.ts";
 import { fixPr, markPrSeen, mergeBlocker, mergePr, prHeadline, refreshPr, type PrStatus } from "../dev/pr.ts";
+import { prHold, setPrHold } from "../dev/pr-hold.ts";
+import { autoRepair } from "../dev/code-autonomy.ts";
 import { issueInstruction, listIssues, readIssue } from "../dev/issues.ts";
 import { validateCopyPaths } from "../dev/project-setup.ts";
 import { applyImport, exportConfig, planImport } from "../core/config-export.ts";
@@ -250,8 +252,10 @@ const SECURITY_HEADERS: Record<string, string> = {
 
 /** L'état d'une PR tel que l'interface le montre (commentaires nouveaux comptés). */
 // mergeBlock : pourquoi « Fusionner » est grisé (null : prête) ; autoMerge : le projet la fusionnera tout seul.
-const prView = (s: PrStatus, autoMerge = false, url = "") => ({
+const prView = (s: PrStatus, autoMerge = false, url = "", hold: string | null = null) => ({
   mergeBlock: mergeBlocker(s),
+  // « Laisse-la ouverte pour ma relecture » (src/dev/pr-hold.ts) : la phrase de Camille ; Clark ne la fusionne pas seul.
+  hold,
   headline: prHeadline(s, url),
   head: s.head ?? null,
   autoMerge,
@@ -343,7 +347,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       issue: t.issue_number ? { number: t.issue_number, url: t.issue_url } : null,
       prOf: t.pr_of,
       onPrBranch: t.existing_branch === 1,
-      prStatus: t.pr_status && !t.pr_of ? prView(JSON.parse(t.pr_status), store.dev.project(t.project_id)?.auto_merge === "on", t.pr_url ?? "") : null,
+      prStatus: t.pr_status && !t.pr_of ? prView(JSON.parse(t.pr_status), store.dev.project(t.project_id)?.auto_merge === "on" || autoRepair(), t.pr_url ?? "", prHold(hub, { kind: "task", id: t.id })) : null,
       followUps: t.pr_url && !t.pr_of ? store.dev.followUps(`task:${t.id}`).map((f) => ({ id: f.id, title: f.title, status: f.status })) : [],
       attempts: t.attempts ?? 1,
       compareWith: t.compare_with,
@@ -566,7 +570,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
         at: g.created_at,
         tasks: store.dev.groupTasks(g.id).map(devTaskView),
         issue: g.issue_number ? { number: g.issue_number, url: g.issue_url } : null,
-        prStatus: g.pr_status ? prView(JSON.parse(g.pr_status), store.dev.project(g.project_id)?.auto_merge === "on", g.pr_url ?? "") : null,
+        prStatus: g.pr_status ? prView(JSON.parse(g.pr_status), store.dev.project(g.project_id)?.auto_merge === "on" || autoRepair(), g.pr_url ?? "", prHold(hub, { kind: "group", id: g.id })) : null,
         followUps: g.pr_url ? store.dev.followUps(`group:${g.id}`).map((f) => ({ id: f.id, title: f.title, status: f.status })) : [],
         gates: store.dev.gates(g.id).map((x) => ({ id: x.id, question: x.question, options: x.options, tasks: x.task_ids, resolution: x.resolution })),
       })),
@@ -1851,6 +1855,12 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     // ── Côté dev ──
     // Suivi d'une PR : relire, préparer une correction de CI ou une réponse aux reviews, marquer comme lu.
     const prAction = async (kind: "task" | "group", id: number, action: string, seen: string | null = null) => {
+      // Garder la PR ouverte pour sa relecture (Clark ne la fusionne plus seul), ou lui rendre la main.
+      if (action === "pr-hold" || action === "pr-release") {
+        setPrHold(hub, { kind, id }, action === "pr-hold" ? "Garder la PR ouverte pour ma relecture (bouton)." : null);
+        hub.touch();
+        return json(res, 200, { ok: true });
+      }
       if (action === "pr-seen") {
         markPrSeen(hub, { kind, id });
         return json(res, 200, { ok: true });
@@ -2021,7 +2031,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       if (body.action === "integrate") return devReply(await integrateGroup(hub, id));
       if (body.action === "discard") return devReply(discardGroup(hub, id));
       if (body.action === "pr") return devReply(await openPullRequest(hub, "group", id, { title: String(body.title ?? ""), body: String(body.body ?? "") }));
-      if (["pr-refresh", "pr-ci", "pr-review", "pr-conflict", "pr-merge", "pr-seen"].includes(String(body.action))) return prAction("group", id, String(body.action), typeof body.head === "string" && /^[0-9a-f]{7,40}$/.test(body.head) ? body.head : null);
+      if (["pr-refresh", "pr-ci", "pr-review", "pr-conflict", "pr-merge", "pr-seen", "pr-hold", "pr-release"].includes(String(body.action))) return prAction("group", id, String(body.action), typeof body.head === "string" && /^[0-9a-f]{7,40}$/.test(body.head) ? body.head : null);
       throw new HttpError(400, "Action inconnue");
     }
     const devTask = path.match(/^\/api\/dev\/tasks\/(\d+)$/);
@@ -2117,7 +2127,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       }
       if (body.action === "review") return devReply(sendReviewComments(hub, id));
       if (body.action === "restore") return devReply(await restoreDevRound(hub, id, Number(body.round)));
-      if (["pr-refresh", "pr-ci", "pr-review", "pr-conflict", "pr-merge", "pr-seen"].includes(String(body.action))) return prAction("task", id, String(body.action), typeof body.head === "string" && /^[0-9a-f]{7,40}$/.test(body.head) ? body.head : null);
+      if (["pr-refresh", "pr-ci", "pr-review", "pr-conflict", "pr-merge", "pr-seen", "pr-hold", "pr-release"].includes(String(body.action))) return prAction("task", id, String(body.action), typeof body.head === "string" && /^[0-9a-f]{7,40}$/.test(body.head) ? body.head : null);
       if (body.action === "retry") {
         const side = readSide(body);
         if (!side) throw new HttpError(400, "Modèle inconnu pour ce moteur.");

@@ -150,7 +150,7 @@ function renderPrStatus(kind, id, url, st, followUps = []) {
     <p class="card-note">Pull request ${link} · <strong>${prStateText[st.state] ?? st.state}</strong>${st.head && open ? ` · dernier commit <code>${esc(st.head.slice(0, 7))}</code>` : ""}${st.draft ? " · brouillon" : ""}${st.reviewDecision && reviewText[st.reviewDecision] ? ` · ${reviewText[st.reviewDecision]}` : ""}</p>
     ${open ? `<p class="pr-ci${fail.length ? " bad" : ""}">${ci}</p>` : ""}
     ${open && st.conflict ? `<p class="pr-ci bad">En conflit avec ${esc(st.base ?? "sa base")} : GitHub ne peut pas la fusionner.</p>` : ""}
-    ${open && st.autoMerge ? `<p class="quiet">Fusion automatique : Clark la fusionne dès que la CI est verte, sans conflit ni changement demandé.</p>` : ""}
+    ${open && st.hold ? `<p class="pr-hold"><strong>Laissée ouverte pour ta relecture.</strong> Clark ne la fusionne pas seul, même verte ou après une retouche. <span class="quiet">Ta consigne : « ${esc(st.hold)} »</span></p>` : open && st.autoMerge ? `<p class="quiet">Fusion automatique : Clark la fusionne dès que la CI est verte, sans conflit ni changement demandé.</p>` : ""}
     ${st.error ? `<p class="quiet">Dernière lecture en échec : ${esc(st.error)}</p>` : ""}
     ${
       st.comments.length
@@ -166,6 +166,7 @@ function renderPrStatus(kind, id, url, st, followUps = []) {
       ${open && fail.length ? `<button type="button" class="btn secondary" data-pr-act="pr-ci"${busy ? " disabled" : ""}>Corriger la CI</button>` : ""}
       ${open && st.comments.length ? `<button type="button" class="btn secondary" data-pr-act="pr-review"${busy ? " disabled" : ""}>Traiter les commentaires</button>` : ""}
       ${open ? `<button type="button" class="btn ghost" data-pr-act="pr-refresh">Actualiser</button>` : ""}
+      ${open && st.hold ? `<button type="button" class="btn ghost" data-pr-act="pr-release">Laisser Clark la fusionner</button>` : open && st.autoMerge ? `<button type="button" class="btn ghost" data-pr-act="pr-hold">La garder pour ma relecture</button>` : ""}
       <span class="quiet">lu à ${time(new Date(st.readAt))}</span>
     </div>
   </div>`;

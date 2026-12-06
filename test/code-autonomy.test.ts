@@ -9,8 +9,9 @@ import type { executeTask, RunOptions } from "../src/core/agent.ts";
 import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { autopilotBlocker, isAutopilot } from "../src/dev/autopilot.ts";
-import { refreshPr, repairNeeded, sensitivePr, type PrStatus } from "../src/dev/pr.ts";
-import { addProject, startDevTask } from "../src/dev/runner.ts";
+import { autoMergeHold, mergePr, refreshPr, repairNeeded, sensitivePr, type PrStatus } from "../src/dev/pr.ts";
+import { prHold, setPrHold, wantsPrOpen } from "../src/dev/pr-hold.ts";
+import { addProject, messageDevTask, startDevTask } from "../src/dev/runner.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
 
@@ -159,4 +160,82 @@ test("PR d'auto-amélioration « Sensible » : jamais fusionnée seule", async (
   const id = store.dev.create({ projectId: p.id, title: "Ordinaire", instruction: "Ordinaire", engine: null, branch: "clark/x", worktree: join(root, "x"), status: "accepted" });
   assert.equal(await sensitivePr(hub, { kind: "task", id }, "h1"), false);
   void autopilotBlocker;
+});
+
+test("« laisse-la ouverte pour ma relecture » : reconnu dans la consigne, sans confondre avec une autre demande", () => {
+  for (const yes of [
+    "Si la retouche est vérifiée, ouvre une nouvelle PR qui contient uniquement cette modification et laisse-la ouverte pour ma relecture.",
+    "Laisse la PR ouverte, je la relis ce soir",
+    "garde cette PR ouverte",
+    "Ne la fusionne pas.",
+    "ouvre la PR sans la merger",
+    "Je la fusionnerai moi-même",
+    "pas de fusion automatique pour celle-ci",
+  ])
+    assert.ok(wantsPrOpen(yes), yes);
+  for (const no of ["Laisse la PR #14 et sa branche Analytics intactes.", "Garde le menu ouvert sur mobile", "Fusionne-la quand la CI est verte", "Ouvre une PR"]) assert.equal(wantsPrOpen(no), false, no);
+});
+
+test("PR #17 : « laisse-la ouverte pour ma relecture » prime sur la fusion automatique (réparation, CI verte, redémarrage, retouche)", async () => {
+  process.env.CLARK_AUTO_CODE = "tout";
+  writeFileSync(process.env.FAKE_GH_STATE!, JSON.stringify({ prs: {}, next: 17 }));
+  const { hub, store, journal, conversation, said } = setup();
+  const p = (await addProject(hub, { name: "portfolio", path: repo("portfolio"), testCommand: "true" })) as any;
+  const r = startDevTask(hub, {
+    projectId: p.id,
+    instruction: "Pars de `main` sur une nouvelle branche pour cette retouche mobile. Laisse la PR #14 et sa branche Analytics intactes. Si la retouche est vérifiée, ouvre une nouvelle PR qui contient uniquement cette modification et laisse-la ouverte pour ma relecture.",
+  }) as any;
+  const ref = { kind: "task" as const, id: r.id };
+  assert.match(store.dev.get(r.id)!.pr_hold ?? "", /laisse-la ouverte pour ma relecture/, "retenue sur la tâche dès le lancement");
+  await until(() => Boolean(store.dev.get(r.id)!.pr_url));
+  assert.match(said(), /PR ouverte.*Tu as demandé de la laisser ouverte pour ta relecture : je ne la fusionne pas/s);
+  const n = Number(store.dev.get(r.id)!.pr_url!.split("/").pop());
+  const merged = () => Boolean(JSON.parse(readFileSync(process.env.FAKE_GH_STATE!, "utf8")).prs[n].merged);
+
+  // CI rouge : la réparation se fait quand même (une tâche de suivi poussée sur la PR)…
+  await refreshPr(hub, ref);
+  await until(() => store.dev.followUps(`task:${r.id}`).length === 1);
+  const fix = store.dev.followUps(`task:${r.id}`)[0];
+  await until(() => store.dev.get(fix.id)!.status === "accepted", 40_000);
+  // … mais, verte et approuvée, elle n'est pas fusionnée.
+  await refreshPr(hub, ref);
+  assert.equal(merged(), false, "pas fusionnée malgré la CI verte");
+  assert.match(said(), /prête à fusionner \(CI verte, sans conflit\)\. Tu as demandé de la laisser ouverte pour ta relecture : je ne la fusionne pas/);
+  assert.match(JSON.stringify(await mergePr(hub, ref, "auto")), /laisser ouverte pour ta relecture/);
+
+  // Redémarrage : un nouveau hub sur la même base relit la consigne. Même une tâche d'avant la colonne
+  // (pr_hold vide) est couverte : la consigne d'origine est relue.
+  const again = createHub({ config, store, journal, conversation }, {});
+  store.db.prepare("UPDATE dev_tasks SET pr_hold = NULL WHERE id = ?").run(r.id);
+  assert.ok(prHold(again, ref), "relue depuis la consigne d'origine");
+  await refreshPr(again, ref);
+  assert.equal(merged(), false, "toujours ouverte après le redémarrage");
+
+  // Retouche : la tâche rouvre sur la branche de la PR ; pendant ce temps, rien ne se fusionne, et la
+  // nouvelle version, poussée sur la PR, reste elle aussi en attente de Camille.
+  assert.equal(await messageDevTask(hub, r.id, "Ajoute aussi une marge sous le titre"), "done");
+  assert.match(autoMergeHold(hub, ref) ?? "", /relecture/);
+  await until(() => store.dev.get(r.id)!.status === "accepted" && Boolean(store.dev.get(r.id)!.commit), 40_000);
+  await refreshPr(hub, ref);
+  assert.equal(merged(), false, "toujours ouverte après la retouche");
+
+  // Le clic de Camille, lui, fusionne.
+  const m = await mergePr(hub, ref, "user");
+  assert.ok(typeof m === "object" && "ok" in m, JSON.stringify(m));
+  assert.equal(merged(), true);
+});
+
+test("retouche en cours sur une tâche dont la PR est ouverte : ni fusion ni réparation automatiques", async () => {
+  const { hub, store } = setup();
+  const p = (await addProject(hub, { name: "retouche", path: repo("retouche") })) as any;
+  const id = store.dev.create({ projectId: p.id, title: "Rouverte", instruction: "Ajoute un pied de page", engine: null, branch: "clark/r", worktree: join(root, "r"), status: "working" });
+  store.dev.update(id, { pr_url: "https://github.com/demo/site-demo/pull/40" });
+  assert.match(autoMergeHold(hub, { kind: "task", id }) ?? "", /retouche est en cours/);
+  store.dev.update(id, { status: "accepted" });
+  assert.equal(autoMergeHold(hub, { kind: "task", id }), null);
+  // Camille peut la garder pour lui, puis rendre la main.
+  setPrHold(hub, { kind: "task", id }, "bouton");
+  assert.match(autoMergeHold(hub, { kind: "task", id }) ?? "", /relecture/);
+  setPrHold(hub, { kind: "task", id }, null);
+  assert.equal(autoMergeHold(hub, { kind: "task", id }), null);
 });
