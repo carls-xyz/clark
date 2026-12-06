@@ -69,6 +69,30 @@ export const MAX_PER_TOUR: Record<IdeaKind, number> = { projet: 4, design: 3 };
  */
 export const SITES_PER_TOUR: Record<IdeaKind, number> = { projet: 4, design: 2 };
 
+/**
+ * Un fil (ton fil X, une liste X) : il change d'heure en heure, donc il est lu à chaque tour, en plus des
+ * sites pris à tour de rôle, et en faisant vraiment défiler (voir ideasTourPrompt).
+ */
+export const isFeed = (url: string) => /^https?:\/\/(www\.)?(x|twitter)\.com\/(home|i\/lists\/\d+)\/?$/i.test(url.trim());
+
+/** Sources proposées en un clic sur la page Idées, quand elles ne sont pas déjà dans la liste. */
+export const SUGGESTED_SOURCES: Record<IdeaKind, string[]> = {
+  projet: [
+    "https://x.com/home",
+    "https://old.reddit.com/r/ClaudeAI/top/?t=day",
+    "https://old.reddit.com/r/webdev/top/?t=day",
+    "https://old.reddit.com/r/shopify/top/?t=day",
+    "https://old.reddit.com/r/ecommerce/top/?t=day",
+    "https://github.com/trending/typescript?since=daily",
+    "https://huggingface.co/papers",
+    "https://simonwillison.net/",
+    "https://www.indiehackers.com/",
+    "https://lobste.rs/",
+    "https://dev.to/top/week",
+  ],
+  design: ["https://godly.website/", "https://minimal.gallery/", "https://www.curated.design/", "https://tympanus.net/codrops/", "https://www.awwwards.com/websites/"],
+};
+
 export const DEFAULT_SOURCES: Record<IdeaKind, string[]> = {
   projet: [
     "https://news.ycombinator.com/show",
@@ -286,7 +310,10 @@ export class Ideas {
   nextSites(advance = false): Record<IdeaKind, string[]> {
     const out = { projet: [] as string[], design: [] as string[] };
     for (const kind of IDEA_KINDS) {
-      const list = this.sources(kind);
+      const all = this.sources(kind);
+      // Les fils d'abord, à chaque tour ; les autres sites à tour de rôle.
+      out[kind].push(...all.filter(isFeed));
+      const list = all.filter((u) => !isFeed(u));
       if (!list.length) continue;
       const start = Number(this.setting(`cursor_${kind}`) ?? 0) % list.length;
       const n = Math.min(SITES_PER_TOUR[kind], list.length);
