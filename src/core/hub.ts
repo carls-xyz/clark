@@ -924,6 +924,8 @@ export function createHub(
     touch: () => changed(),
     /** Le modèle rapide sans outils (arbitrage d'un désaccord du binôme, vérifications). Absent sans moteur Claude. */
     judge: opts.judge,
+    /** Le modèle rapide qui écrit les titres (conversations, tâches de code). Absent sans moteur Claude. */
+    titler: opts.titler,
 
     /** Les tâches silencieuses (voir checkStalls), pour « À toi ». */
     stalled(): { taskId: number; since: number; stoppable: boolean }[] {

@@ -442,8 +442,14 @@ function renderInbox() {
   const { checks, proposals } = state;
   const now = Date.now();
   const devTasks = inboxDevTasks(state.dev);
+  // À traiter : seulement ce qui attend Camille (à relire, arrêtée). Une tâche acceptée ou jetée dans la
+  // journée n'attend plus rien : elle se lit dans le Journal (« Code, dernières 24 h »).
   const visibleDev = devTasks
-    .filter((t) => devNeedsAttention(t) || (t.change && Date.parse(t.changedAt) >= now - 86400000))
+    .filter(devNeedsAttention)
+    .filter((t) => matches(t.title, t.project))
+    .sort(byLastChange);
+  const recentDev = devTasks
+    .filter((t) => !devNeedsAttention(t) && t.change && Date.parse(t.changedAt) >= now - 86400000)
     .filter((t) => matches(t.title, t.project))
     .sort(byLastChange);
   const goals = (state.goals ?? []).filter((g) => g.status === "waiting");
@@ -489,7 +495,7 @@ function renderInbox() {
   if (toRate.length) html += sub("initiatives-feedback", "C'était utile ?", toRate.length, feedbackCards(toRate));
   // Le filtre écarte des tâches dev : le compte suit ce qui est affiché.
   const waiting = waitingCount();
-  const shown = waiting - devTasks.filter(devNeedsAttention).length + visibleDev.filter(devNeedsAttention).length;
+  const shown = waiting - devTasks.filter(devNeedsAttention).length + visibleDev.length;
   if (!waiting && !visibleDev.length && !activityFilter) html = `<p class="empty-note">Rien ne t'attend. Les accords, questions, propositions et relectures arrivent ici.</p>${html}`;
   else if (!shown && !visibleDev.length && activityFilter) html = `<p class="quiet">Rien ne correspond à « ${esc(activityFilter)} ».</p>${html}`;
   if (inboxMode === "waiting") {
@@ -504,6 +510,7 @@ function renderInbox() {
   html += `<h2 class="activity-group" id="h-live">En cours${live.length ? ` <span class="block-count">${live.length}</span>` : ""}</h2>${
     live.length ? `<ul class="link-list">${live.map((r) => `<li><a href="${r.href}"><span class="dot" data-s="${r.s}"></span><span class="ll-label">${esc(r.label)}</span><span class="quiet">${esc(r.meta)}</span></a></li>`).join("")}</ul>` : `<p class="quiet">${allLive.length ? `Rien ne correspond à « ${esc(activityFilter)} ».` : "Aucun agent ne travaille."}</p>`
   }`;
+  if (recentDev.length) html += `<h2 class="activity-group" id="h-code">Code, dernières 24 h <span class="block-count">${recentDev.length}</span></h2><ul class="link-list">${recentDev.map((t) => renderInboxDevTask(t, now)).join("")}</ul>`;
   html += renderNotes();
   html += renderInitiativeBilan();
   html += renderDecisions();

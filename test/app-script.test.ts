@@ -64,8 +64,9 @@ test("À traiter : la transition remonte, le journal et le rafraîchissement gar
   store.dev.update(morning, { tests: JSON.stringify({ running: true, at: Date.now() }) });
   ctx.mock.timers.tick(2 * 60000);
   const after = render(snapshot(hub));
-  assert.deepEqual(order(after.html), [morning, tie, newer, legacy]);
-  assert.match(after.html, /Démo · Tests lancés il y a 2 min/);
+  // Une tâche qui tourne (même ses tests) n'attend rien de toi : pas dans « À traiter ».
+  assert.deepEqual(order(after.html), [tie, newer, legacy]);
+  assert.doesNotMatch(after.html, /Tests lancés/);
   // Le verdict de la mission (le même que dans la conversation et la fiche) suit l'état.
   assert.match(after.html, /ancienne<\/span><span class="quiet">Démo · Prête à relire · à vérifier<\/span>/);
   assert.equal(after.waiting, 3);
@@ -78,10 +79,11 @@ test("À traiter : la transition remonte, le journal et le rafraîchissement gar
 
   store.dev.update(morning, { status: "review", tests: JSON.stringify({ running: false, ok: false }) });
   assert.match(render(snapshot(hub)).html, /Démo · Prête à relire à l'instant · tests en échec/);
+  assert.deepEqual(order(render(snapshot(hub)).html), [morning, tie, newer, legacy], "à relire : elle remonte en tête");
   store.dev.transition(morning, ["review"], "accepted");
-  assert.deepEqual(order(render(snapshot(hub)).html), [morning, tie, newer, legacy]);
-  ctx.mock.timers.tick(24 * 60 * 60000 + 1);
+  // Acceptée : plus rien à faire, elle sort d'« À traiter » tout de suite (le Journal la garde 24 h).
   assert.deepEqual(order(render(snapshot(hub)).html), [tie, newer, legacy]);
+  assert.doesNotMatch(render(snapshot(hub)).html, /Code, dernières 24 h/);
 });
 
 test("interface : l'arrêt cible seulement une réponse interruptible du fil affiché", () => {

@@ -87,6 +87,7 @@ import { rulesView, TRUST_LIST_ENABLED } from "../browser/sensitive.ts";
 import { isInternal } from "../core/internal.ts";
 import { semanticOf } from "../memory/semantic.ts";
 import { localTriage } from "../dev/agent-questions.ts";
+import { organizeDevTask, renameDevTask } from "../dev/titles.ts";
 import { improvementProposal } from "../core/improve.ts";
 import { READ_ONLY_REFUSAL } from "../policy/permissions.ts";
 import type { MessagesService } from "../imessage/service.ts";
@@ -294,6 +295,10 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       id: t.id,
       project: store.dev.project(t.project_id)?.name ?? "?",
       title: t.title,
+      // Vue Code : titre provisoire (0), de Clark (1) ou renommé (2) ; épinglée ; rangée.
+      titleAuto: t.title_auto,
+      pinned: Boolean(t.pinned),
+      archived: Boolean(t.archived),
       instruction: t.instruction,
       engine: t.engine,
       branch: t.branch,
@@ -574,6 +579,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
         gates: store.dev.gates(g.id).map((x) => ({ id: x.id, question: x.question, options: x.options, tasks: x.task_ids, resolution: x.resolution })),
       })),
       tasks: store.dev.list(undefined, devChangedSince).map(devTaskView),
+      // Rangées : une vue légère (la liste « Rangées » ne montre que le titre, le projet et l'état).
+      archived: store.dev.archivedList().map((t) => ({ id: t.id, project: store.dev.project(t.project_id)?.name ?? "?", title: t.title, status: t.status, pr: t.pr_url, at: t.created_at, engine: t.engine, rounds: t.rounds })),
     },
     // Agents silencieux : à arrêter ou à laisser finir (« À toi »).
     stalled: hub.stalled().map((x) => {
@@ -2008,6 +2015,10 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     if (devTask) {
       const id = Number(devTask[1]);
       if (body.action === "accept") return devReply(await acceptDevTask(hub, id));
+      // Vue Code : renommer, épingler, ranger. Rien ne bouge dans la tâche elle-même.
+      if (body.action === "rename") return devReply(renameDevTask(hub, id, String(body.title ?? "")));
+      if (body.action === "pin") return devReply(organizeDevTask(hub, id, { pinned: Boolean(body.pinned) }));
+      if (body.action === "archive") return devReply(organizeDevTask(hub, id, { archived: Boolean(body.archived) }));
       if (body.action === "discard") return devReply(await discardDevTask(hub, id));
       if (body.action === "unblock") return devReply(unblockDevTask(hub, id));
       if (body.action === "resume") return devReply(await resumeDevTask(hub, id));
