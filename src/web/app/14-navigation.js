@@ -1,6 +1,7 @@
 // ── Le fil ouvert : un objectif, une tâche dev ou un groupe ──
 
 let detail = null; // { kind: "goal" | "dev" | "group", id }
+let devFocus = null; // { id, part : "diff" | "tests" | "carnet" | "journal" } : où ouvrir la fiche (liens de la carte de mission)
 
 function renderDetailView() {
   const root = $("#detail");
@@ -14,6 +15,12 @@ function renderDetailView() {
   } else if (detail?.kind === "dev") {
     const t = [...dev.tasks, ...(dev.groups ?? []).flatMap((g) => g.tasks)].find((x) => x.id === detail.id);
     title = t ? t.title : "Tâche introuvable";
+    if (t && devFocus?.id === t.id) {
+      // Le bon onglet (et le diff déplié) avant de dessiner ; le défilement, après.
+      const tab = { diff: "fichiers", tests: "fichiers", carnet: "carnet", journal: t.steps?.length ? "journal" : t.summary ? "resume" : "tours" }[devFocus.part];
+      if (tab) devTabs.set(t.id, tab);
+      if (devFocus.part === "diff") openDiffTasks.add(String(t.id));
+    }
     // Une tâche à trancher place la comparaison sous sa carte de décision.
     html = t ? (t.compareWith && !["review", "failed"].includes(t.status) ? renderCompare(t) : "") + renderDevTask(t) : `<p class="quiet">Cette tâche n'existe plus.</p>`;
   } else if (detail?.kind === "group") {
@@ -44,6 +51,15 @@ function renderDetailView() {
   const openDiffs = [...openDiffTasks];
   swap(root, html, keep);
   for (const id of openDiffs) root.querySelector(`[data-dev="${id}"] [data-dev-diff]`)?.setAttribute("open", "");
+  if (devFocus && detail?.kind === "dev" && detail.id === devFocus.id) {
+    const card = root.querySelector(`[data-dev="${devFocus.id}"]`);
+    const target = { diff: "[data-dev-diff]", tests: ".dev-checks, .dev-tests", carnet: ".dev-tabs", journal: ".dev-tabs" }[devFocus.part];
+    const el = target && card?.querySelector(target);
+    // Le diff arrive après la fiche : on garde la cible jusqu'à ce qu'il soit chargé, puis un dernier défilement.
+    const t = allDevTasks().find((x) => x.id === devFocus.id);
+    if (devFocus.part !== "diff" || !t || devPatches.get(t.id)?.rounds === patchKey(t) || Date.now() - devFocus.at > 5000) devFocus = null;
+    if (el) requestAnimationFrame(() => el.scrollIntoView({ block: "start" }));
+  }
   // Un diff ouvert dont l'agent vient de finir un nouveau tour : on le recharge.
   for (const d of root.querySelectorAll("[data-dev-diff][open]")) {
     const id = Number(d.closest("[data-dev]").dataset.dev);
@@ -384,7 +400,7 @@ async function openAgentNav(role) {
 }
 
 function route() {
-  const [head, arg] = location.hash.slice(1).split("/");
+  const [head, arg, part] = location.hash.slice(1).split("/");
   detail = null;
   if (head === "a-traiter" || head === "a-toi" || head === "activite" || head === "historique" || head === "journal") {
     view = "inbox";
@@ -409,6 +425,8 @@ function route() {
   } else if ((head === "objectif" || head === "dev" || head === "groupe") && Number(arg)) {
     view = "detail";
     detail = { kind: head === "objectif" ? "goal" : head === "dev" ? "dev" : "group", id: Number(arg) };
+    // « #dev/12/diff » (tests, carnet, journal) : la fiche s'ouvre sur ce qu'on vient voir (liens de la carte de mission).
+    if (head === "dev" && part) devFocus = { id: Number(arg), part, at: Date.now() };
   } else if (head === "agent" && arg) {
     // Un contact de l'équipe : on ouvre sa conversation (la plus récente, ou une neuve).
     view = "chat";

@@ -162,6 +162,8 @@ export type DevGroup = {
   mode: string | null;
   /** La critique du plan par le second moteur (binôme). */
   plan_note: string | null;
+  /** « Laisse la PR ouverte pour ma relecture » (src/dev/pr-hold.ts) : la phrase de Charles, « off » (levée) ou null. */
+  pr_hold: string | null;
   /** Pilote automatique : sous-tâches acceptées seules, réunion et PR ouvertes par Clark (1). */
   autopilot: number;
   created_at: string;
@@ -298,6 +300,8 @@ export type DevTask = {
   issue_url: string | null;
   /** Dernier état lu de la PR (JSON). */
   pr_status: string | null;
+  /** « Laisse la PR ouverte pour ma relecture » (src/dev/pr-hold.ts) : la phrase de Charles, « off » (levée) ou null. */
+  pr_hold: string | null;
   /** Préparation de la copie (fichiers copiés, commande du projet) : résultat (JSON). */
   setup_log: string | null;
   /** Tour dont la copie a l'état (« Revenir à ce tour ») ; null : le dernier. */
@@ -460,7 +464,7 @@ export class DevStore {
       if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE projects ADD COLUMN ${col} TEXT`);
     }
     // mode : « binome » (Claude et Codex : l'un écrit, l'autre relit) ; plan_note : la critique du plan.
-    for (const [col, def] of [["issue_number", "INTEGER"], ["issue_url", "TEXT"], ["pr_status", "TEXT"], ["mode", "TEXT"], ["plan_note", "TEXT"], ["autopilot", "INTEGER NOT NULL DEFAULT 0"]]) {
+    for (const [col, def] of [["issue_number", "INTEGER"], ["issue_url", "TEXT"], ["pr_status", "TEXT"], ["mode", "TEXT"], ["plan_note", "TEXT"], ["autopilot", "INTEGER NOT NULL DEFAULT 0"], ["pr_hold", "TEXT"]]) {
       const cols = db.prepare("PRAGMA table_info(dev_groups)").all() as { name: string }[];
       if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE dev_groups ADD COLUMN ${col} ${def}`);
     }
@@ -511,6 +515,8 @@ export class DevStore {
       ["title_auto", "INTEGER NOT NULL DEFAULT 0"],
       ["pinned", "INTEGER NOT NULL DEFAULT 0"],
       ["archived", "INTEGER NOT NULL DEFAULT 0"],
+      // « Laisse la PR ouverte pour ma relecture » : prime sur la fusion automatique (src/dev/pr-hold.ts).
+      ["pr_hold", "TEXT"],
     ]) {
       const cols = db.prepare("PRAGMA table_info(dev_tasks)").all() as { name: string }[];
       if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE dev_tasks ADD COLUMN ${col} ${def}`);
@@ -572,7 +578,7 @@ export class DevStore {
     return this.db.prepare("SELECT * FROM dev_tasks WHERE group_id = ? ORDER BY id").all(groupId) as DevTask[];
   }
 
-  updateGroup(id: number, fields: Partial<Pick<DevGroup, "status" | "plan_worktree" | "branch" | "commit_sha" | "pr_url" | "error" | "issue_number" | "issue_url" | "pr_status" | "mode" | "plan_note" | "autopilot">>) {
+  updateGroup(id: number, fields: Partial<Pick<DevGroup, "status" | "plan_worktree" | "branch" | "commit_sha" | "pr_url" | "error" | "issue_number" | "issue_url" | "pr_status" | "mode" | "plan_note" | "autopilot" | "pr_hold">>) {
     const keys = Object.keys(fields) as (keyof typeof fields)[];
     if (!keys.length) return;
     this.db.prepare(`UPDATE dev_groups SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = datetime('now') WHERE id = ?`).run(...keys.map((k) => (fields[k] ?? null) as any), id);
@@ -827,7 +833,7 @@ export class DevStore {
         | "status" | "error" | "summary" | "diff_stat" | "commit" | "tests" | "base_commit" | "rounds" | "pr_url" | "instruction" | "branch" | "worktree" | "project_id"
         | "engine" | "model" | "effort" | "attempts" | "depends_on" | "existing_branch" | "pr_of" | "issue_number" | "issue_url" | "pr_status" | "setup_log" | "at_round" | "agent_note" | "compare_with" | "pending_turn" | "merge_branch"
         | "reviewer" | "review_rounds" | "review_state" | "review_notes" | "auto_continues" | "test_fixes" | "autopilot" | "blocked_on" | "arbiter" | "duo" | "thread" | "block_ctx" | "preview"
-        | "title" | "title_auto" | "pinned" | "archived"
+        | "title" | "title_auto" | "pinned" | "archived" | "pr_hold"
       >
     >,
   ) {

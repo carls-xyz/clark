@@ -4,6 +4,7 @@ import { OWNER_CHAT } from "../core/hub.ts";
 import type { DevTask } from "./store.ts";
 import { autoAccept, autoRepair } from "./code-autonomy.ts";
 import { hasChecks } from "./checks.ts";
+import { prHold } from "./pr-hold.ts";
 
 /**
  * Pilote automatique (choisi par l'utilisateur au lancement d'une tâche de code, d'un groupe ou d'un
@@ -106,12 +107,19 @@ export async function autopilotGroup(hub: Hub, groupId: number, deps: AutopilotD
 async function openPr(hub: Hub, kind: "task" | "group", id: number, deps: AutopilotDeps) {
   const draft = deps.draft(hub, kind, id);
   if (!draft) return;
-  const body = draft.body.replace(/, fait par Clark et relu par Charles\.$/, `, fait par Clark en pilote automatique (tests verts)${autoRepair() ? "" : " : à relire par Charles avant de fusionner"}.`).replace(/, faite par Clark et relue par Charles\.$/, `, faite par Clark en pilote automatique (tests verts)${autoRepair() ? "" : " : à relire par Charles avant de fusionner"}.`);
+  // « Laisse-la ouverte pour ma relecture » : la PR le dit, et Clark ne la fusionnera pas.
+  const hold = prHold(hub, { kind, id });
+  const toReview = !autoRepair() || hold ? " : à relire par Charles avant de fusionner" : "";
+  const body = draft.body.replace(/, fait par Clark et relu par Charles\.$/, `, fait par Clark en pilote automatique (tests verts)${toReview}.`).replace(/, faite par Clark et relue par Charles\.$/, `, faite par Clark en pilote automatique (tests verts)${toReview}.`);
   const r = await deps.openPr(hub, kind, id, { title: draft.title, body });
   const label = kind === "task" ? `Tâche dev #${id}` : `Groupe #${id}`;
   if (r === "done") {
     const url = kind === "task" ? hub.deps.store.dev.get(id)?.pr_url : hub.deps.store.dev.group(id)?.pr_url;
-    const next = autoRepair() ? "Je la répare si la CI ou la relecture le demandent, et je la fusionne quand elle est verte (sauf si elle est marquée « Sensible »)." : "À toi de la relire et de la fusionner.";
+    const next = hold
+      ? `Tu as demandé de la laisser ouverte pour ta relecture : je ne la fusionne pas${autoRepair() ? " (je la répare encore si la CI le demande)" : ""}. À toi de la relire et de la fusionner.`
+      : autoRepair()
+        ? "Je la répare si la CI ou la relecture le demandent, et je la fusionne quand elle est verte (sauf si elle est marquée « Sensible »)."
+        : "À toi de la relire et de la fusionner.";
     await say(hub, `Pilote automatique : ${label} terminé, PR ouverte${url ? ` : ${url}` : ""}. ${next}`);
   } else {
     const why = typeof r === "object" && r && "error" in r ? String((r as { error: string }).error) : String(r);

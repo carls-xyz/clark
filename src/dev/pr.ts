@@ -7,6 +7,7 @@ import { addPrComments } from "./thread.ts";
 import { startDevTask } from "./runner.ts";
 import { once } from "./in-flight.ts";
 import { AUTO_REPAIRS, autoRepair } from "./code-autonomy.ts";
+import { prHold } from "./pr-hold.ts";
 
 const run = promisify(execFile);
 const ghBin = () => process.env.CLARK_GH_BIN?.trim() || "gh";
@@ -167,6 +168,30 @@ export function mergeBlocker(st: PrStatus, opts: { auto?: boolean; followUpOpen?
   return null;
 }
 
+/**
+ * Ce qui interdit à Clark de fusionner SEUL cette PR, en plus de mergeBlocker (null : rien) :
+ * - Charles a demandé de la laisser ouverte pour sa relecture (src/dev/pr-hold.ts), quelle que soit la version ;
+ * - la tâche (ou le groupe) qui la porte est rouvert pour une retouche : la nouvelle version n'est pas encore
+ *   poussée, la PR montre encore l'ancienne.
+ * Le bouton « Fusionner » de Charles n'est pas concerné.
+ */
+export function autoMergeHold(hub: Hub, ref: Ref): string | null {
+  if (prHold(hub, ref)) return "tu as demandé de la laisser ouverte pour ta relecture";
+  if (reworking(hub, ref)) return "une retouche est en cours : la PR montre encore l'ancienne version";
+  return null;
+}
+
+/** La tâche (ou le groupe) qui porte la PR est rouvert : une nouvelle version se prépare. */
+function reworking(hub: Hub, ref: Ref): boolean {
+  const { store } = hub.deps;
+  if (ref.kind === "task") {
+    const t = store.dev.get(ref.id);
+    return Boolean(t && t.status !== "accepted");
+  }
+  const g = store.dev.group(ref.id);
+  return Boolean(g && g.status !== "integrated");
+}
+
 const followUpOpen = (hub: Hub, ref: Ref) => hub.deps.store.dev.followUps(`${ref.kind}:${ref.id}`).some((t) => ["waiting", "preparing", "working", "review"].includes(t.status));
 
 /**
@@ -183,7 +208,7 @@ export function mergePr(hub: Hub, ref: Ref, by: "user" | "auto" = "user", seen: 
     // Le commit que l'utilisateur avait sous les yeux : si la branche a bougé depuis, on ne fusionne pas
     // à l'aveugle (l'état vient d'être relu, la page montre la nouvelle version).
     if (seen && st.head && seen !== st.head) return { error: `La PR a bougé depuis ce que tu vois (nouveau commit ${st.head.slice(0, 7)}) : son état est actualisé, relis-le avant de fusionner.` };
-    const why = mergeBlocker(st, { auto: by === "auto", followUpOpen: followUpOpen(hub, ref) });
+    const why = mergeBlocker(st, { auto: by === "auto", followUpOpen: followUpOpen(hub, ref) }) ?? (by === "auto" ? autoMergeHold(hub, ref) : null);
     if (why) return { error: `Pas de fusion : ${why}.` };
     // Squash (comme les fusions de l'utilisateur sur GitHub) ; si le dépôt le refuse, un commit de fusion.
     let done = false;
@@ -235,6 +260,13 @@ export async function refreshPr(hub: Hub, ref: Ref, opts: { notify?: boolean; au
   // Jamais une PR marquée « ⚠️ Sensible » (auto-amélioration qui touche aux accords ou aux permissions).
   const autoMerge = found.project.auto_merge === "on" || autoRepair();
   if (opts.autoMerge !== false && autoMerge && !mergeBlocker(next, { auto: true, followUpOpen: followUpOpen(hub, ref) })) {
+    // « Laisse-la ouverte pour ma relecture » : prête, mais c'est Charles qui fusionne (une fois par version).
+    // Une retouche en cours : on attend la nouvelle version, sans rien dire.
+    const hold = autoMergeHold(hub, ref);
+    if (hold) {
+      if (prHold(hub, ref)) await tellOnce(hub, `hold:${ref.kind}:${ref.id}:${next.head}`, `PR #${next.number ?? "?"} (${found.project.name}) prête à fusionner (CI verte, sans conflit). Tu as demandé de la laisser ouverte pour ta relecture : je ne la fusionne pas, à toi de le faire.`);
+      return next;
+    }
     if (await sensitivePr(hub, ref, next.head)) {
       await tellOnce(hub, `sensible:${ref.kind}:${ref.id}:${next.head}`, `PR #${next.number ?? "?"} (${found.project.name}) prête, mais marquée « Sensible » : je ne la fusionne pas seul. À toi de la relire et de la fusionner.`);
       return next;
@@ -289,7 +321,8 @@ export function repairNeeded(st: PrStatus): PrFix | null {
 /** Lance la réparation (true) ; au-delà de AUTO_REPAIRS essais du même genre, rend la main à Charles. */
 async function autoRepairPr(hub: Hub, ref: Ref, st: PrStatus, project: string): Promise<boolean> {
   const what = repairNeeded(st);
-  if (!what || followUpOpen(hub, ref)) return false;
+  // Une retouche est en cours sur la tâche qui porte la PR : la réparation attendra sa nouvelle version.
+  if (!what || followUpOpen(hub, ref) || reworking(hub, ref)) return false;
   const tries = hub.deps.store.dev.followUps(`${ref.kind}:${ref.id}`).filter((t) => t.title.startsWith(REPAIR_TITLE[what])).length;
   const name = `PR #${st.number ?? "?"} (${project})`;
   if (tries >= AUTO_REPAIRS) {
