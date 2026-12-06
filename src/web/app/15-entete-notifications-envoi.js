@@ -483,6 +483,30 @@ $("#mode-chip-x").addEventListener("click", () => {
   input.focus();
 });
 
+// « Nouvelle tâche de code » (vue Code) : une conversation vierge, prête pour la consigne, sans écrire dans
+// celle où tu parles déjà. La conversation en cours est déjà vide : on s'en sert telle quelle.
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-new-code-task]");
+  if (!b) return;
+  b.disabled = true;
+  try {
+    if (pastId || (state?.messages ?? []).length) {
+      if (pastId) location.hash = "#conversation";
+      await post("/api/conversation/new", {});
+    }
+    location.hash = "#conversation";
+    setMode("dev");
+    // Le changement de vue se fait au hashchange, juste après : le focus va au champ une fois la vue affichée.
+    setTimeout(() => input.focus(), 50);
+  } catch (err) {
+    sendError.textContent = `Nouvelle tâche de code impossible : ${err.message}`;
+    sendError.hidden = false;
+    location.hash = "#conversation";
+  } finally {
+    b.disabled = false;
+  }
+});
+
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-start-mode]");
   if (!b) return;
