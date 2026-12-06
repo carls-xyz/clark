@@ -52,6 +52,7 @@ Le mode **Tâche dev** du composeur (projets dans Réglages › Projets dev) fai
   - **Accepter** : tout devient un commit sur la branche `clark/…`, la copie est retirée, la branche reste. Tu la fusionnes (ou ouvres une PR) quand tu veux. Les crochets git (hooks) du dépôt ne tournent pas, pour qu'un crochet modifié par l'agent ne s'exécute jamais.
   - **Jeter** : la copie et sa branche sont supprimées.
 - **Le fil de la tâche** : écris-lui comme à quelqu'un.
+  - Pendant que l'agent travaille, une précision (« ah, et garde le titre en bleu ») lui arrive dans son tour en cours, entre deux actions (Claude et Codex), sans attendre la fin. Dans un binôme, seulement pendant les relais qui écrivent ; sinon, au tour suivant.
   - Une question courte (« c'est push ? », « good ? ») reçoit une réponse tirée de ce qui est enregistré (vérifications, PR, commit), à toute étape : rien n'est relancé ni rouvert.
   - « push », « publie », « ouvre la PR » : c'est Clark qui le fait, jamais l'agent (pas de réseau dans son bac à sable). Une version à relire est d'abord acceptée, avec les vérifications et l'aperçu exigés comme d'habitude, puis la PR s'ouvre et son lien arrive dans le fil. Déjà publiée : Clark dit où elle en est, sans deuxième PR.
   - Une demande de changement sur une tâche acceptée la rouvre (sur la branche de sa PR si elle est encore ouverte). Un binôme déjà fini reprend en un seul tour du dernier auteur, sans refaire les plans.
