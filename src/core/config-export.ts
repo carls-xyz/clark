@@ -70,6 +70,8 @@ export function exportConfig(ctx: Ctx, opts: { memory?: boolean } = {}) {
       copy: p.copy_paths ? (JSON.parse(p.copy_paths) as string[]) : [],
       previewCommand: p.preview_command,
       previewPath: p.preview_path,
+      typecheck: p.typecheck_command,
+      build: p.build_command,
     })),
     ...(opts.memory
       ? {
@@ -200,6 +202,8 @@ export async function applyImport(ctx: Ctx, raw: unknown, choices: { personality
       // Les fichiers à copier repassent par les mêmes règles (jamais de secret).
       copyPaths: arr(p.copy).filter((x) => !checkCopyPath(String(x))),
       previewCommand: oneLine(p.previewCommand)?.includes("$PORT") ? oneLine(p.previewCommand) : null,
+      typecheckCommand: oneLine(p.typecheck),
+      buildCommand: oneLine(p.build),
       // Mêmes règles que dans les réglages : un chemin dans le projet, sans remonter.
       previewPath: typeof p.previewPath === "string" && p.previewPath.length <= 200 && !/[\r\n]|(^|\/)\.\.(\/|$)/.test(p.previewPath) ? p.previewPath.replace(/^\/+/, "") || null : null,
     });

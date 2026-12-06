@@ -168,11 +168,17 @@ function fitDesign() {
 }
 new ResizeObserver(() => fitDesign()).observe($("#design"));
 
+/** Sur ce Mac (127.0.0.1, localhost) ou ailleurs (le téléphone, par Tailscale). */
+const onThisMac = () => ["127.0.0.1", "localhost"].includes(location.hostname);
+/** L'adresse de l'aperçu pour cette page : celle publiée par Tailscale quand on n'est pas sur le Mac. */
+const designHref = (p) => (!onThisMac() && p.publicUrl ? p.publicUrl : p.url);
+const designOrigin = (p) => new URL(designHref(p)).origin;
+
 function setPicking(on) {
   const p = state.dev?.preview;
   const frame = designFrame();
   designPicking = Boolean(on && p && frame);
-  if (p && frame) frame.contentWindow.postMessage({ type: "clark-pick", on: designPicking }, p.origin);
+  if (p && frame) frame.contentWindow.postMessage({ type: "clark-pick", on: designPicking }, designOrigin(p));
   const b = $("#design [data-design-pick]");
   if (b) {
     b.setAttribute("aria-pressed", String(designPicking));
@@ -210,7 +216,7 @@ function renderDesign() {
           ${[[1280, "Ordinateur · 1280"], [768, "Tablette · 768"], [390, "Mobile · 390"]].map(([w, l]) => `<option value="${w}"${w === designWidth ? " selected" : ""}>${l}</option>`).join("")}
         </select>
         <button type="button" class="btn ghost" data-design-reload>Recharger</button>
-        <a class="link" href="${esc(p.url)}" target="_blank" rel="noreferrer noopener">Ouvrir dans un onglet</a>`
+        <a class="link" href="${esc(designHref(p))}" target="_blank" rel="noreferrer noopener">Ouvrir dans un onglet</a>`
           : ""
       }
       <button type="button" class="btn ghost" data-design-close>Fermer</button>
@@ -220,7 +226,9 @@ function renderDesign() {
         ? `<p class="quiet">Démarrage du serveur de dev…</p>`
         : p.status === "failed"
           ? `<p class="goal-reason">${esc(p.error ?? "L'aperçu a échoué.")}</p>${p.log ? `<pre class="command-prompt">${esc(p.log)}</pre>` : ""}`
-          : `<div class="design-stage"><iframe class="design-frame" src="${esc(p.url)}" title="Aperçu de la copie de la tâche #${p.taskId}" sandbox="allow-scripts allow-forms allow-same-origin allow-popups"></iframe></div>
+          : !onThisMac() && !p.publicUrl
+            ? `<p class="goal-reason">L'aperçu n'est visible que sur le Mac : pour le voir ici, publie-le par Tailscale (CLARK_PREVIEW_HOST, voir le guide, partie Dev).</p>`
+            : `<div class="design-stage"><iframe class="design-frame" src="${esc(designHref(p))}" title="Aperçu de la copie de la tâche #${p.taskId}" sandbox="allow-scripts allow-forms allow-same-origin allow-popups"></iframe></div>
         <p class="quiet design-hint" id="design-hint">Choisis un élément : son HTML, ses styles et sa capture iront avec ta retouche.</p>`
     }
   </section>`;
@@ -230,7 +238,7 @@ function renderDesign() {
 window.addEventListener("message", (e) => {
   const p = state?.dev?.preview;
   const frame = designFrame();
-  if (!p || !frame || e.source !== frame.contentWindow || (e.origin !== p.origin && e.origin !== p.origin.replace("127.0.0.1", "localhost"))) return;
+  if (!p || !frame || e.source !== frame.contentWindow || (e.origin !== designOrigin(p) && e.origin !== p.origin.replace("127.0.0.1", "localhost"))) return;
   const d = e.data ?? {};
   if (d.type === "clark-preview-ready") {
     if (designPicking) setPicking(true);
@@ -276,7 +284,7 @@ document.addEventListener("click", async (e) => {
   if (b.matches("[data-design-pick]")) return setPicking(!designPicking);
   if (b.matches("[data-design-reload]")) {
     const frame = designFrame();
-    if (frame) frame.src = p.url;
+    if (frame) frame.src = designHref(p);
     return;
   }
   if (b.matches("[data-design-unpick]")) {

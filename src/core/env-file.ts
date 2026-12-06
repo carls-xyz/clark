@@ -29,6 +29,7 @@ export const ENV_VARS: EnvVarDef[] = [
   { name: "CLARK_IMESSAGE_SELF", secret: false, apply: "restart" },
   { name: "CLARK_WEB_HOSTS", secret: false, apply: "restart" },
   { name: "CLARK_TAILSCALE_USERS", secret: false, apply: "restart" },
+  { name: "CLARK_PREVIEW_HOST", secret: false, apply: "restart" },
   { name: "CLARK_BROWSER_BLOCK", secret: false, apply: "now" },
 ];
 

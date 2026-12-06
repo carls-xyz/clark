@@ -57,7 +57,7 @@ import type { Task } from "../tasks/journal.ts";
 import { hasVar, type McpInput } from "../mcp/servers.ts";
 import { sandboxEnabled } from "../engines/sandbox.ts";
 import { compareDevTask, keepComparedTask, startDevCompare, type CompareSide } from "../dev/compare.ts";
-import { designDir, type PreviewService } from "../dev/preview.ts";
+import { designDir, detectPreviewCommand, previewBlocker, previewExpected, previewPublicUrl, readPreview, type PreviewService } from "../dev/preview.ts";
 import { previewChecksOf, startPreviewCheck } from "../dev/preview-check.ts";
 import { groupFinished, acceptDevTask, addProject, cancelWaitingTurn, dependsOn, devPatch, discardDevTask, isWaitingSlot, maxParallel, readDesignPick, messageDevTask, moveDevTask, retouchDevTask, resumeDevTask, unblockDevTask, blockedNeed, retryDevTask, restoreDevRound, runDevTests, sendReviewComments, startDevTask, type DevOutcome, prewarmCopy } from "../dev/runner.ts";
 import { discardGroup, integrateGroup, openPullRequest, prDraft, resolveGate, startDevGroup } from "../dev/groups.ts";
@@ -309,6 +309,12 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       diff: t.diff_stat ? JSON.parse(t.diff_stat) : null,
       commit: t.commit,
       tests: t.tests ? JSON.parse(t.tests) : null,
+      // L'aperçu de cette version : état gardé en base, adresse du téléphone, et ce qui bloque l'acceptation.
+      previewRec: (() => {
+        const r = readPreview(t);
+        const p = store.dev.project(t.project_id);
+        return r || (p && previewExpected(p)) ? { ...(r ?? {}), publicUrl: r ? previewPublicUrl(r.url) : null, blocker: p && t.status === "review" ? previewBlocker(p, t) : null } : null;
+      })(),
       rounds: t.rounds,
       pr: t.pr_url,
       at: t.created_at,
@@ -533,13 +539,18 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
         effort: p.default_effort,
         setup: p.setup_command,
         copy: p.copy_paths ? JSON.parse(p.copy_paths) : [],
-        preview: { command: p.preview_command, path: p.preview_path },
+        preview: { command: p.preview_command, path: p.preview_path, guess: p.preview_command ? null : detectPreviewCommand(p.path) },
+        typecheck: p.typecheck_command,
+        build: p.build_command,
         autoMerge: p.auto_merge === "on",
         repo: githubRepoOf(p.path),
       })),
       parallel: maxParallel(),
       // Mode design : l'aperçu ouvert (une tâche à la fois).
-      preview: opts.preview?.state() ?? null,
+      preview: (() => {
+        const st = opts.preview?.state();
+        return st ? { ...st, publicUrl: opts.preview!.publicUrl(st.url) } : null;
+      })(),
       groups: store.dev.groups(undefined, devChangedSince).map((g) => ({
         mode: g.mode,
         planNote: g.plan_note,
@@ -900,7 +911,8 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
   // L'aperçu (mode design) s'affiche dans un cadre : seule son origine est permise.
   if (opts.preview) {
     const o = opts.preview.origin;
-    SECURITY_HEADERS["Content-Security-Policy"] = SECURITY_HEADERS["Content-Security-Policy"].replace("frame-ancestors 'none'", `frame-src ${o} ${o.replace("127.0.0.1", "localhost")}; frame-ancestors 'none'`);
+    const far = opts.preview.publicOrigin ? ` ${opts.preview.publicOrigin}` : "";
+    SECURITY_HEADERS["Content-Security-Policy"] = SECURITY_HEADERS["Content-Security-Policy"].replace("frame-ancestors 'none'", `frame-src ${o} ${o.replace("127.0.0.1", "localhost")}${far}; frame-ancestors 'none'`);
   }
   const voice = opts.voice ?? realVoice;
   let voices: string[] = [];
@@ -1879,7 +1891,14 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         if (previewCommand && !previewCommand.includes("$PORT")) return json(res, 400, { error: "La commande de l'aperçu doit utiliser $PORT (le port que Clark lui donne).", field: "previewCommand" });
         const previewPath = typeof body.previewPath === "string" ? body.previewPath.trim().replace(/^\/+/, "") : project.preview_path ?? "";
         if (previewPath.length > 200 || /[\r\n]|(^|\/)\.\.(\/|$)/.test(previewPath)) return json(res, 400, { error: "Page de l'aperçu : un chemin dans le projet.", field: "previewPath" });
-        store.dev.updateProject(id, { testCommand: test || null, defaultEngine: engine, defaultModel: model, defaultEffort: effort, setupCommand: setup || null, copyPaths: paths, previewCommand: previewCommand || null, previewPath: previewPath || null, ...(typeof body.autoMerge === "boolean" ? { autoMerge: body.autoMerge } : {}) });
+        const line = (v: unknown, cur: string | null, what: string) => {
+          const c = typeof v === "string" ? v.trim() : cur ?? "";
+          if (c.length > 300 || /[\r\n]/.test(c)) throw new HttpError(400, `${what} : une ligne, 300 caractères au plus.`);
+          return c || null;
+        };
+        const typecheckCommand = line(body.typecheckCommand, project.typecheck_command, "Vérification de types");
+        const buildCommand = line(body.buildCommand, project.build_command, "Build");
+        store.dev.updateProject(id, { typecheckCommand, buildCommand, testCommand: test || null, defaultEngine: engine, defaultModel: model, defaultEffort: effort, setupCommand: setup || null, copyPaths: paths, previewCommand: previewCommand || null, previewPath: previewPath || null, ...(typeof body.autoMerge === "boolean" ? { autoMerge: body.autoMerge } : {}) });
         return json(res, 200, { ok: true });
       }
       if (body.action === "test-command") {

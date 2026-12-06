@@ -475,7 +475,7 @@ test("fin de tour : les tests du projet tournent avant la relecture ; rouges, l'
   await until(() => store.dev.get(r.id)!.status === "review");
   assert.equal(runs.length, 2, "une correction automatique avant que tu ne voies la tâche");
   assert.match(runs[0].prompt, /lance les tests \(« grep -q ok app\.txt »\)/, "la consigne demande de vérifier soi-même");
-  assert.match(runs[1].prompt, /Clark a lancé les tests du projet \(grep -q ok app\.txt\) : ils échouent/);
+  assert.match(runs[1].prompt, /Clark a lancé les vérifications du projet \(grep -q ok app\.txt\) : elles échouent/);
   assert.equal(JSON.parse(store.dev.get(r.id)!.tests!).ok, true);
   assert.equal(await acceptDevTask(hub, r.id), "done", "tests déjà verts pour cette version : gardé sans les relancer");
   assert.equal(sh(dir, "show", `${store.dev.get(r.id)!.branch}:app.txt`), "ligne 1\nok");
@@ -493,7 +493,7 @@ test("fin de tour : toujours rouge après 2 corrections → la tâche arrive che
   assert.equal(runs.length, 3, "le tour, puis 2 corrections au plus");
   assert.equal(JSON.parse(store.dev.get(r.id)!.tests!).ok, false, "les tests rouges sont affichés");
   const refused = (await acceptDevTask(hub, r.id)) as any;
-  assert.match(refused.error, /Tests en échec : rien n'est gardé/);
+  assert.match(refused.error, /Vérifications en échec : rien n'est gardé/);
 });
 
 test("copies légères : node_modules du dépôt partagé par un lien, l'installation seule est sautée", async () => {
