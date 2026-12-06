@@ -97,10 +97,38 @@ function siteLabel(url) {
 
 function ideaSourcesField(t, kind, label) {
   const list = t.sources[kind] ?? [];
+  const suggested = t.suggested?.[kind] ?? [];
   return `<div class="idea-sources-field">
     <label for="idea-sources-${kind}">${label} <span class="block-count">${list.length} sites, ${t.perTour?.[kind] ?? 0} par tour</span></label>
     <textarea id="idea-sources-${kind}" data-sources-kind="${kind}" rows="${Math.min(12, Math.max(4, list.length + 1))}" spellcheck="false">${esc(list.join("\n"))}</textarea>
+    <div class="idea-source-add">
+      <label class="visually-hidden" for="idea-source-new-${kind}">Ajouter un site (${label})</label>
+      <input id="idea-source-new-${kind}" type="url" inputmode="url" placeholder="https://…" autocomplete="off" data-source-new="${kind}" />
+      <button type="button" class="btn secondary" data-source-add="${kind}">Ajouter</button>
+    </div>
+    ${
+      suggested.length
+        ? `<p class="idea-source-suggest"><span class="quiet">Suggestions :</span> ${suggested
+            .map((u) => `<button type="button" class="chip" data-source-suggest="${kind}" data-url="${esc(u)}" title="${esc(u)}">+ ${esc(siteLabel(u))}</button>`)
+            .join("")}</p>`
+        : ""
+    }
   </div>`;
+}
+
+/** Ajoute un site à la liste d'une sorte et l'enregistre tout de suite. */
+async function addIdeaSource(kind, url, from) {
+  const area = $(`#idea-sources-${kind}`);
+  const clean = url.trim();
+  if (!area || !/^https?:\/\/\S+$/i.test(clean)) throw new Error("Colle un lien complet, qui commence par https://");
+  const sources = [...new Set([...area.value.split("\n").map((s) => s.trim()).filter(Boolean), clean])];
+  from.disabled = true;
+  try {
+    await post("/api/ideas/sources", { kind, sources });
+    area.value = sources.join("\n");
+  } finally {
+    from.disabled = false;
+  }
 }
 
 function ideasTourLine(t) {
@@ -111,12 +139,16 @@ function ideasTourLine(t) {
   return `<div class="idea-tour">
     <p class="quiet">Tour d'idées, ${esc(when)}. ${t.running ? "" : `<button type="button" class="link" data-ideas-tour>Faire un tour maintenant</button>`}</p>
     <details class="idea-sources">
-      <summary>Sites parcourus (${total})</summary>
+      <summary>Sources du tour (${total}) : voir, ajouter</summary>
       <form id="idea-sources-form">
         <p class="quiet">Clark en visite quelques-uns à chaque tour, à tour de rôle : tout est couvert en quelques jours.${next.length ? ` Prochain tour : ${esc(next.join(", "))}.` : ""}</p>
         ${ideaSourcesField(t, "projet", "Projets")}
         ${ideaSourcesField(t, "design", "Design")}
-        <p class="quiet">Un lien par ligne. Une page qui demande de se connecter est sautée : connecte-toi toi-même dans le navigateur de Clark pour qu'il la voie.</p>
+        <p class="quiet">Un lien par ligne. Un fil X (x.com/home) est lu à chaque tour, en le faisant défiler une dizaine de fois.${
+          t.browserMode === "perso"
+            ? " Clark lit avec ton Chrome, où tu es déjà connecté."
+            : " Clark lit avec son propre Chrome : une page qui demande de se connecter est sautée. Pour ton fil X, choisis « Ton Chrome » dans Réglages › Sécurité › Navigateur de l'agent."
+        }</p>
         <button type="submit" class="btn secondary">Enregistrer</button>
       </form>
     </details>
@@ -127,7 +159,7 @@ function renderIdeas() {
   const box = $("#ideas");
   if (!box || !state) return;
   // Pendant qu'on modifie la liste des sites, on ne redessine pas sous les doigts.
-  if (box.contains(document.activeElement) && document.activeElement.dataset.sourcesKind) return;
+  if (box.contains(document.activeElement) && (document.activeElement.dataset.sourcesKind || document.activeElement.dataset.sourceNew)) return;
   // Un panneau « Écarter » ouvert (raison en cours de saisie) : on attend qu'il soit envoyé ou fermé.
   if (box.querySelector(".refuse-panel:not([hidden])")) return;
   const every = state.ideas ?? [];
@@ -198,6 +230,13 @@ $("#ideas").addEventListener("toggle", (e) => {
   ideaOpen.add(e.target.open ? id : -id);
 }, true);
 
+// Entrée dans le champ « Ajouter » ajoute le site, sans enregistrer le reste du formulaire.
+$("#ideas").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || !e.target.dataset.sourceNew) return;
+  e.preventDefault();
+  $(`[data-source-add="${e.target.dataset.sourceNew}"]`)?.click();
+});
+
 $("#ideas").addEventListener("submit", async (e) => {
   if (e.target.id !== "idea-sources-form") return;
   e.preventDefault();
@@ -217,6 +256,20 @@ $("#ideas").addEventListener("submit", async (e) => {
 });
 
 $("#ideas").addEventListener("click", async (e) => {
+  const add = e.target.closest("[data-source-add], [data-source-suggest]");
+  if (add) {
+    const kind = add.dataset.sourceAdd ?? add.dataset.sourceSuggest;
+    const field = $(`#idea-source-new-${kind}`);
+    const box = add.closest(".idea-sources-field");
+    box.querySelector(".inline-error")?.remove();
+    try {
+      await addIdeaSource(kind, add.dataset.url ?? field.value, add);
+      if (!add.dataset.url) field.value = "";
+    } catch (error) {
+      box.insertAdjacentHTML("beforeend", `<p class="inline-error" role="alert">${esc(error.message)}</p>`);
+    }
+    return;
+  }
   const tab = e.target.closest("[data-idea-filter]");
   if (tab) {
     ideasFilter = tab.dataset.ideaFilter;
