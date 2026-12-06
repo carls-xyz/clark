@@ -1,6 +1,7 @@
 import { duoAfterTurn, duoAnswer, newDuo, readDuo, startDuo, type DuoDeps } from "./duo.ts";
 import { addThread, markQuestionAnswered, takePendingMessages } from "./thread.ts";
 import { pendingDevQuestion } from "./agent-question-triage.ts";
+import { retitle, titleIsFinal } from "./titles.ts";
 import { chooseForTier } from "../core/agent-tier.ts";
 import { stepView } from "../tasks/journal.ts";
 import type { Access } from "../policy/permissions.ts";
@@ -167,6 +168,9 @@ export function startDevTask(
     dependsOn: input.dependsOn,
   });
   if (input.groupId) store.dev.setGroup(id, input.groupId);
+  // Titre : celui d'un plan est bon tel quel ; sinon (début de consigne) Clark en écrit un court, à côté.
+  if (titleIsFinal(input.title)) store.dev.update(id, { title_auto: 1 });
+  else void retitle(hub, id);
   // Le modèle et l'effort du projet vont avec son moteur par défaut.
   if ((!input.engine || input.engine === p.default_engine) && (p.default_model || p.default_effort)) store.dev.update(id, { model: p.default_model, effort: p.default_effort });
   if (input.onBranch) store.dev.update(id, { existing_branch: 1, pr_of: input.prOf ?? null, pr_url: input.prUrl ?? null });

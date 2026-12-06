@@ -34,6 +34,7 @@ import { BrowserService, setBrowser } from "./browser/service.ts";
 import { MacMessages } from "./imessage/backend.ts";
 import { MessagesService, setMessages } from "./imessage/service.ts";
 import { installAgentQuestions } from "./dev/agent-question-triage.ts";
+import { retitleBacklog } from "./dev/titles.ts";
 import { connectIMessage } from "./gateway/imessage.ts";
 import { Plugins } from "./plugins/plugins.ts";
 import { listSkills, ownCommands } from "./skills/library.ts";
@@ -155,6 +156,8 @@ const messages = new MessagesService(new MacMessages(), store.db, { self: proces
 setMessages(messages);
 // Questions des agents de code : Clark tranche ce que le brief permet, le reste part à Charles.
 installAgentQuestions(hub);
+// Titres courts des tâches de code encore titrées par le début de leur consigne : une minute après le démarrage, une à la fois.
+setTimeout(() => void retitleBacklog(hub, { pauseMs: 3000 }), 60_000).unref();
 connectIMessage(hub, messages);
 const bot = config.telegram ? createTelegram(hub, config.telegram) : null;
 let stopScheduler = () => {};
