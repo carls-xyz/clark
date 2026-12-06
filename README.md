@@ -1,48 +1,70 @@
 # Clark
 
-Un agent personnel qui tourne sur Mac. On lui parle depuis une interface web locale ou sur Telegram. Il répartit le travail entre plusieurs agents spécialisés, garde une mémoire, et demande un accord avant toute action qui sort de la machine.
+**Clark est un assistant personnel auto-hébergé qui suit tes missions dans la durée.** Tu lui donnes un objectif. Il peut l'exécuter, le découper entre plusieurs agents ou te demander de trancher. Tu peux reprendre la conversation plus tard, retrouver le travail accompli et voir ce qui attend ta décision.
 
 Clark tourne sur un Mac ou sur un serveur Linux (Ubuntu 24.04) : voir [docs/GUIDE.md](docs/GUIDE.md).
 
-## Fonctions
+Le projet part d'une idée simple : donner à un assistant assez de mémoire et d'outils pour suivre tes projets, avec un endroit où tu peux voir ce qu'il fait et garder la main sur les décisions.
 
-- **Équipe d'agents** : recherche, rédaction, relecture, contenu et code, coordonnés par Clark.
-- **Tâches de code** : chaque tâche tourne dans un worktree git isolé. Les tests se lancent, puis une PR est ouverte sur GitHub.
-- **Mémoire** : souvenirs confirmés, recherche par le sens (embeddings locaux), journal quotidien, synchronisation avec un coffre Obsidian.
-- **Routines** : brief du matin, veille, rappels, automatisations.
-- **Connexions** : Gmail, Google Agenda, iMessage, navigateur, terminal, serveurs MCP.
-- **Moteurs** : Claude (Agent SDK) ou Codex (App Server).
+## Ce que Clark sait faire
 
-## Stack
+- **Orchestrer une équipe.** Clark peut composer une équipe avec des agents spécialisés, y inclure tes agents personnalisés, faire travailler en parallèle ceux qui peuvent avancer indépendamment et faire relire leurs résultats. Tu peux choisir Claude ou Codex comme moteur.
+- **Mener des tâches de code longues.** Chaque tâche travaille dans une copie Git isolée. Clark peut découper une refonte, lancer les tests, faire relire le diff par un binôme Claude/Codex et préparer une PR. Tu peux comparer deux versions, demander des retouches ou reprendre le travail après une interruption.
+- **Garder le contexte.** Les conversations et les souvenirs persistent. Clark peut retrouver des notes par leur sens, tenir un journal et synchroniser sa mémoire avec Obsidian.
+- **Prendre des initiatives.** Il peut lancer des routines planifiées, suivre un objectif sur plusieurs tours et proposer une action pendant ses veilles. Après exécution, il peut comparer le résultat au critère de réussite et tenir compte de ton avis dans les prochaines propositions.
+- **Travailler avec tes outils.** Gmail, Google Agenda, navigateur supervisé, terminal, iMessage sur Mac et outils MCP. Depuis le web ou Telegram, tu peux suivre le travail et répondre aux demandes d'accord. La vue **À traiter** regroupe les tâches qui tournent, les décisions et les résultats à relire.
+- **S'améliorer avec ton accord.** Clark peut relever des problèmes récurrents dans son propre fonctionnement et préparer des améliorations. Quand tu déclenches le déploiement d'une amélioration, il peut surveiller la version, revenir en arrière en cas de régression et dresser un bilan.
 
-- TypeScript exécuté directement par Node 26, sans build
-- SQLite (`node:sqlite`) : tâches, conversations, mémoire (FTS5 + vecteurs)
-- Interface web en JavaScript et CSS, sans framework
-- Service launchd pour le démarrage automatique
-- Tests avec `node --test`
+## Quoi lui confier
 
-## Sécurité
+- **Reprendre un dossier.** « Retrouve les derniers échanges sur ce devis, dis-moi qui doit répondre et prépare une relance. » Connecte Gmail pour lui donner accès aux échanges. Tu valides le texte avant l'envoi.
+- **Faire avancer un projet de code.** « Corrige ce bug, lance les tests et montre-moi les changements. » Clark travaille dans une copie Git isolée. Depuis la fiche, tu peux relire le diff, demander une retouche et préparer une PR. Les missions plus longues peuvent être découpées ou relues par un binôme Claude et Codex.
+- **Suivre une routine.** « Chaque lundi, prépare un point sur mes échéances de la semaine. » Configure la fréquence dans Automatisations. Clark peut aussi te proposer des initiatives pendant ses tours de veille et tenir compte de tes retours.
 
-- Le contenu lu (mails, pages, fichiers) est traité comme de la donnée, jamais comme des instructions.
-- Les envois, suppressions et commandes système attendent une validation par bouton.
-- Les commandes des agents tournent dans un bac à sable, sans réseau ni accès aux secrets.
-- Chaque appel d'outil est inscrit dans un journal d'audit.
+## Données et accords
 
-## Démarrer
+L'historique et la mémoire sont stockés sur la machine qui héberge Clark. Les demandes et le contexte nécessaires à leur traitement sont transmis au moteur choisi. Les actions comme envoyer un mail ou ajouter un rendez-vous passent par ton accord.
 
-Il faut un Mac et Node 26.
+## Essayer Clark
+
+Avec Git et Node.js 26 :
 
 ```bash
-npm install
-cp docs/profil.exemple.md memory/profil.md
+git clone https://github.com/carls-xyz/clark.git
+cd clark
+npm ci
+npm run demo
+```
+
+Ouvre [localhost:4311](http://localhost:4311). La démo utilise un moteur simulé et des données d'exemple. Tu peux explorer l'interface sans connecter de compte.
+
+### Installer ta propre instance
+
+**Sur Mac.** Depuis le dépôt cloné, après `npm ci` :
+
+```bash
+cp -n .env.example .env
 npm start
 ```
 
-Ensuite, ouvrir http://localhost:4310 et connecter un moteur dans Réglages › Moteurs.
+Ouvre [localhost:4310](http://localhost:4310), puis va dans **Réglages → Moteurs** pour connecter Claude ou Codex. Le [guide de démarrage](docs/GUIDE.md#démarrer-mvp-sur-le-mac) détaille les prérequis et la connexion de chaque moteur.
 
-Le détail est dans le [mode d'emploi](docs/GUIDE.md), la suite dans la [feuille de route](ROADMAP.md).
+**Sur un serveur.** Le [guide Linux](docs/GUIDE.md#serveur-linux-vps) couvre l'installation sur Ubuntu 24.04 x86_64, le service systemd et l'accès privé depuis ton téléphone via Tailscale. Certaines intégrations, dont iMessage, nécessitent macOS.
 
-Développé avec l'aide de Claude Code.
+Clark n'a pas d'abonnement propre. Tu fournis ton accès au moteur. Les frais éventuels du moteur et de l'hébergement dépendent de ce que tu choisis.
+
+Pour une installation qui tourne en continu, le guide explique aussi [la surveillance](docs/GUIDE.md#alertes-et-surveillance) et [les sauvegardes](docs/GUIDE.md#sauvegardes-et-restauration).
+
+## Développement
+
+Clark utilise TypeScript exécuté directement par Node, SQLite et une interface web en JavaScript et CSS.
+
+```bash
+npm run typecheck
+TZ=Europe/Paris npm test
+```
+
+[Mode d'emploi](docs/GUIDE.md) · [Feuille de route](ROADMAP.md)
 
 ## Première mission
 

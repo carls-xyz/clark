@@ -18,7 +18,19 @@ import { CLAUDE_LOGIN_COMMAND, claudeAuth, claudeEnv } from "../engines/claude-a
 
 export type RunResult = { text: string; costUsd: number; status: TaskStatus };
 
-export type Deps = { config: Config; store: Store; journal: TaskJournal };
+export type Deps = {
+  config: Config;
+  store: Store;
+  journal: TaskJournal;
+  /**
+   * Le moteur appelé par la boucle. Absent : celui du SDK (toujours le cas en production).
+   * Les scénarios de non-régression (test/lecon-57.test.ts) y passent un moteur simulé, ou
+   * enveloppent le vrai pour enregistrer ce qu'il fait.
+   */
+  query?: typeof query;
+  /** Dossier de la mémoire cœur (consigne et dossier ouvert au moteur). Absent : paths.coreMemory (toujours en production). */
+  coreMemoryDir?: string;
+};
 
 export type RunOptions = {
   prompt: string;
@@ -163,16 +175,16 @@ puis redémarre-moi. (Ou ajoute ANTHROPIC_API_KEY dans .env pour passer par l'AP
     // Seule la tâche de premier niveau reçoit les messages de l'utilisateur (pas un agent d'équipe).
     const offSteer = task.parent_id === null ? onSteer(taskId, async (text) => input.push(text)) : () => {};
     try {
-      const run = query({
+      const run = (deps.query ?? query)({
         prompt: input.stream,
         options: {
           // Modèle et puissance choisis dans l'interface, sinon CLARK_MODEL ; lus à chaque tâche.
           model: modelOverride ?? opts.model ?? claudeChoice.model ?? config.model,
           ...(effort ? { effort: effort as EffortLevel } : {}),
           abortController: abort,
-          systemPrompt: buildSystemPrompt(store, paths.coreMemory, undefined, opts.prompt),
+          systemPrompt: buildSystemPrompt(store, deps.coreMemoryDir ?? paths.coreMemory, undefined, opts.prompt),
           cwd: opts.cwd ?? paths.workspace,
-          additionalDirectories: [paths.coreMemory],
+          additionalDirectories: [deps.coreMemoryDir ?? paths.coreMemory],
           settingSources: [], // isolé : n'hérite pas de ta config Claude Code perso
           strictMcpConfig: true, // seulement les serveurs MCP de Clark, jamais ceux de ton compte claude.ai
           tools: ["Read", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch", "Bash", "TodoWrite"],
