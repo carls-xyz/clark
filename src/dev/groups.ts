@@ -9,7 +9,8 @@ import { OWNER_CHAT } from "../core/hub.ts";
 import { addWorktree, freshBase, git, removeWorktree } from "./git.ts";
 import { devSlug, launchReady, startDevTask, worktreesDir, type DevOutcome } from "./runner.ts";
 import { DEV_CRITIQUE_PREFIX, DEV_PLAN_PREFIX, devCritiqueChat, devGroupChat } from "./store.ts";
-import { authorOf, otherEngine, planCritiquePrompt, planRevisePrompt } from "./binome.ts";
+import { authorOf, ENGINE_NAME, otherEngine, planCritiquePrompt, planRevisePrompt } from "./binome.ts";
+import { changeDescription, verifiedLine } from "./pr-body.ts";
 import { once } from "./in-flight.ts";
 import { IMPROVEMENT_TITLE_PREFIX, sensitivePaths } from "../core/improve.ts";
 
@@ -313,7 +314,11 @@ export function prDraft(hub: Hub, kind: "task" | "group", id: number): { title: 
     const p = store.dev.project(t.project_id)!;
     return {
       title: t.title,
-      body: `${t.summary?.trim() || t.instruction}${t.issue_number ? `\n\nCloses #${t.issue_number}` : ""}\n\n---\nTâche dev #${t.id}, faite par Clark et relue par Charles.`,
+      // Le changement, sans ce que l'agent dit de son bac à sable ; puis ce que Clark a vérifié (src/dev/pr-body.ts).
+      body: [changeDescription(t.summary) || t.instruction, verifiedLine(t, (e) => ENGINE_NAME[e as EngineName] ?? e), t.issue_number ? `Closes #${t.issue_number}` : null]
+        .filter(Boolean)
+        .join("\n\n")
+        .concat(`\n\n---\nTâche dev #${t.id}, faite par Clark et relue par Charles.`),
       branch: t.branch,
       base: p.base_branch,
     };
@@ -325,7 +330,10 @@ export function prDraft(hub: Hub, kind: "task" | "group", id: number): { title: 
   const parts = store.dev
     .groupTasks(id)
     .filter((t) => t.status === "accepted" && t.commit)
-    .map((t) => `- ${t.title}${t.summary ? ` : ${short(t.summary.replace(/\s+/g, " "), 200)}` : ""}`);
+    .map((t) => {
+      const what = changeDescription(t.summary).replace(/\s+/g, " ");
+      return `- ${t.title}${what ? ` : ${short(what, 200)}` : ""}`;
+    });
   return {
     title: g.title,
     body: `${warning}${g.instruction}\n\nSous-tâches réunies :\n${parts.join("\n")}${g.issue_number ? `\n\nCloses #${g.issue_number}` : ""}\n\n---\nGroupe dev #${g.id}, fait par Clark et relu par Charles.`,
