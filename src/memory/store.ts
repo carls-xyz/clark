@@ -476,6 +476,12 @@ export class Store {
     this.db.prepare("INSERT INTO spend (usd, label) VALUES (?, ?)").run(usd, label);
   }
 
+  /** Dépense du mois en cours (heure locale), pour le plafond mensuel. */
+  spentThisMonth(): number {
+    const row = this.db.prepare("SELECT coalesce(sum(usd), 0) AS total FROM spend WHERE day >= date('now', 'localtime', 'start of month')").get() as { total: number };
+    return row.total;
+  }
+
   spentToday(): number {
     const row = this.db
       .prepare("SELECT coalesce(sum(usd), 0) AS total FROM spend WHERE day = date('now', 'localtime')")

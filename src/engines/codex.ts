@@ -1,4 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { BUDGET_CONTINUE, missionGuard } from "../core/mission-budget.ts";
 import { draftAppend, draftPart } from "../core/drafts.ts";
 import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
@@ -333,6 +334,11 @@ export function createCodexEngine(
     journal.setStatus(taskId, "running");
     const readOnly = run.access === "read";
     journal.setAccess(taskId, readOnly ? "read" : "write"); // lu aussi par le serveur de mémoire
+    // Budget de tours de la mission : Codex ne sait pas attendre au milieu d'une commande ; au-delà du
+    // budget, le tour est interrompu, Clark te demande (À traiter), et ton accord relance la suite du fil.
+    const guard = missionGuard(store.db, taskId, run.approve);
+    let budgetPause: Promise<boolean> | null = null;
+    let budgetStopped = false;
 
     const stop = (text: string): RunResult => {
       journal.finish(taskId, "failed", text, 0, run.attempt);
@@ -453,6 +459,11 @@ export function createCodexEngine(
     };
 
     const ask = async (itemId: string, tool: string, input: Record<string, unknown>, summary: string) => {
+      if (budgetPause || budgetStopped) {
+        noteStep(itemId, tool, input, "ask", "denied");
+        audit(tool, "denied-budget", input);
+        return false;
+      }
       if (readOnly) {
         // Lecture seule : refusé par Clark sans rien demander à l'utilisateur.
         noteStep(itemId, tool, input, "ask", "denied");
@@ -599,7 +610,10 @@ export function createCodexEngine(
     });
 
     let off = () => {};
-    const outcome = new Promise<{ status: string; error: string | null }>((done) => {
+    type TurnEnd = { status: string; error: string | null };
+    let done: (r: TurnEnd) => void = () => {};
+    let outcome = new Promise<TurnEnd>((r) => (done = r));
+    {
       off = c.onNotification((n) => {
         if (n.method === "clark/exited") return done({ status: "crashed", error: n.params.reason });
         const p = n.params;
@@ -607,6 +621,10 @@ export function createCodexEngine(
         if (n.method === "item/started") {
           items.set(p.item.id, p.item);
           announce(p.item);
+          if (guard && !budgetPause && !budgetStopped && stepOf(p.item) && guard.over()) {
+            budgetPause = guard.check().then((refusal) => refusal === null);
+            void c.request("turn/interrupt", { threadId, turnId }).catch(() => {});
+          }
         } else if (n.method === "item/completed") {
           const item = p.item;
           items.set(item.id, item);
@@ -635,7 +653,7 @@ export function createCodexEngine(
           done({ status: p.turn?.status ?? "failed", error: p.turn?.error?.message ?? lastError });
         }
       });
-    });
+    }
 
     let result: { status: string; error: string | null };
     // Pendant ce tour, et seulement pendant ce tour, le fil est lié à cette tâche.
@@ -665,6 +683,27 @@ export function createCodexEngine(
           : () => {};
       try {
         result = await outcome;
+        // Pause de budget : on attend ta réponse ; ton accord relance le fil là où il en était.
+        while (budgetPause) {
+          const go = await budgetPause;
+          budgetPause = null;
+          if (!go) {
+            budgetStopped = true;
+            break;
+          }
+          finalText = "";
+          outcome = new Promise<TurnEnd>((r) => (done = r));
+          const again = await c.request("turn/start", {
+            threadId,
+            input: [{ type: "text", text: BUDGET_CONTINUE, text_elements: [] }],
+            approvalPolicy: run.codeTask && !readOnly ? "on-request" : "untrusted",
+            permissions: readOnly ? PERMISSION_PROFILES.read : PERMISSION_PROFILES.write,
+            ...(model ? { model } : {}),
+            ...(effort ? { effort } : {}),
+          });
+          turnId = again?.turn?.id;
+          result = await outcome;
+        }
       } finally {
         offSteer();
       }
@@ -687,7 +726,11 @@ export function createCodexEngine(
     store.addSpend(0, task.label); // abonnement : pas de coût à l'appel, mais la trace du jour compte (brief)
     let text: string;
     let status: RunResult["status"];
-    if (result.status === "completed") {
+    if (budgetStopped) {
+      status = "failed";
+      text = `Arrêté : le budget de tours de cette mission est atteint (Réglages › Moteurs) et tu ne l'as pas prolongé.${lastText ? `\n\nOù j'en étais :\n${lastText}` : ""}`;
+      journal.setEndReason(taskId, "stopped", run.attempt);
+    } else if (result.status === "completed") {
       status = "done";
       text = finalText || lastText || "(pas de réponse)";
     } else if (result.status === "interrupted") {
