@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { agentEnv } from "../core/agent-env.ts";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createServer as createNetServer } from "node:net";
@@ -287,7 +288,7 @@ export class PreviewService {
     const command = cmd.replaceAll("$PORT", String(target));
     const child = spawn("/bin/sh", ["-c", command], {
       cwd: t.worktree,
-      env: { ...process.env, PORT: String(target), BROWSER: "none", CI: "1" },
+      env: agentEnv({ PORT: String(target), BROWSER: "none", CI: "1" }),
       stdio: ["ignore", "pipe", "pipe"],
       detached: true,
     });

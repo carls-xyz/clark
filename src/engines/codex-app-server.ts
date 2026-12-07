@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
+import { agentEnv } from "../core/agent-env.ts";
 
 /**
  * Client du Codex App Server (`codex app-server`) : JSON-RPC, un message JSON par ligne
@@ -28,10 +29,11 @@ export type Transport = {
 };
 
 /** Lance `codex app-server` avec son propre dossier de configuration (CODEX_HOME). */
-export function spawnCodex(opts: { bin?: string; codexHome: string; args?: string[] }): Transport {
+export function spawnCodex(opts: { bin?: string; codexHome: string; args?: string[]; env?: Record<string, string> }): Transport {
   const child: ChildProcess = spawn(opts.bin ?? "codex", ["app-server", ...(opts.args ?? [])], {
     stdio: ["pipe", "pipe", "pipe"],
-    env: { ...process.env, CODEX_HOME: opts.codexHome },
+    // Pas l'environnement de Clark (ses secrets) : celui que donne l'appelant (liste blanche, src/core/agent-env.ts).
+    env: { ...(opts.env ?? agentEnv()), CODEX_HOME: opts.codexHome },
   });
   let stderr = "";
   // Écrire à un Codex déjà arrêté ne doit jamais faire tomber Clark : l'arrêt est signalé par « exit ».

@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { agentEnv } from "../core/agent-env.ts";
 import { paths, type EngineName } from "../config.ts";
 import type { Hub } from "../core/hub.ts";
 import { OWNER_CHAT } from "../core/hub.ts";
@@ -13,7 +14,7 @@ const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…
 /** Pré-vérification : ta commande, 60 secondes au plus. Code 0 : on lance ; sinon : on saute. */
 export function runPrecheck(command: string, cwd: string, timeoutMs = 60_000): Promise<{ ok: boolean; code: number | null; output: string }> {
   return new Promise((done) => {
-    const child = spawn(loginShell(), ["-lc", command], { cwd, env: { ...process.env, CI: "1" }, detached: true });
+    const child = spawn(loginShell(), ["-lc", command], { cwd, env: agentEnv({ CI: "1" }), detached: true });
     let out = "";
     const keep = (d: Buffer) => (out = (out + d.toString()).slice(-1500));
     child.stdout.on("data", keep);

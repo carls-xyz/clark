@@ -14,6 +14,7 @@ import { Bindings } from "./bindings.ts";
 import { mergeQuota, readQuota, type Quota } from "./quota.ts";
 import type { ModelChoice } from "./choices.ts";
 import { codexMcpConfig } from "../mcp/servers.ts";
+import { agentEnv } from "../core/agent-env.ts";
 import { internalToken } from "../core/internal.ts";
 import { onStop, wasStopped } from "../core/stops.ts";
 import { onSteer } from "../core/steer.ts";
@@ -114,6 +115,11 @@ export function writeCodexConfig(codexHome: string, db: string) {
 # travail des tâches dev ont leur AGENTS.md à leur racine : il reste chargé.
 project_root_markers = []
 ${permissionProfilesToml(homedir(), projectSharedDirs(db))}
+# Les commandes de Codex n'héritent que du strict minimum (PATH, HOME, USER, SHELL, TMPDIR…), jamais
+# des variables passées au processus Codex pour ses serveurs MCP.
+[shell_environment_policy]
+inherit = "core"
+
 [features]
 memories = false
 
@@ -187,6 +193,26 @@ function outputOf(item: any): string {
   return "";
 }
 
+/** Les variables déclarées par les serveurs MCP ajoutés (noms seulement), lues dans la base au lancement de Codex. */
+export function mcpEnvNames(db: string): string[] {
+  try {
+    const d = new DatabaseSync(db, { readOnly: true });
+    try {
+      const rows = d.prepare("SELECT env_vars, token_var FROM mcp_servers").all() as { env_vars: string; token_var: string | null }[];
+      return [...new Set(rows.flatMap((r) => [...(JSON.parse(r.env_vars) as string[]), ...(r.token_var ? [r.token_var] : [])]))];
+    } finally {
+      d.close();
+    }
+  } catch {
+    return [];
+  }
+}
+
+/** L'environnement du processus Codex : liste blanche + variables des serveurs MCP ajoutés. Jamais .env en entier. */
+export function codexProcessEnv(mcpNames: string[], source: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  return agentEnv(Object.fromEntries(mcpNames.map((n) => [n, source[n]])), source);
+}
+
 /**
  * Moteur Codex : Clark pilote le Codex App Server officiel, connecté au compte ChatGPT
  * de l'utilisateur. Même contrat que le moteur Claude : journal des étapes, validations par
@@ -196,7 +222,16 @@ export function createCodexEngine(
   opts: { model?: string | null; codexHome?: string; db?: string; transport?: () => Transport; onQuota?: (q: Quota | null) => void } = {},
 ) {
   const codexHome = opts.codexHome ?? paths.codexHome;
-  const makeTransport = opts.transport ?? (() => spawnCodex({ codexHome }));
+  // Variables transmises au processus Codex : la liste blanche, plus celles des serveurs MCP ajoutés
+  // (Codex les leur passe par leur nom). Ses commandes n'en héritent pas (shell_environment_policy).
+  let spawnedWith = new Set<string>();
+  const makeTransport =
+    opts.transport ??
+    (() => {
+      const names = mcpEnvNames(opts.db ?? paths.db);
+      spawnedWith = new Set(names);
+      return spawnCodex({ codexHome, env: codexProcessEnv(names) });
+    });
   const routes = new Map<string, (req: ServerRequest) => Promise<unknown>>();
   let client: CodexClient | null = null;
   let starting: Promise<CodexClient> | null = null;
@@ -303,6 +338,14 @@ export function createCodexEngine(
       return { text, costUsd: 0, status: "failed" };
     };
 
+    // Un serveur MCP ajouté depuis le lancement de Codex déclare une variable qu'il n'a pas reçue : Codex
+    // est relancé, seulement s'il ne travaille sur rien d'autre (sinon ce serveur attend la prochaine fois).
+    const missing = store.mcp.enabled().flatMap((m) => [...m.envVars, ...(m.tokenVar ? [m.tokenVar] : [])]).filter((n) => process.env[n] && !spawnedWith.has(n));
+    if (missing.length && client?.alive && routes.size === 0 && !opts.transport) {
+      console.log(`[clark] Codex relancé pour transmettre ${missing.join(", ")} à un serveur MCP ajouté`);
+      client.close();
+      client = null;
+    }
     let c: CodexClient;
     try {
       c = await connect();
