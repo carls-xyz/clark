@@ -18,7 +18,7 @@ const real = (p: string) => {
  * - lecture : ton dossier personnel est fermé, sauf le dossier de travail et la mémoire cœur
  *   de Clark (donc ni .env, ni data/, ni tes autres projets) ;
  * - écriture : ces deux dossiers et le dossier temporaire ;
- * - réseau : aucun.
+ * - réseau : aucun (les commandes qui en sortent, git et gh, sont limitées par domaine : src/policy/network.ts).
  * Il échoue fermé : s'il ne peut pas démarrer, la commande ne tourne pas. Le modèle ne peut
  * pas demander à en sortir. La validation par bouton reste en plus.
  * CLARK_SANDBOX=off le coupe (dépannage seulement).
@@ -55,7 +55,9 @@ export function claudeSandbox(extraRead: string[] = [], opts: { git?: boolean } 
       allowWrite: [...open, real(tmpdir())],
     },
     // Pas de réseau ; mais ouvrir un port local est permis (les tests lancent souvent un serveur de test sur 127.0.0.1).
-    network: { allowedDomains: [], allowLocalBinding: true },
+    // strictAllowlist : un hôte hors liste est refusé net, sans demande d'accès réseau qui rouvrirait le bac à sable.
+    // Les commandes qui en sortent (git, gh) sont limitées par domaine par la politique (src/policy/network.ts).
+    network: { allowedDomains: [], strictAllowlist: true, allowLocalBinding: true },
     // Tâche de code : git et gh tournent hors du bac à sable (réseau, .git du dépôt d'origine), après l'accord
     // de la politique de Clark (automatique avec le réglage Accords sur « tout seul »).
     ...(opts.git ? { excludedCommands: ["git:*", "gh:*"] } : {}),

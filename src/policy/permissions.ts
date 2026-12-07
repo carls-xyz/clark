@@ -3,6 +3,7 @@ import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
 import type { Store } from "../memory/store.ts";
 import type { StepStatus, TaskJournal } from "../tasks/journal.ts";
 import { JOURNAL_REFUSAL, noteJournalRefusal } from "../tasks/journal-health.ts";
+import { networkRefusal } from "./network.ts";
 
 /** Demande à l'utilisateur (bouton dans l'interface web ou sur Telegram). Résout true s'il valide, false sinon ou au délai dépassé. */
 export type Approver = (request: { tool: string; summary: string }) => Promise<boolean>;
@@ -153,6 +154,8 @@ export function createPolicy(opts: {
   autoBash?: boolean;
   /** Branche principale du projet (tâche de code) : jamais de push dessus, même avec l'accord. */
   baseBranch?: string;
+  /** Dossier des commandes (la copie d'une tâche de code) : pour lire l'adresse de ses dépôts distants. */
+  cwd?: string;
 }): CanUseTool {
   const { store, journal, taskId, roots, approve } = opts;
   const access = opts.access ?? "write";
@@ -181,6 +184,13 @@ export function createPolicy(opts: {
       note("denied");
       audit("denied-git");
       return { behavior: "deny", message: noGit };
+    }
+    // Réseau limité par domaine (src/policy/network.ts) : en plus de l'accord, jamais à sa place.
+    const noNet = cmd ? networkRefusal(cmd, opts.cwd ?? roots[0] ?? process.cwd()) : null;
+    if (noNet) {
+      note("denied");
+      audit("denied-network");
+      return { behavior: "deny", message: noNet };
     }
 
     if (access === "read" && writes) {

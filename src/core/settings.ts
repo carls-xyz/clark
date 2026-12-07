@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { ENGINE_ROLES, parseRoleEngines, type Config } from "../config.ts";
+import { DEFAULT_NET_DOMAINS, invalidDomains } from "../policy/network.ts";
 
 /**
  * Les réglages de Clark modifiables dans l'interface (Réglages › Général). Chacun correspond à
@@ -13,7 +14,7 @@ export type SettingDef = {
   label: string;
   hint: string;
   section: "Conversations" | "Veille et brief" | "Dev" | "Moteurs" | "Dépense" | "Sécurité" | "Autonomie";
-  type: "int" | "number" | "bool" | "hour" | "select" | "roles";
+  type: "int" | "number" | "bool" | "hour" | "select" | "roles" | "domains";
   min?: number;
   max?: number;
   options?: [string, string][];
@@ -99,6 +100,16 @@ export const SETTINGS: SettingDef[] = [
     fallback: "clark",
     apply: "now",
   },
+  {
+    key: "netDomains",
+    env: "CLARK_NET_DOMAINS",
+    label: "Domaines réseau autorisés",
+    hint: "Les seuls que les commandes des agents qui sortent du bac à sable (git, gh, npm, curl, ssh…) peuvent joindre, séparés par des virgules ; « *.exemple.com » couvre les sous-domaines. En plus de ton accord, pas à sa place : vers un autre domaine, la commande est refusée sans te la demander.",
+    section: "Sécurité",
+    type: "domains",
+    fallback: DEFAULT_NET_DOMAINS.join(", "),
+    apply: "now",
+  },
   { key: "sandbox", env: "CLARK_SANDBOX", label: "Zone protégée des commandes (Claude)", hint: "Ne le coupe que pour un dépannage : les commandes shell auraient alors accès à tout ton Mac (avec ton accord à chaque fois).", section: "Sécurité", type: "bool", fallback: "on", apply: "now" },
 ];
 
@@ -179,6 +190,8 @@ export function validate(d: SettingDef, v: string): string | null {
       return v === "on" || v === "off" ? null : "on ou off";
     case "select":
       return d.options!.some(([k]) => k === v) ? null : "Choix inconnu";
+    case "domains":
+      return v === "" ? "Au moins un domaine (ou « Revenir à la valeur de départ »)." : invalidDomains(v);
     case "roles":
       try {
         parseRoleEngines(v);

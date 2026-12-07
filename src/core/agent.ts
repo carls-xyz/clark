@@ -193,7 +193,7 @@ puis redémarre-moi. (Ou ajoute ANTHROPIC_API_KEY dans .env pour passer par l'AP
             ...claudeMcpConfig(store.mcp.enabled()),
             memory: memoryServer(store, { taskId, readOnly: opts.access === "read", onProgress: () => journal.touch() }),
           },
-          canUseTool: createPolicy({ store, journal, taskId, roots: ROOTS, approve: opts.approve, access: opts.access, attempt: opts.attempt, autoBash: Boolean(opts.codeTask && sandbox), ...(opts.baseBranch ? { baseBranch: opts.baseBranch } : {}) }),
+          canUseTool: createPolicy({ store, journal, taskId, roots: ROOTS, approve: opts.approve, access: opts.access, attempt: opts.attempt, autoBash: Boolean(opts.codeTask && sandbox), cwd: opts.cwd ?? paths.workspace, ...(opts.baseBranch ? { baseBranch: opts.baseBranch } : {}) }),
           ...(subscription ? {} : { maxBudgetUsd: Math.min(config.maxUsdPerTask, remaining) }),
           // Dossier Claude propre à Clark : sa connexion, ses sessions, rien de ta config perso.
           env: claudeEnv(),
