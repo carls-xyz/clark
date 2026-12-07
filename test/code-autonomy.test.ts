@@ -8,6 +8,7 @@ import type { Config } from "../src/config.ts";
 import type { executeTask, RunOptions } from "../src/core/agent.ts";
 import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
+import { isAccepting } from "../src/dev/accepting.ts";
 import { autopilotBlocker, isAutopilot } from "../src/dev/autopilot.ts";
 import { autoMergeHold, mergePr, refreshPr, repairNeeded, sensitivePr, type PrStatus } from "../src/dev/pr.ts";
 import { prHold, setPrHold, wantsPrOpen } from "../src/dev/pr-hold.ts";
@@ -52,6 +53,13 @@ const until = async (check: () => boolean, ms = 30_000) => {
   while (!check() && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
   assert.ok(check(), "condition jamais atteinte");
 };
+
+/**
+ * « Acceptée » est noté avant le commit et l'envoi sur la PR (src/dev/runner.ts, acceptNow). Relire la PR à ce
+ * moment-là peut encore voir l'ancienne version (CI rouge) sur une machine chargée : on attend la fin réelle.
+ */
+const acceptedForReal = (store: Store, id: number) =>
+  until(() => store.dev.get(id)!.status === "accepted" && Boolean(store.dev.get(id)!.commit) && !isAccepting(id), 40_000);
 
 /** Un faux agent : il écrit un fichier ; relu par l'autre moteur, il est approuvé. */
 function setup() {
@@ -128,7 +136,7 @@ test("« tout » : relue et verte → acceptée, PR ouverte ; CI rouge → répa
   const fix = store.dev.followUps(`task:${r.id}`)[0];
   assert.match(fix.title, /^Corrige la CI/);
   assert.match(said(), /la CI est rouge\. Je la répare seul \(tâche dev #\d+, essai 1 sur 2\)/);
-  await until(() => store.dev.get(fix.id)!.status === "accepted", 40_000);
+  await acceptedForReal(store, fix.id);
 
   // La correction poussée : CI verte, relecture approuvée → fusionnée seule.
   await refreshPr(hub, { kind: "task", id: r.id });
@@ -196,7 +204,7 @@ test("PR #17 : « laisse-la ouverte pour ma relecture » prime sur la fusion aut
   await refreshPr(hub, ref);
   await until(() => store.dev.followUps(`task:${r.id}`).length === 1);
   const fix = store.dev.followUps(`task:${r.id}`)[0];
-  await until(() => store.dev.get(fix.id)!.status === "accepted", 40_000);
+  await acceptedForReal(store, fix.id);
   // … mais, verte et approuvée, elle n'est pas fusionnée.
   await refreshPr(hub, ref);
   assert.equal(merged(), false, "pas fusionnée malgré la CI verte");
