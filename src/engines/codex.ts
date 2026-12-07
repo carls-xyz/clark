@@ -7,7 +7,9 @@ import { spawnSync } from "node:child_process";
 import { paths } from "../config.ts";
 import { failMidRun, type Deps, type RunResult, type executeTask } from "../core/agent.ts";
 import { buildSystemPrompt } from "../core/prompt.ts";
-import { classify, effectOf, forbiddenGit, READ_ONLY_REFUSAL, summarize } from "../policy/permissions.ts";
+import { classify, effectOf, forbiddenGit, READ_ONLY_REFUSAL, summarize, type Tier } from "../policy/permissions.ts";
+import type { StepStatus } from "../tasks/journal.ts";
+import { JOURNAL_REFUSAL, noteJournalRefusal } from "../tasks/journal-health.ts";
 import { Bindings } from "./bindings.ts";
 import { mergeQuota, readQuota, type Quota } from "./quota.ts";
 import type { ModelChoice } from "./choices.ts";
@@ -377,25 +379,49 @@ export function createCodexEngine(
       journal.announceStep({ taskId, toolUseId: item.id, tool: step.tool, input: step.input, tier: classify(step.tool, step.input, ROOTS), attempt: run.attempt });
     };
 
+    // Même règle que pour Claude (src/policy/permissions.ts) : l'intention est écrite avant l'action, et
+    // une action à effet est refusée si le journal ne peut pas l'écrire (une lecture passe).
+    const noteStep = (itemId: string, tool: string, input: Record<string, unknown>, tier: Tier, status: StepStatus) =>
+      journal.tryRecordStep({ taskId, toolUseId: itemId, tool, input, tier, status, attempt: run.attempt });
+    const audit = (tool: string, decision: string, input: Record<string, unknown>) => {
+      try {
+        store.audit(tool, decision, input);
+      } catch {}
+    };
+    // Codex ne voit qu'un « refusé » sans raison : la raison lui est glissée dans le tour, une fois.
+    let turnId: string | undefined;
+    let toldJournal = false;
+    const noJournal = (tool: string, input: Record<string, unknown>) => {
+      noteJournalRefusal();
+      audit(tool, "denied-journal", input);
+      if (!toldJournal && turnId) {
+        toldJournal = true;
+        void c.request("turn/steer", { threadId, expectedTurnId: turnId, input: [{ type: "text", text: `(Message de Clark, pas de Charles) ${JOURNAL_REFUSAL}`, text_elements: [] }] }).catch(() => {});
+      }
+      return false;
+    };
+
     const ask = async (itemId: string, tool: string, input: Record<string, unknown>, summary: string) => {
       if (readOnly) {
         // Lecture seule : refusé par Clark sans rien demander à l'utilisateur.
-        journal.recordStep({ taskId, toolUseId: itemId, tool, input, tier: "ask", status: "denied", attempt: run.attempt });
-        store.audit(tool, "denied-read-only", input);
+        noteStep(itemId, tool, input, "ask", "denied");
+        audit(tool, "denied-read-only", input);
         return false;
       }
       // Même garde-fou que pour Claude : pas de push forcé ni de push sur la branche principale.
       const noGit = typeof input.command === "string" ? forbiddenGit(input.command, run.baseBranch ?? undefined) : null;
       if (noGit) {
-        journal.recordStep({ taskId, toolUseId: itemId, tool, input, tier: "ask", status: "denied", attempt: run.attempt });
-        store.audit(tool, "denied-git", input);
+        noteStep(itemId, tool, input, "ask", "denied");
+        audit(tool, "denied-git", input);
         return false;
       }
-      journal.recordStep({ taskId, toolUseId: itemId, tool, input, tier: "ask", status: "awaiting_approval", attempt: run.attempt });
-      store.audit(tool, "ask", input);
+      const writes = effectOf(tool) === "write";
+      if (!noteStep(itemId, tool, input, "ask", "awaiting_approval") && writes) return noJournal(tool, input);
+      audit(tool, "ask", input);
       const ok = await run.approve({ tool, summary });
-      journal.recordStep({ taskId, toolUseId: itemId, tool, input, tier: "ask", status: ok ? "running" : "denied", attempt: run.attempt });
-      store.audit(tool, ok ? "allow" : "deny", input);
+      const noted = noteStep(itemId, tool, input, "ask", ok ? "running" : "denied");
+      audit(tool, ok ? "allow" : "deny", input);
+      if (ok && !noted && writes) return noJournal(tool, input);
       return ok;
     };
 
@@ -409,13 +435,18 @@ export function createCodexEngine(
     const allowMcpTool = async (itemId: string, tool: string, input: Record<string, unknown>) => {
       const tier = classify(tool, input, ROOTS);
       if (readOnly && effectOf(tool) === "write") {
-        journal.recordStep({ taskId, toolUseId: itemId, tool, input, tier, status: "denied", attempt: run.attempt });
-        store.audit(tool, "denied-read-only", input);
+        noteStep(itemId, tool, input, tier, "denied");
+        audit(tool, "denied-read-only", input);
         refused.add(itemId);
         return false;
       }
       if (tier === "auto") {
-        store.audit(tool, tier, input);
+        // L'intention de l'appel est écrite avant de l'accepter : sans journal, un outil à effet est refusé.
+        if (!noteStep(itemId, tool, input, tier, "running") && effectOf(tool) === "write") {
+          refused.add(itemId);
+          return noJournal(tool, input);
+        }
+        audit(tool, tier, input);
         return true;
       }
       const ok = await ask(itemId, tool, input, summarize(tool, input));
@@ -447,8 +478,9 @@ export function createCodexEngine(
           // niveau du système ; sans cela, l'agent ne lisait que le diff, à l'aveugle. Le reste est refusé.
           if (readOnly && readOnlyCommand(items.get(p.itemId))) {
             const step = stepOf(items.get(p.itemId)) ?? { tool: "Bash", input: { command } };
-            journal.recordStep({ taskId, toolUseId: p.itemId, tool: step.tool, input: step.input, tier: "workspace", status: "running", attempt: run.attempt });
-            store.audit(step.tool, "read-only-command", step.input);
+            // Une pure lecture : elle passe même si le journal ne peut pas l'écrire.
+            noteStep(p.itemId, step.tool, step.input, "workspace", "running");
+            audit(step.tool, "read-only-command", step.input);
             return { decision: "accept" };
           }
           const where = p.cwd && resolve(p.cwd) !== resolve(paths.workspace) ? `\nDossier : ${p.cwd}` : "";
@@ -530,7 +562,7 @@ export function createCodexEngine(
           announce(item); // au cas où le début n'aurait pas été vu
           if (item.status === "declined" || (refused.has(item.id) && item.status !== "completed")) {
             // Refusé par Clark ou par l'utilisateur : « refusé », pas « en erreur » (Codex rend un échec pour un outil MCP décliné).
-            journal.recordStep({ taskId, toolUseId: item.id, tool: step.tool, input: step.input, tier: refused.has(item.id) ? classify(step.tool, step.input, ROOTS) : "ask", status: "denied", attempt: run.attempt });
+            noteStep(item.id, step.tool, step.input, refused.has(item.id) ? classify(step.tool, step.input, ROOTS) : "ask", "denied");
           } else {
             journal.completeStep(item.id, outputOf(item), item.status === "failed");
           }
@@ -561,7 +593,7 @@ export function createCodexEngine(
         ...(model ? { model } : {}),
         ...(effort ? { effort } : {}),
       });
-      const turnId = started?.turn?.id;
+      turnId = started?.turn?.id;
       offStop = onStop(taskId, () => void c.request("turn/interrupt", { threadId, turnId }).catch(() => {}));
       // Message de l'utilisateur pendant le tour : glissé dans le tour en cours (turn/steer).
       const offSteer =

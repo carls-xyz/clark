@@ -1,7 +1,8 @@
 import { resolve, sep } from "node:path";
 import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
 import type { Store } from "../memory/store.ts";
-import type { TaskJournal } from "../tasks/journal.ts";
+import type { StepStatus, TaskJournal } from "../tasks/journal.ts";
+import { JOURNAL_REFUSAL, noteJournalRefusal } from "../tasks/journal-health.ts";
 
 /** Demande à l'utilisateur (bouton dans l'interface web ou sur Telegram). Résout true s'il valide, false sinon ou au délai dépassé. */
 export type Approver = (request: { tool: string; summary: string }) => Promise<boolean>;
@@ -161,32 +162,48 @@ export function createPolicy(opts: {
     // git et gh sortent du bac à sable (réseau, .git du dépôt) : ils passent par l'accord, même en tâche de code.
     const tier = toolName === "Bash" && opts.autoBash && !isGitCommand(cmd) ? "workspace" : classify(toolName, input, roots);
     const step = { taskId, toolUseId: toolUseID, tool: toolName, input, tier, attempt: opts.attempt };
+    const writes = effectOf(toolName) === "write";
+    // L'intention est écrite avant l'action. Si le journal ne peut pas l'écrire, une action à effet est
+    // refusée (une lecture passe) : tout ce qui change quelque chose doit pouvoir se relire après coup.
+    const note = (status: StepStatus) => journal.tryRecordStep({ ...step, status });
+    const audit = (decision: string) => {
+      try {
+        store.audit(toolName, decision, input);
+      } catch {}
+    };
+    const noJournal = () => {
+      noteJournalRefusal();
+      audit("denied-journal");
+      return { behavior: "deny" as const, message: JOURNAL_REFUSAL };
+    };
     const noGit = cmd ? forbiddenGit(cmd, opts.baseBranch) : null;
     if (noGit) {
-      journal.recordStep({ ...step, status: "denied" });
-      store.audit(toolName, "denied-git", input);
+      note("denied");
+      audit("denied-git");
       return { behavior: "deny", message: noGit };
     }
 
-    if (access === "read" && effectOf(toolName) === "write") {
-      journal.recordStep({ ...step, status: "denied" });
-      store.audit(toolName, "denied-read-only", input);
+    if (access === "read" && writes) {
+      note("denied");
+      audit("denied-read-only");
       return { behavior: "deny", message: READ_ONLY_REFUSAL };
     }
 
     // « ask » (agent perso autorisé à écrire) : chaque écriture demande l'accord, même dans son dossier.
-    if (tier !== "ask" && !(access === "ask" && effectOf(toolName) === "write")) {
-      journal.recordStep({ ...step, status: "running" });
-      store.audit(toolName, tier, input);
+    if (tier !== "ask" && !(access === "ask" && writes)) {
+      if (!note("running") && writes) return noJournal();
+      audit(tier);
       return { behavior: "allow", updatedInput: input };
     }
 
     // Écrit avant de demander : si Clark redémarre ici, la validation sera redemandée.
-    journal.recordStep({ ...step, status: "awaiting_approval" });
+    // Sans journal, une écriture n'est même pas proposée à l'utilisateur.
+    if (!note("awaiting_approval") && writes) return noJournal();
     const ok = await approve({ tool: toolName, summary: summarize(toolName, input) });
     // « running » sur une étape à effet = effet inconnu tant que le résultat n'est pas écrit.
-    journal.recordStep({ ...step, status: ok ? "running" : "denied" });
-    store.audit(toolName, ok ? "approved" : "denied", input);
+    const noted = note(ok ? "running" : "denied");
+    audit(ok ? "approved" : "denied");
+    if (ok && !noted && writes) return noJournal();
     return ok
       ? { behavior: "allow", updatedInput: input }
       : { behavior: "deny", message: "Charles a refusé (ou n'a pas répondu à temps). Propose une autre approche ou demande-lui." };

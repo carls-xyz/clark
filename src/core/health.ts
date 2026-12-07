@@ -1,3 +1,4 @@
+import { journalFailure, noteJournalOk } from "../tasks/journal-health.ts";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statfsSync, statSync } from "node:fs";
@@ -207,6 +208,21 @@ export function healthReport(hub: Hub, src: HealthSources) {
   const running = open.filter((t) => t.status === "running");
   const oldestQueued = queued.length ? Math.round((now.getTime() - Math.min(...queued.map((t) => parseAt(t.created_at)))) / MIN) : null;
   if (oldestQueued !== null && oldestQueued >= LIMITS.queuedMinutes) problems.push({ id: "file", level: "warn", text: `Une tâche attend depuis ${oldestQueued} min sans démarrer.`, href: "#activite" });
+
+  // Journal des étapes : s'il ne peut plus écrire, toute action à effet est refusée (src/policy/permissions.ts).
+  let jf = journalFailure();
+  // Plus aucune étape depuis deux minutes : la base est-elle de nouveau libre ? (sinon l'alerte resterait jusqu'à la prochaine action)
+  if (jf && now.getTime() - Date.parse(jf.lastAt) > 2 * MIN) {
+    try {
+      store.db.exec("BEGIN IMMEDIATE; ROLLBACK;");
+      noteJournalOk();
+      jf = null;
+    } catch {}
+  }
+  if (jf) {
+    const refused = jf.refused ? ` ${jf.refused} action${jf.refused > 1 ? "s" : ""} refusée${jf.refused > 1 ? "s" : ""} depuis.` : "";
+    problems.push({ id: "journal", level: "bad", alert: "urgent", text: `Le journal des étapes ne peut plus écrire (${jf.error}) : Clark refuse toute action qui modifie quelque chose.${refused}`, href: "#sante" });
+  }
 
   // Agents silencieux.
   const stalled = hub.stalled().length;
