@@ -5,7 +5,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { Store } from "./store.ts";
 import { boundTask } from "../engines/bindings.ts";
-import { READ_ONLY_REFUSAL } from "../policy/permissions.ts";
+import { effectOf, READ_ONLY_REFUSAL } from "../policy/permissions.ts";
+import { canWriteJournal, JOURNAL_REFUSAL } from "../tasks/journal-health.ts";
 import { memoryTools, toolReply } from "./tools.ts";
 import { remoteSemantic } from "./remote-semantic.ts";
 
@@ -33,6 +34,23 @@ const writeRefusal = (): string | null => {
 const tools = memoryTools(store, { taskId: () => boundTask(store.db, binding)?.id, writeRefusal, semantic: remoteSemantic() });
 const server = new McpServer({ name: "memory", version: "0.2.0" });
 
+/**
+ * Journal obligatoire : avant un outil qui modifie quelque chose, le journal doit pouvoir écrire.
+ * Sinon l'outil est refusé, avec la raison (les lectures passent). Même règle que src/policy/permissions.ts.
+ */
+const journalRefusal = (name: string): string | null => {
+  if (effectOf(`mcp__memory__${name}`) !== "write") return null;
+  const id = boundTask(store.db, binding)?.id;
+  if (id === undefined) return null; // tâche introuvable : writeRefusal refuse déjà, avec sa raison
+  return canWriteJournal(store.db, id) ? null : JOURNAL_REFUSAL;
+};
+const registerTool = ((name: string, config: any, handler: (...args: any[]) => any) =>
+  server.registerTool(name, config, async (...args: any[]) => {
+    const refusal = journalRefusal(name);
+    if (refusal) return { isError: true, content: [{ type: "text" as const, text: refusal }] };
+    return handler(...args);
+  })) as McpServer["registerTool"];
+
 type ToolResult = Parameters<typeof toolReply>[0];
 type Reply = ReturnType<typeof toolReply> & { isError?: boolean };
 const reply = async (run: () => ToolResult | Promise<ToolResult>): Promise<Reply> => {
@@ -44,32 +62,32 @@ const reply = async (run: () => ToolResult | Promise<ToolResult>): Promise<Reply
 };
 
 const { propose_memory, recall, propose_correction, forget, ask_camille, report_progress, prepare_social_post, propose_initiative } = tools;
-server.registerTool("delegate", { description: tools.delegate.description, inputSchema: tools.delegate.shape }, async (a) => reply(() => tools.delegate.run(a)));
-server.registerTool("start_code_task", { description: tools.start_code_task.description, inputSchema: tools.start_code_task.shape }, async (a) => reply(() => tools.start_code_task.run(a)));
-server.registerTool("confirm_plan", { description: tools.confirm_plan.description, inputSchema: tools.confirm_plan.shape }, async (a) => reply(() => tools.confirm_plan.run(a)));
-server.registerTool("history_search", { description: tools.history_search.description, inputSchema: tools.history_search.shape }, async (a) => reply(() => tools.history_search.run(a)));
-server.registerTool("history_read", { description: tools.history_read.description, inputSchema: tools.history_read.shape }, async (a) => reply(() => tools.history_read.run(a)));
-server.registerTool("remind_me", { description: tools.remind_me.description, inputSchema: tools.remind_me.shape }, async (a) => reply(() => tools.remind_me.run(a)));
-server.registerTool("create_automation", { description: tools.create_automation.description, inputSchema: tools.create_automation.shape }, async (a) => reply(() => tools.create_automation.run(a)));
-server.registerTool("nothing_new", { description: tools.nothing_new.description, inputSchema: tools.nothing_new.shape }, async () => reply(() => tools.nothing_new.run()));
-server.registerTool("report_failure", { description: tools.report_failure.description, inputSchema: tools.report_failure.shape }, async (a) => reply(() => tools.report_failure.run(a)));
-server.registerTool("propose_initiative", { description: propose_initiative.description, inputSchema: propose_initiative.shape }, async (a) =>
+registerTool("delegate", { description: tools.delegate.description, inputSchema: tools.delegate.shape }, async (a) => reply(() => tools.delegate.run(a)));
+registerTool("start_code_task", { description: tools.start_code_task.description, inputSchema: tools.start_code_task.shape }, async (a) => reply(() => tools.start_code_task.run(a)));
+registerTool("confirm_plan", { description: tools.confirm_plan.description, inputSchema: tools.confirm_plan.shape }, async (a) => reply(() => tools.confirm_plan.run(a)));
+registerTool("history_search", { description: tools.history_search.description, inputSchema: tools.history_search.shape }, async (a) => reply(() => tools.history_search.run(a)));
+registerTool("history_read", { description: tools.history_read.description, inputSchema: tools.history_read.shape }, async (a) => reply(() => tools.history_read.run(a)));
+registerTool("remind_me", { description: tools.remind_me.description, inputSchema: tools.remind_me.shape }, async (a) => reply(() => tools.remind_me.run(a)));
+registerTool("create_automation", { description: tools.create_automation.description, inputSchema: tools.create_automation.shape }, async (a) => reply(() => tools.create_automation.run(a)));
+registerTool("nothing_new", { description: tools.nothing_new.description, inputSchema: tools.nothing_new.shape }, async () => reply(() => tools.nothing_new.run()));
+registerTool("report_failure", { description: tools.report_failure.description, inputSchema: tools.report_failure.shape }, async (a) => reply(() => tools.report_failure.run(a)));
+registerTool("propose_initiative", { description: propose_initiative.description, inputSchema: propose_initiative.shape }, async (a) =>
   reply(() => propose_initiative.run(a)),
 );
-server.registerTool("prepare_social_post", { description: prepare_social_post.description, inputSchema: prepare_social_post.shape }, async (a) =>
+registerTool("prepare_social_post", { description: prepare_social_post.description, inputSchema: prepare_social_post.shape }, async (a) =>
   reply(() => prepare_social_post.run(a)),
 );
-server.registerTool("report_progress", { description: report_progress.description, inputSchema: report_progress.shape }, async (a) => reply(() => report_progress.run(a)));
-server.registerTool("ask_camille", { description: ask_camille.description, inputSchema: ask_camille.shape }, async (a) => reply(() => ask_camille.run(a)));
-server.registerTool("propose_memory", { description: propose_memory.description, inputSchema: propose_memory.shape }, async (a) => reply(() => propose_memory.run(a)));
-server.registerTool("recall", { description: recall.description, inputSchema: recall.shape }, async (a) => reply(() => recall.run(a)));
-server.registerTool("propose_correction", { description: propose_correction.description, inputSchema: propose_correction.shape }, async (a) =>
+registerTool("report_progress", { description: report_progress.description, inputSchema: report_progress.shape }, async (a) => reply(() => report_progress.run(a)));
+registerTool("ask_camille", { description: ask_camille.description, inputSchema: ask_camille.shape }, async (a) => reply(() => ask_camille.run(a)));
+registerTool("propose_memory", { description: propose_memory.description, inputSchema: propose_memory.shape }, async (a) => reply(() => propose_memory.run(a)));
+registerTool("recall", { description: recall.description, inputSchema: recall.shape }, async (a) => reply(() => recall.run(a)));
+registerTool("propose_correction", { description: propose_correction.description, inputSchema: propose_correction.shape }, async (a) =>
   reply(() => propose_correction.run(a)),
 );
 for (const name of ["note_idea", "idea_report", "mail_search", "mail_read", "calendar_events", "create_event", "send_mail", "run_command", "vault_search", "vault_read", "vault_write", "report_goal", "use_skill", "messages_recent", "messages_read", "send_imessage", "browser_open", "browser_read", "browser_scroll", "browser_back", "browser_click", "browser_type", "browser_select", "browser_key", "browser_hover", "browser_wait", "browser_tabs", "browser_close_tab", "computer_screenshot", "computer_click_at", "computer_scroll", "computer_key"] as const) {
   const t = tools[name] as { description: string; shape: any; run: (a: any) => ToolResult | Promise<ToolResult> };
-  server.registerTool(name, { description: t.description, inputSchema: t.shape }, async (a: any) => reply(() => t.run(a)));
+  registerTool(name, { description: t.description, inputSchema: t.shape }, async (a: any) => reply(() => t.run(a)));
 }
-server.registerTool("forget", { description: forget.description, inputSchema: forget.shape }, async (a) => reply(() => forget.run(a)));
+registerTool("forget", { description: forget.description, inputSchema: forget.shape }, async (a) => reply(() => forget.run(a)));
 
 await server.connect(new StdioServerTransport());

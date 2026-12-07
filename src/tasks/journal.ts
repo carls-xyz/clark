@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { effectOf, type Effect, type Tier } from "../policy/permissions.ts";
 import { customAgent } from "../core/custom-agents.ts";
 import { browserAction, browserStepInput, browserStepOutput, type BrowserStepRow } from "../browser/journal.ts";
+import { noteJournalFailure, noteJournalOk } from "./journal-health.ts";
 
 export type TaskStatus = "queued" | "running" | "done" | "failed" | "needs_check" | "abandoned";
 /** verified : écriture incertaine dont l'effet a été vérifié par une reprise en lecture seule. */
@@ -352,7 +353,22 @@ export class TaskJournal {
    * (message assistant) avant ou après la vérification de permission : on ne
    * recule jamais un statut déjà plus avancé.
    */
+  /**
+   * Écrit (ou met à jour) une étape. Lève une erreur si la base refuse l'écriture (verrouillée, disque
+   * plein…) : la politique refuse alors l'action si elle modifie quelque chose (voir journal-health.ts).
+   */
   recordStep(s: { taskId: number; toolUseId: string; tool: string; input: unknown; tier: Tier; status: StepStatus; attempt?: string | null }) {
+    try {
+      this.writeStep(s);
+    } catch (err) {
+      noteJournalFailure(err);
+      throw err;
+    }
+    noteJournalOk();
+    this.changed();
+  }
+
+  private writeStep(s: { taskId: number; toolUseId: string; tool: string; input: unknown; tier: Tier; status: StepStatus; attempt?: string | null }) {
     this.db
       .prepare(
         `INSERT INTO steps (task_id, tool_use_id, tool, input, tier, effect, status, attempt)
@@ -363,7 +379,19 @@ export class TaskJournal {
            updated_at = datetime('now')`,
       )
       .run(s.taskId, s.toolUseId, s.tool, stepInput(s.tool, s.input), s.tier, stepEffect(s.tool, s.input), s.status, s.attempt ?? null);
-    this.changed();
+  }
+
+  /**
+   * L'intention d'une action, écrite avant qu'elle tourne. true : notée. false : le journal ne peut pas
+   * écrire ; l'action doit alors être refusée si elle modifie quelque chose (une lecture peut passer).
+   */
+  tryRecordStep(s: Parameters<TaskJournal["recordStep"]>[0]): boolean {
+    try {
+      this.recordStep(s);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -371,24 +399,39 @@ export class TaskJournal {
    * Statut « running » par prudence : si le SDK exécute l'outil sans passer par la
    * vérification de permission, une coupure le classera quand même.
    */
+  /**
+   * L'agent annonce un appel d'outil (avant la politique). Une panne du journal ici n'arrête pas la tâche :
+   * elle est notée, et c'est la politique (recordStep) qui refuse l'action si elle modifie quelque chose.
+   */
   announceStep(s: { taskId: number; toolUseId: string; tool: string; input: unknown; tier: Tier; attempt?: string | null }) {
-    this.db
-      .prepare(
-        `INSERT INTO steps (task_id, tool_use_id, tool, input, tier, effect, status, attempt)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'running', coalesce(?7, (SELECT attempt FROM tasks WHERE id = ?1)))
-         ON CONFLICT(tool_use_id) DO NOTHING`,
-      )
-      .run(s.taskId, s.toolUseId, s.tool, stepInput(s.tool, s.input), s.tier, stepEffect(s.tool, s.input), s.attempt ?? null);
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO steps (task_id, tool_use_id, tool, input, tier, effect, status, attempt)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'running', coalesce(?7, (SELECT attempt FROM tasks WHERE id = ?1)))
+           ON CONFLICT(tool_use_id) DO NOTHING`,
+        )
+        .run(s.taskId, s.toolUseId, s.tool, stepInput(s.tool, s.input), s.tier, stepEffect(s.tool, s.input), s.attempt ?? null);
+    } catch (err) {
+      noteJournalFailure(err);
+      return;
+    }
     this.changed();
   }
 
   completeStep(toolUseId: string, output: string, isError: boolean) {
     // Navigateur : la page lue n'est jamais gardée, seulement la note et l'adresse (origine + chemin).
-    const tool = (this.db.prepare("SELECT tool FROM steps WHERE tool_use_id = ?").get(toolUseId) as { tool: string } | undefined)?.tool;
-    if (tool && browserAction(tool)) output = browserStepOutput(output);
-    this.db
-      .prepare("UPDATE steps SET status = ?, output = ?, updated_at = datetime('now') WHERE tool_use_id = ?")
-      .run(isError ? "error" : "done", output.slice(0, OUTPUT_LIMIT), toolUseId);
+    // Une panne du journal ici n'arrête pas la tâche : l'étape reste « en cours », donc vérifiée avant toute reprise.
+    try {
+      const tool = (this.db.prepare("SELECT tool FROM steps WHERE tool_use_id = ?").get(toolUseId) as { tool: string } | undefined)?.tool;
+      if (tool && browserAction(tool)) output = browserStepOutput(output);
+      this.db
+        .prepare("UPDATE steps SET status = ?, output = ?, updated_at = datetime('now') WHERE tool_use_id = ?")
+        .run(isError ? "error" : "done", output.slice(0, OUTPUT_LIMIT), toolUseId);
+    } catch (err) {
+      noteJournalFailure(err);
+      return;
+    }
     this.changed();
   }
 
