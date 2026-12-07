@@ -10,6 +10,7 @@ import { buildSystemPrompt } from "../core/prompt.ts";
 import { classify, effectOf, forbiddenGit, READ_ONLY_REFUSAL, summarize, type Tier } from "../policy/permissions.ts";
 import type { StepStatus } from "../tasks/journal.ts";
 import { JOURNAL_REFUSAL, noteJournalRefusal } from "../tasks/journal-health.ts";
+import { networkRefusal } from "../policy/network.ts";
 import { Bindings } from "./bindings.ts";
 import { mergeQuota, readQuota, type Quota } from "./quota.ts";
 import type { ModelChoice } from "./choices.ts";
@@ -433,14 +434,21 @@ export function createCodexEngine(
     };
     // Codex ne voit qu'un « refusé » sans raison : la raison lui est glissée dans le tour, une fois.
     let turnId: string | undefined;
-    let toldJournal = false;
+    const told = new Set<string>();
+    // Tant que l'identifiant du tour n'est pas connu (réponse à turn/start), le message attend.
+    const waiting: string[] = [];
+    const steer = (text: string) =>
+      void c.request("turn/steer", { threadId, expectedTurnId: turnId, input: [{ type: "text", text: `(Message de Clark, pas de Charles) ${text}`, text_elements: [] }] }).catch(() => {});
+    const tellAgent = (text: string) => {
+      if (told.has(text)) return;
+      told.add(text);
+      if (turnId) steer(text);
+      else waiting.push(text);
+    };
     const noJournal = (tool: string, input: Record<string, unknown>) => {
       noteJournalRefusal();
       audit(tool, "denied-journal", input);
-      if (!toldJournal && turnId) {
-        toldJournal = true;
-        void c.request("turn/steer", { threadId, expectedTurnId: turnId, input: [{ type: "text", text: `(Message de Clark, pas de Charles) ${JOURNAL_REFUSAL}`, text_elements: [] }] }).catch(() => {});
-      }
+      tellAgent(JOURNAL_REFUSAL);
       return false;
     };
 
@@ -525,6 +533,14 @@ export function createCodexEngine(
             noteStep(p.itemId, step.tool, step.input, "workspace", "running");
             audit(step.tool, "read-only-command", step.input);
             return { decision: "accept" };
+          }
+          // Réseau limité par domaine : une commande vers un domaine non autorisé est refusée sans te la demander.
+          const noNet = networkRefusal(command, p.cwd ?? threadOpts.cwd);
+          if (noNet) {
+            noteStep(p.itemId, "Bash", { command }, "ask", "denied");
+            audit("Bash", "denied-network", { command });
+            tellAgent(noNet);
+            return { decision: "decline" };
           }
           const where = p.cwd && resolve(p.cwd) !== resolve(paths.workspace) ? `\nDossier : ${p.cwd}` : "";
           const why = p.reason ? `\n\nRaison donnée : ${p.reason}` : "";
@@ -637,6 +653,7 @@ export function createCodexEngine(
         ...(effort ? { effort } : {}),
       });
       turnId = started?.turn?.id;
+      if (turnId) for (const text of waiting.splice(0)) steer(text);
       offStop = onStop(taskId, () => void c.request("turn/interrupt", { threadId, turnId }).catch(() => {}));
       // Message de l'utilisateur pendant le tour : glissé dans le tour en cours (turn/steer).
       const offSteer =

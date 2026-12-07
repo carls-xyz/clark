@@ -1,4 +1,5 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
+import { networkRefusal } from "../policy/network.ts";
 import { CustomAgents, customAgent, customAgents } from "../core/custom-agents.ts";
 import { z } from "zod";
 import { READ_ONLY_REFUSAL } from "../policy/permissions.ts";
@@ -775,6 +776,9 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         const base = join(homedir(), "Developer");
         const cwd = resolveCwd(a.cwd, isDir(base) ? base : homedir());
         if (!cwd) return `Refusé : dossier introuvable (${a.cwd}). Donne un chemin absolu qui existe.`;
+        // Hors du bac à sable : réseau limité aux domaines autorisés (src/policy/network.ts), avant même de la proposer.
+        const noNet = networkRefusal(a.command, cwd);
+        if (noNet) return noNet;
         const id = store.terminal.add(taskId, a.command, cwd, a.reason);
         return requestResult(await store.terminal.wait(id));
       },
