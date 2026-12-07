@@ -1,4 +1,5 @@
 import { resolve, sep } from "node:path";
+import type { MissionGuard } from "../core/mission-budget.ts";
 import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
 import type { Store } from "../memory/store.ts";
 import type { StepStatus, TaskJournal } from "../tasks/journal.ts";
@@ -6,7 +7,8 @@ import { JOURNAL_REFUSAL, noteJournalRefusal } from "../tasks/journal-health.ts"
 import { networkRefusal } from "./network.ts";
 
 /** Demande à l'utilisateur (bouton dans l'interface web ou sur Telegram). Résout true s'il valide, false sinon ou au délai dépassé. */
-export type Approver = (request: { tool: string; summary: string }) => Promise<boolean>;
+/** timeoutMs : délai de réponse propre à cette demande (une pause de budget attend plus longtemps). */
+export type Approver = (request: { tool: string; summary: string; timeoutMs?: number }) => Promise<boolean>;
 
 /**
  * Trois niveaux :
@@ -156,6 +158,8 @@ export function createPolicy(opts: {
   baseBranch?: string;
   /** Dossier des commandes (la copie d'une tâche de code) : pour lire l'adresse de ses dépôts distants. */
   cwd?: string;
+  /** Budget de tours de la mission (src/core/mission-budget.ts) : au-delà, pause jusqu'à l'accord de Charles. */
+  guard?: MissionGuard | null;
 }): CanUseTool {
   const { store, journal, taskId, roots, approve } = opts;
   const access = opts.access ?? "write";
@@ -179,6 +183,13 @@ export function createPolicy(opts: {
       audit("denied-journal");
       return { behavior: "deny" as const, message: JOURNAL_REFUSAL };
     };
+    // Budget de tours dépassé : l'agent attend ici l'accord de Charles (À traiter) ; sans accord, il s'arrête.
+    const overBudget = opts.guard ? await opts.guard.check() : null;
+    if (overBudget) {
+      note("denied");
+      audit("denied-budget");
+      return { behavior: "deny", message: overBudget };
+    }
     const noGit = cmd ? forbiddenGit(cmd, opts.baseBranch) : null;
     if (noGit) {
       note("denied");
@@ -241,6 +252,8 @@ export const isPermanentDelete = (tool: string, summary: string) => /delete|remo
 
 export function selfApproves(level: string | undefined, tool: string, summary: string): boolean {
   if (tool === "browser") return false;
+  // Prolonger un budget (tours d'une mission, plafond du mois) : toujours ta décision.
+  if (tool === "budget") return false;
   if (isPermanentDelete(tool, summary)) return false;
   if (level === "tout") return true;
   if (level !== "sauf") return false;

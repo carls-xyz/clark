@@ -336,7 +336,7 @@ export function createHub(
   };
 
   /** Une demande d'accord : validée, refusée, sans réponse, ou annulée parce que l'agent a été arrêté. */
-  const ask = (chatId: number, taskId: number, agent: string | undefined, { tool, summary }: { tool: string; summary: string }) => {
+  const ask = (chatId: number, taskId: number, agent: string | undefined, { tool, summary, timeoutMs }: { tool: string; summary: string; timeoutMs?: number }) => {
     // Réglage « Accords » : Clark donne lui-même cet accord ; c'est noté (dans le fil, discrètement, et sur l'étape).
     if (selfApproves(process.env.CLARK_AUTO_ACCORDS?.trim(), tool, summary)) {
       journal.markAutoApproved(taskId);
@@ -347,17 +347,18 @@ export function createHub(
     return new Promise<ApprovalOutcome>((resolve) => {
         const id = randomUUID().slice(0, 8);
         const now = Date.now();
-        const timer = setTimeout(() => settle("expired"), APPROVAL_TIMEOUT_MS);
+        const wait = timeoutMs ?? APPROVAL_TIMEOUT_MS;
+        const timer = setTimeout(() => settle("expired"), wait);
         timer.unref(); // n'empêche pas Clark (ou un test) de s'arrêter
         const settle = (how: ApprovalOutcome) => {
           clearTimeout(timer);
           if (!pending.delete(id)) return;
           resolve(how);
           const first = summary.split("\n").find((l) => l.trim() && !l.endsWith(":")) ?? summary;
-          const verdict = how === "ok" ? "Validé" : how === "no" ? "Refusé" : how === "stopped" ? "Annulé (agent arrêté)" : "Sans réponse après 10 minutes, refusé";
+          const verdict = how === "ok" ? "Validé" : how === "no" ? "Refusé" : how === "stopped" ? "Annulé (agent arrêté)" : `Sans réponse après ${wait >= 3_600_000 ? `${Math.round(wait / 3_600_000)} h` : `${Math.round(wait / 60_000)} minutes`}, refusé`;
           void say(chatId, `${verdict}${agent ? ` (${agent})` : ""} : ${short(first.trim(), 120)}`, "system", taskId);
         };
-        const approval: Approval = { id, chatId, taskId, tool, summary, agent, createdAt: now, expiresAt: now + APPROVAL_TIMEOUT_MS };
+        const approval: Approval = { id, chatId, taskId, tool, summary, agent, createdAt: now, expiresAt: now + wait };
         pending.set(id, { ...approval, settle });
         changed();
         void each((c) => c.askApproval?.(approval), "approval", approval.summary.split("\n")[0]);
@@ -958,12 +959,12 @@ export function createHub(
     },
 
     /** Accord demandé au nom d'une tâche (navigateur) : même bouton, même délai que les autres. */
-    approveTask(taskId: number, req: { tool: string; summary: string }): Promise<boolean> {
+    approveTask(taskId: number, req: { tool: string; summary: string; timeoutMs?: number }): Promise<boolean> {
       return this.approveTaskOutcome(taskId, req).then((how) => how === "ok");
     },
 
     /** Pareil, avec le détail : validé, refusé, sans réponse, ou agent arrêté (journal du navigateur). */
-    approveTaskOutcome(taskId: number, req: { tool: string; summary: string }): Promise<ApprovalOutcome> {
+    approveTaskOutcome(taskId: number, req: { tool: string; summary: string; timeoutMs?: number }): Promise<ApprovalOutcome> {
       const t = journal.get(taskId);
       if (!t) return Promise.resolve("no");
       if (t.parent_id === null) return ask(t.chat_id, t.id, undefined, req);

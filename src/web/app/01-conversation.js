@@ -67,6 +67,7 @@ function renderMessage(m, cont = false) {
 
 function expiresIn(ms) {
   const min = Math.max(0, Math.ceil((ms - Date.now()) / 60000));
+  if (min > 90) return `expire dans ${Math.round(min / 60)} h`;
   return min <= 1 ? "expire dans moins d'une minute" : `expire dans ${min} min`;
 }
 
@@ -86,7 +87,11 @@ function renderApproval(a, { inTask = false } = {}) {
       <h2 class="ask-title">${title}</h2>
       <span class="ask-expiry" data-expires="${a.expiresAt}">${expiresIn(a.expiresAt)}</span>
     </div>
-    <p class="ask-why">Cette action sort de son dossier ou peut avoir un effet. Rien n'est fait sans ta réponse ; sans réponse, c'est refusé.</p>
+    <p class="ask-why">${
+      a.tool === "budget"
+        ? "Une limite que tu as fixée est atteinte : l'agent attend sans rien dépenser. Valider le laisse continuer ; refuser, ou ne pas répondre, l'arrête proprement."
+        : "Cette action sort de son dossier ou peut avoir un effet. Rien n'est fait sans ta réponse ; sans réponse, c'est refusé."
+    }</p>
     <pre class="ask-what">${esc(a.summary)}</pre>
     <div class="ask-actions">
       <button type="button" class="btn primary" data-answer="ok">Valider</button>

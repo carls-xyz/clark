@@ -47,6 +47,7 @@ import { Store } from "../src/memory/store.ts";
 import { formatMemories, memoryTools, type GoogleApi } from "../src/memory/tools.ts";
 import type { MailFull } from "../src/google/gmail.ts";
 import { classify } from "../src/policy/permissions.ts";
+import { BUDGET_TIMEOUT_MS, BUDGET_TOOL } from "../src/core/mission-budget.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
 import { createServer } from "node:http";
 import { ChromeDriver } from "../src/browser/driver.ts";
@@ -175,6 +176,17 @@ const fakeExecute: typeof executeTask = async (deps, taskId, opts) => {
     return { text, costUsd: 0, status: "done" as const };
   }
   const prompt = opts.prompt.startsWith("[Message système") ? "" : opts.prompt;
+  // Démo du budget de tours : la même demande que le vrai garde-fou (src/core/mission-budget.ts), dans À traiter.
+  if (/\bbudget de tours\b/i.test(prompt)) {
+    const ok = await opts.approve({
+      tool: BUDGET_TOOL,
+      summary: "Budget de tours atteint :\nLa tâche de code #3 a fait 500 tours (budget 500 par mission, Réglages › Moteurs). L'agent est en pause. Continuer pour 500 tours de plus ?",
+      timeoutMs: BUDGET_TIMEOUT_MS,
+    });
+    const text = ok ? "Budget prolongé : je reprends où j'en étais (démo)." : "D'accord, je m'arrête là et je résume (démo).";
+    journal.finish(taskId, "done", text, 0);
+    return { text, costUsd: 0, status: "done" };
+  }
   // Une réponse qui attend un choix de Charles : Clark propose des réponses en fin de message (src/core/suggestions.ts).
   if (/\b(choix|options?|choisir)\b/i.test(prompt)) {
     await step("Read", { file_path: "/workspace/portfolio/index.html" }, "ok");
