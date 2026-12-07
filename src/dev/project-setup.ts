@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { agentEnv } from "../core/agent-env.ts";
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, normalize, sep } from "node:path";
 import { promisify } from "node:util";
@@ -131,7 +132,7 @@ export async function prepareCopy(project: Project, worktree: string, timeoutMs 
   if (!command && !all.length) return null;
   if (!command) return { copied: all, command: null, ok: true, code: 0, output: wanted ? `« ${wanted} » sauté : dépendances partagées avec le dépôt (${shared.join(", ")}).` : "", dirty: [], at: Date.now() };
   const r = await new Promise<{ code: number | null; output: string }>((done) => {
-    const child = spawn(loginShell(), ["-lc", command], { cwd: worktree, env: { ...process.env, CI: "1" }, detached: true });
+    const child = spawn(loginShell(), ["-lc", command], { cwd: worktree, env: agentEnv({ CI: "1" }), detached: true });
     let out = "";
     const keep = (d: Buffer) => (out = (out + d.toString()).slice(-6000));
     child.stdout.on("data", keep);

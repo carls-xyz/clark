@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { paths } from "../config.ts";
+import { agentEnv } from "../core/agent-env.ts";
 
 /**
  * Accès de Clark à Claude, sans clé API : ton propre abonnement Claude (Pro, Max…),
@@ -23,8 +24,12 @@ export type ClaudeAuth = {
 /** Environnement de Claude Code pour Clark : son propre dossier de configuration. */
 export function claudeEnv(): Record<string, string | undefined> {
   mkdirSync(paths.claudeHome, { recursive: true });
+  // Liste blanche (src/core/agent-env.ts) : ni Telegram, ni Google, ni restic. La clé d'API seulement
+  // si Claude passe par l'API, et Claude Code la retire alors de ses commandes, hooks et serveurs MCP.
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim() || undefined;
   return {
-    ...process.env,
+    ...agentEnv(),
+    ...(apiKey ? { ANTHROPIC_API_KEY: apiKey, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" } : {}),
     CLAUDE_CONFIG_DIR: paths.claudeHome,
     CLAUDE_AGENT_SDK_CLIENT_APP: "clark/0.4",
     // Pas de contexte d'un million de jetons : avec un abonnement, il exige des crédits payants
