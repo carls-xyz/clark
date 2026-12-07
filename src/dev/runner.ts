@@ -1,4 +1,5 @@
 import { duoAfterTurn, duoAnswer, newDuo, readDuo, startDuo, type DuoDeps } from "./duo.ts";
+import { agentEnv } from "../core/agent-env.ts";
 import { addThread, markQuestionAnswered, takePendingMessages } from "./thread.ts";
 import { pendingDevQuestion } from "./agent-question-triage.ts";
 import { retitle, titleIsFinal } from "./titles.ts";
@@ -1540,7 +1541,7 @@ async function previewNote(id: number): Promise<string> {
 /** Une commande de vérification dans la copie, hors du bac à sable. */
 function runStep(command: string, cwd: string, timeoutMs: number): Promise<{ code: number | null; output: string; timedOut: boolean }> {
   return new Promise((done) => {
-    const child = spawn(loginShell(), ["-lc", command], { cwd, env: { ...process.env, CI: "1" }, detached: true });
+    const child = spawn(loginShell(), ["-lc", command], { cwd, env: agentEnv({ CI: "1" }), detached: true });
     let out = "";
     const keep = (d: Buffer) => (out = (out + d.toString()).slice(-8000));
     child.stdout.on("data", keep);
