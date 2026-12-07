@@ -30,7 +30,7 @@ export const DEFAULT_NET_DOMAINS = [
 /** La liste en vigueur : CLARK_NET_DOMAINS (réglable dans Réglages › Sécurité), sinon celle par défaut. « *.exemple.com » couvre les sous-domaines. */
 export function allowedDomains(raw = process.env.CLARK_NET_DOMAINS): string[] {
   const list = (raw ?? "")
-    .split(/[\s,]+/)
+    .split(/[,\n]+/)
     .map((d) => d.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, ""))
     .filter(Boolean);
   return list.length ? [...new Set(list)] : DEFAULT_NET_DOMAINS;
@@ -40,7 +40,7 @@ const DOMAIN = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0
 /** Valide la liste saisie dans l'interface. null : bonne. */
 export function invalidDomains(raw: string): string | null {
   const bad = raw
-    .split(/[\s,]+/)
+    .split(/[,\n]+/)
     .map((d) => d.trim().toLowerCase())
     .filter(Boolean)
     .filter((d) => !DOMAIN.test(d));

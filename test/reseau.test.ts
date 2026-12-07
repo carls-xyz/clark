@@ -32,7 +32,7 @@ test("domaines : liste par défaut, réglable, sous-domaines avec « *. »", () 
   assert.ok(!hostAllowed("api.github.com", d));
   assert.ok(!hostAllowed("evilgithub.com", d));
   assert.equal(invalidDomains("github.com, *.npmjs.org"), null);
-  assert.match(invalidDomains("github.com, pas un domaine") ?? "", /invalide/);
+  assert.match(invalidDomains("github.com, pas un domaine") ?? "", /Domaine invalide : pas un domaine \(/, "une entrée par virgule, pas un mot par mot");
 });
 
 test("commandes : les hôtes lus pour git, gh, curl, npm, pip, ssh ; les autres programmes ne sont pas lus", () => {
