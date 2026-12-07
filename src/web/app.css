@@ -9304,6 +9304,11 @@ ui-menu-separator {
   font-size: var(--fs-small);
 }
 
+/* Une liste (domaines réseau) : toute la largeur de la ligne. */
+.set-line-wide .set-control input[type="text"] {
+  width: 100%;
+}
+
 .set-control .roles-grid {
   min-width: 260px;
 }
