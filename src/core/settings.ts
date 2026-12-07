@@ -48,10 +48,12 @@ export const SETTINGS: SettingDef[] = [
     fallback: "",
     apply: "now",
   },
+  { key: "turnsMission", env: "CLARK_MAX_TURNS_PER_MISSION", label: "Tours par mission", hint: "Actions d'un agent (commande, lecture, outil) pour une délégation ou une tâche de code, relances comprises. Au-delà, l'agent se met en pause et te demande dans À traiter s'il continue. 0 : pas de limite.", section: "Moteurs", type: "int", min: 0, max: 5000, fallback: "500", apply: "now" },
   { key: "agentModels", env: "CLARK_AGENT_MODELS", label: "Modèle des agents choisi par Clark", hint: "En déléguant, Clark donne un niveau à la mission (rapide, standard, approfondi) : l'agent prend le modèle qui va avec, et un niveau plus bas quand le quota dépasse 80 %. Coupé : chaque agent prend le modèle choisi pour son moteur.", section: "Moteurs", type: "bool", fallback: "on", apply: "now" },
   { key: "backup", env: "CLARK_BACKUP_ENGINE", label: "Moteur de secours", hint: "Quota d'un moteur atteint : l'autre prend le relais. Coupé : Claude et Codex ne servent qu'à ce que tu leur confies (relecture croisée, rôles).", section: "Moteurs", type: "bool", fallback: "off", apply: "now" },
   { key: "roles", env: "CLARK_ROLE_ENGINES", label: "Moteur par rôle", hint: "Pour un regard croisé : par exemple Codex rédige, Claude relit.", section: "Moteurs", type: "roles", fallback: "", apply: "now" },
   { key: "usdDay", env: "CLARK_MAX_USD_PER_DAY", label: "Dépense par jour ($)", hint: "Avec une clé API seulement (l'abonnement ne facture pas à l'appel).", section: "Dépense", type: "number", min: 0, max: 1000, fallback: "5", apply: "now" },
+  { key: "usdMonth", env: "CLARK_MAX_USD_PER_MONTH", label: "Dépense par mois ($)", hint: "Avec une clé API seulement. Atteint : chaque nouvelle tâche attend ton accord dans À traiter avant de partir. 0 : pas de plafond.", section: "Dépense", type: "number", min: 0, max: 10000, fallback: "100", apply: "now" },
   { key: "usdTask", env: "CLARK_MAX_USD_PER_TASK", label: "Dépense par tâche ($)", hint: "Avec une clé API seulement.", section: "Dépense", type: "number", min: 0, max: 200, fallback: "1", apply: "now" },
   // Autonomie : ce que Clark peut décider seul (Réglages › Général › Autonomie). Par défaut, il demande.
   { key: "autoVeille", env: "CLARK_AUTO_VEILLE", label: "Tour de veille", hint: "Ce qu'il remarque pendant sa veille.", section: "Autonomie", type: "select", options: [["propose", "Propose, tu décides"], ["agit", "Agit seul, puis te raconte"]], fallback: "propose", apply: "now" },

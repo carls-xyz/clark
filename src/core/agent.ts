@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { BUDGET_TIMEOUT_MS, BUDGET_TOOL, missionGuard } from "./mission-budget.ts";
 import { draftPart } from "./drafts.ts";
 import { extname } from "node:path";
 import { query, type EffortLevel, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -59,6 +60,12 @@ export type RunOptions = {
   /** Tâche de code : la branche principale du projet (jamais de push dessus, même avec l'accord). */
   baseBranch?: string;
 };
+
+/** Réglage « Dépense par mois » (CLARK_MAX_USD_PER_MONTH), lu à chaque tâche. 0 : pas de plafond. */
+export function maxUsdPerMonth(raw = process.env.CLARK_MAX_USD_PER_MONTH): number {
+  const n = Number(raw?.trim());
+  return raw?.trim() && Number.isFinite(n) && n >= 0 ? n : 100;
+}
 
 /** Étapes par tour : une conversation reste courte, une tâche de code peut être longue. */
 export const MAX_TURNS = 40;
@@ -157,8 +164,31 @@ puis redémarre-moi. (Ou ajoute ANTHROPIC_API_KEY dans .env pour passer par l'AP
     journal.finish(taskId, "failed", text, 0, opts.attempt);
     return { text, costUsd: 0, status: "failed" };
   }
+  // Plafond du mois (Réglages › Dépense) : atteint, la tâche attend ton accord dans À traiter avant de partir.
+  let monthLeft = Infinity;
+  const perMonth = maxUsdPerMonth();
+  if (!subscription && perMonth > 0) {
+    const spent = store.spentThisMonth();
+    monthLeft = perMonth - spent;
+    if (monthLeft <= 0.01) {
+      const ok = await opts.approve({
+        tool: BUDGET_TOOL,
+        summary: `Plafond du mois atteint :
+${spent.toFixed(2)} $ dépensés ce mois (plafond ${perMonth} $, Réglages › Dépense). Cette tâche attend : la laisser partir (jusqu'à ${config.maxUsdPerTask} $) ?`,
+        timeoutMs: BUDGET_TIMEOUT_MS,
+      });
+      if (!ok) {
+        const text = `Plafond du mois atteint (${perMonth} $) : je n'ai rien lancé. Accorde la tâche dans À traiter, ou monte « Dépense par mois » dans Réglages › Dépense.`;
+        journal.finish(taskId, "failed", text, 0, opts.attempt);
+        return { text, costUsd: 0, status: "failed" };
+      }
+      monthLeft = config.maxUsdPerTask; // accordée pour cette tâche, dans sa limite ordinaire
+    }
+  }
   journal.setStatus(taskId, "running");
   journal.setAccess(taskId, opts.access === "read" ? "read" : "write");
+  // Budget de tours de la mission (délégation, tâche de code) : au-delà, pause jusqu'à ton accord.
+  const guard = missionGuard(store.db, taskId, opts.approve);
 
   const attempt = async (resume: string | undefined, modelOverride?: string): Promise<RunResult> => {
     let text = "";
@@ -193,8 +223,8 @@ puis redémarre-moi. (Ou ajoute ANTHROPIC_API_KEY dans .env pour passer par l'AP
             ...claudeMcpConfig(store.mcp.enabled()),
             memory: memoryServer(store, { taskId, readOnly: opts.access === "read", onProgress: () => journal.touch() }),
           },
-          canUseTool: createPolicy({ store, journal, taskId, roots: ROOTS, approve: opts.approve, access: opts.access, attempt: opts.attempt, autoBash: Boolean(opts.codeTask && sandbox), cwd: opts.cwd ?? paths.workspace, ...(opts.baseBranch ? { baseBranch: opts.baseBranch } : {}) }),
-          ...(subscription ? {} : { maxBudgetUsd: Math.min(config.maxUsdPerTask, remaining) }),
+          canUseTool: createPolicy({ store, journal, taskId, roots: ROOTS, approve: opts.approve, access: opts.access, attempt: opts.attempt, autoBash: Boolean(opts.codeTask && sandbox), cwd: opts.cwd ?? paths.workspace, guard, ...(opts.baseBranch ? { baseBranch: opts.baseBranch } : {}) }),
+          ...(subscription ? {} : { maxBudgetUsd: Math.min(config.maxUsdPerTask, remaining, monthLeft) }),
           // Dossier Claude propre à Clark : sa connexion, ses sessions, rien de ta config perso.
           env: claudeEnv(),
           // Commandes shell confinées (Seatbelt) : dossier de travail seulement, pas de réseau.
