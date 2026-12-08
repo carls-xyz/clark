@@ -1006,7 +1006,6 @@ test("binôme en relais : deux plans, plan commun validé, Claude puis Codex éc
     }) as unknown as typeof executeTask;
   const hub = createHub({ config, store, journal, conversation }, { execute: fake("claude"), executors: { claude: fake("claude"), codex: fake("codex") } });
   const p = (await addProject(hub, { name: "duo", path: dir, testCommand: "test -f a.txt && test -f b.txt" })) as any;
-  assert.ok(p.ok, JSON.stringify(p));
 
   hub.setConnection("codex", { ready: false, account: null, problem: "pas connecté" });
   assert.match((startDevTask(hub, { projectId: p.id, instruction: "Ajoute deux fichiers au projet", duo: true }) as any).error, /Codex/);
@@ -1597,4 +1596,116 @@ test("un seul tour à la fois : Reprendre ou retoucher pendant que l'agent trava
   assert.equal(await resumeDevTask(hub, r.id), "done");
   await until(() => store.dev.get(r.id)!.status === "review");
   assert.equal(runs.length, before + 1);
+});
+
+test("désaccord du binôme : Clark tranche à la place de Charles — retouche une fois, accepte, jamais « jeter »", async () => {
+  const { crossReview, arbiterOf } = await import("../src/dev/binome.ts");
+  const dir = repo("tranche");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const fake = (async (deps: any, taskId: number, opts: RunOptions) => {
+    // Le relecteur n'approuve jamais ; l'auteur écrit a.txt.
+    const text = opts.prompt.startsWith("[Relecture croisée")
+      ? JSON.stringify({ approve: false, summary: "Non.", issues: [{ file: "a.txt", problem: "mauvais contenu", fix: "écris B", severity: "bloquant" }] })
+      : "Fait.\nBILAN : réussi";
+    if (!opts.prompt.startsWith("[Relecture croisée")) writeFileSync(join(opts.cwd!, "a.txt"), "A\n");
+    deps.journal.finish(taskId, "done", text, 0);
+    return { text, costUsd: 0, status: "done" };
+  }) as unknown as typeof executeTask;
+  let verdict = "retoucher";
+  const judge = async () =>
+    JSON.stringify({ summary: "Codex a raison sur le contenu.", recommendation: verdict, retouch: verdict === "retoucher" ? "Écris B dans a.txt et ajoute un test." : "", points: [] });
+  const hub = createHub({ config, store, journal, conversation }, { execute: fake, executors: { claude: fake, codex: fake }, judge });
+  const p = (await addProject(hub, { name: "tranche", path: dir })) as any;
+  assert.ok(p.ok, JSON.stringify(p));
+  const r = startDevTask(hub, { projectId: p.id, instruction: "Ajoute a.txt" }) as any;
+  await until(() => store.dev.get(r.id)!.status === "review");
+
+  const retouched: string[] = [];
+  let accepted = 0;
+  const deps = {
+    runTurn: async () => {},
+    patchOf: async () => "",
+    announce: async (text: string) => void (await hub.post(OWNER_CHAT, text, "system", "dev")),
+    retouch: (_id: number, instruction: string) => (retouched.push(instruction), "done"),
+    accept: async () => (accepted++, "done"),
+  };
+  // Dernier tour de relecture, toujours pas d'accord.
+  const lastRound = async () => {
+    store.dev.update(r.id, { status: "working", reviewer: "codex", review_rounds: 2, review_state: null, arbiter: null });
+    await crossReview(hub, r.id, deps);
+  };
+  const said = () => conversation.recent(OWNER_CHAT).map((m) => m.text).join("\n");
+
+  // 1. « Retoucher » : Clark lance lui-même sa retouche, et le dit.
+  await lastRound();
+  assert.deepEqual(retouched, ["Écris B dans a.txt et ajoute un test."]);
+  assert.equal(store.dev.get(r.id)!.arbiter_retouches, 1);
+  assert.match(said(), /J'ai tranché : Codex a raison sur le contenu\.\nJe lance moi-même la retouche/);
+  assert.ok(readThread(store.dev.get(r.id)!).some((e) => e.who === "clark" && /J'ai tranché/.test(e.text)), "la décision est dans le fil de la tâche");
+
+  // 2. Encore en désaccord après sa retouche : pas de seconde retouche, Charles décide (avec l'avis).
+  await lastRound();
+  assert.equal(retouched.length, 1, "une seule retouche de l'arbitre par consigne");
+  assert.equal(arbiterOf(store.dev.get(r.id)!)?.recommendation, "retoucher", "l'avis reste pour Charles");
+  assert.match(said(), /ne sont pas d'accord après 3 tours/);
+
+  // 3. « Accepter » : la version est gardée (rien n'est fusionné).
+  verdict = "accepter";
+  await lastRound();
+  assert.equal(accepted, 1);
+  assert.match(said(), /j'ai accepté cette version \(rien n'est fusionné\)/);
+
+  // 4. « Jeter » : jamais seul, Charles décide.
+  verdict = "jeter";
+  await lastRound();
+  assert.equal(accepted, 1);
+  assert.equal(store.dev.get(r.id)!.status, "review", "rien n'est jeté");
+  assert.equal(arbiterOf(store.dev.get(r.id)!)?.recommendation, "jeter");
+
+  // 5. Une consigne de Charles redonne droit à une retouche de l'arbitre.
+  store.dev.update(r.id, { status: "review" });
+  assert.equal(retouchDevTask(hub, r.id, "Change le contenu"), "done");
+  assert.equal(store.dev.get(r.id)!.arbiter_retouches, 0);
+  await until(() => store.dev.get(r.id)!.status === "review");
+});
+
+test("désaccord du binôme, réglage « Clark conseille » : il propose sa retouche, rien ne part sans Charles", async () => {
+  const { crossReview, arbiterOf } = await import("../src/dev/binome.ts");
+  const saved = process.env.CLARK_AUTO_ARBITRE;
+  process.env.CLARK_AUTO_ARBITRE = "conseille";
+  try {
+    const dir = repo("conseille");
+    const store = new Store(":memory:");
+    const journal = new TaskJournal(store.db);
+    const conversation = new Conversation(store.db);
+    const fake = (async (deps: any, taskId: number, opts: RunOptions) => {
+      const review = opts.prompt.startsWith("[Relecture croisée");
+      const text = review ? JSON.stringify({ approve: false, summary: "Non.", issues: [{ file: "a.txt", problem: "x", fix: "y", severity: "bloquant" }] }) : "Fait.\nBILAN : réussi";
+      if (!review) writeFileSync(join(opts.cwd!, "a.txt"), "A\n");
+      deps.journal.finish(taskId, "done", text, 0);
+      return { text, costUsd: 0, status: "done" };
+    }) as unknown as typeof executeTask;
+    const judge = async () => JSON.stringify({ summary: "Codex a raison.", recommendation: "retoucher", retouch: "Écris B.", points: [] });
+    const hub = createHub({ config, store, journal, conversation }, { execute: fake, executors: { claude: fake, codex: fake }, judge });
+    const p = (await addProject(hub, { name: "conseille", path: dir })) as any;
+    const r = startDevTask(hub, { projectId: p.id, instruction: "Ajoute a.txt" }) as any;
+    await until(() => store.dev.get(r.id)!.status === "review");
+    const retouched: string[] = [];
+    store.dev.update(r.id, { status: "working", reviewer: "codex", review_rounds: 2 });
+    await crossReview(hub, r.id, {
+      runTurn: async () => {},
+      patchOf: async () => "",
+      announce: async (text: string) => void (await hub.post(OWNER_CHAT, text, "system", "dev")),
+      retouch: (_id: number, instruction: string) => (retouched.push(instruction), "done"),
+      accept: async () => "done",
+    });
+    assert.deepEqual(retouched, [], "rien ne part");
+    assert.equal(arbiterOf(store.dev.get(r.id)!)?.retouch, "Écris B.");
+    assert.match(conversation.recent(OWNER_CHAT).map((m) => m.text).join("\n"), /Mon avis : retoucher — une retouche est prête dans Dev/);
+  } finally {
+    if (saved === undefined) delete process.env.CLARK_AUTO_ARBITRE;
+    else process.env.CLARK_AUTO_ARBITRE = saved;
+  }
 });
