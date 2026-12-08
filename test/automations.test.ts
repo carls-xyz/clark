@@ -12,7 +12,7 @@ import { Store } from "../src/memory/store.ts";
 import { DatabaseSync } from "node:sqlite";
 import { automationChat, Automations, dueSlot, nextRunText, scheduleText, validateAutomation, type Automation } from "../src/scheduler/automations.ts";
 import { runDueAutomations } from "../src/scheduler/cron.ts";
-import { launchAutomation } from "../src/scheduler/automation-run.ts";
+import { launchAutomation, nextRoutineTurn } from "../src/scheduler/automation-run.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
 
 const config: Config = {
@@ -239,4 +239,46 @@ test("exécution coupée pendant la pré-vérification : notée au redémarrage,
   const ok = list.startRun(id, null, true, "launching");
   list.updateRun(ok, { task_id: 7, phase: null });
   assert.deepEqual(list.recoverInterrupted(), []);
+});
+
+test("une routine à la fois : à la même heure, la seconde attend la fin de la première", async () => {
+  const order: string[] = [];
+  let finishFirst!: () => void;
+  const firstDone = new Promise<void>((r) => (finishFirst = r));
+  const execute: typeof executeTask = async (deps, taskId, run) => {
+    order.push(`début ${run.prompt}`);
+    if (run.prompt.startsWith("Agenda")) await firstDone;
+    order.push(`fin ${run.prompt}`);
+    deps.journal.finish(taskId, "done", "Fait.", 0);
+    return { text: "Fait.", costUsd: 0, status: "done" };
+  };
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const hub = createHub({ config, store, journal, conversation }, { execute });
+  store.automations.create({ name: "Agenda", prompt: "Agenda du lendemain", frequency: "daily", time: "20:00", thread: "own" }, paris("2026-12-09", "08:00"));
+  store.automations.create({ name: "Obsidian", prompt: "Obsidian du soir", frequency: "daily", time: "20:00", thread: "own" }, paris("2026-12-09", "08:00"));
+  assert.equal(runDueAutomations(store.automations, (a, slot) => launchAutomation(hub, a, { slot }), paris("2026-12-09", "20:00")), 2);
+  await waitFor(() => order.length >= 1);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(order, ["début Agenda du lendemain"], "la seconde n'a pas démarré");
+  const waiting = store.db.prepare("SELECT phase FROM automation_runs ORDER BY id").all() as { phase: string | null }[];
+  assert.deepEqual(waiting.map((r) => r.phase), [null, "waiting"], "la seconde est notée en attente");
+  finishFirst();
+  await waitFor(() => order.length === 4);
+  assert.deepEqual(order, ["début Agenda du lendemain", "fin Agenda du lendemain", "début Obsidian du soir", "fin Obsidian du soir"]);
+});
+
+test("une routine à la fois : passé le délai, la suivante démarre même si la précédente traîne", async () => {
+  const a = nextRoutineTurn(30);
+  const b = nextRoutineTurn(30);
+  const seen: string[] = [];
+  void a.ready.then(() => seen.push("a"));
+  void b.ready.then(() => seen.push("b"));
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(seen, ["a"]);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(seen, ["a", "b"], "a ne s'est jamais libérée : le délai ouvre le tour de b");
+  b.release();
+  a.release();
 });

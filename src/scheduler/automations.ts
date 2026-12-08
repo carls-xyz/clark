@@ -59,7 +59,7 @@ export type AutomationRun = {
   manual: number;
   status: "started" | "skipped" | "failed";
   /** Où en est le lancement : precheck (pré-vérification), launching (tâche pas encore créée), null (tâche créée ou fini). */
-  phase: "precheck" | "launching" | null;
+  phase: "waiting" | "precheck" | "launching" | null;
   note: string | null;
   task_id: number | null;
   dev_task_id: number | null;
@@ -381,7 +381,7 @@ export class Automations {
 
   // ── Exécutions ──
 
-  startRun(automationId: number, slot: string | null, manual: boolean, phase: "precheck" | "launching" = "launching"): number {
+  startRun(automationId: number, slot: string | null, manual: boolean, phase: "waiting" | "precheck" | "launching" = "launching"): number {
     const r = this.db.prepare("INSERT INTO automation_runs (automation_id, slot, manual, status, phase) VALUES (?, ?, ?, 'started', ?)").run(automationId, slot, manual ? 1 : 0, phase);
     this.changed();
     return Number(r.lastInsertRowid);
@@ -402,7 +402,7 @@ export class Automations {
       .prepare("SELECT r.*, a.name AS name FROM automation_runs r JOIN automations a ON a.id = r.automation_id WHERE r.phase IS NOT NULL AND r.status = 'started' ORDER BY r.id")
       .all() as (AutomationRun & { name: string })[];
     for (const r of cut) {
-      const when = r.phase === "precheck" ? "pendant la pré-vérification" : "avant la création de sa tâche";
+      const when = r.phase === "precheck" ? "pendant la pré-vérification" : r.phase === "waiting" ? "pendant qu'elle attendait la routine précédente" : "avant la création de sa tâche";
       this.db.prepare("UPDATE automation_runs SET status = 'failed', phase = NULL, note = ? WHERE id = ?").run(`${INTERRUPTED_RUN_NOTE} ${when}. Relancée si elle est encore dans les temps.`, r.id);
       // L'occurrence rendue : le planificateur la relance s'il est encore temps (délai de rattrapage).
       if (r.slot) this.db.prepare("UPDATE automations SET last_slot = NULL WHERE id = ? AND last_slot = ?").run(r.automation_id, r.slot);
