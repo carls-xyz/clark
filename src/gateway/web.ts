@@ -385,7 +385,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
         if (!["working", "review", "failed"].includes(t.status) || t.group_id || t.pr_of || t.existing_branch) return null;
         const asked = hub.questions().filter((q) => journal.get(q.task_id)?.chat_id === devChat(t.id)).map((q) => q.question);
         const said = readThread(t).slice(-4).filter((e) => e.who !== "toi").map((e) => e.text);
-        const hit = wrongProjectIn([t.blocked_on, readDuo(t)?.question ?? null, ...asked, ...said], t.project_id, store.dev.projects().map((p) => ({ id: p.id, name: p.name, path: p.path })));
+        const hit = wrongProjectIn([t.blocked_on, t.error, readDuo(t)?.question ?? null, ...asked, ...said], t.project_id, store.dev.projects().map((p) => ({ id: p.id, name: p.name, path: p.path })));
         return hit ? { id: hit.id, name: hit.name } : null;
       })(),
       model: t.model,
