@@ -297,13 +297,50 @@ export function drillDay(env: NodeJS.ProcessEnv = process.env): number | null {
 }
 
 /**
- * La planification : un relevé toutes les 10 minutes. 3 h : la copie locale ; 3 h 30 : la sauvegarde distante
- * (une fois par jour) ; 4 h le jour choisi : l'exercice. Une ligne au journal par opération, jamais par relevé.
+ * La planification : un relevé toutes les 10 minutes. À partir de 3 h : la copie locale du jour ; à partir de 3 h 30 :
+ * la sauvegarde distante, rattrapée si le Mac dormait ou s'est endormi pendant (voir remoteDue) ; 4 h le jour
+ * choisi : l'exercice. Une ligne au journal par opération, jamais par relevé.
  */
+
+/** Entre deux essais de sauvegarde distante qui ont échoué, et au plus tant d'essais par créneau. */
+export const REMOTE_RETRY_MS = 30 * 60_000;
+export const REMOTE_MAX_TRIES = 4;
+
+/** Le créneau de la sauvegarde distante qu'on doit avoir fait : 3 h 30 aujourd'hui s'il est passé, sinon hier (heure de Paris). */
+export function remoteSlot(now: Date): string {
+  const p = parisParts(now);
+  const passed = p.hour > BACKUP_HOUR || (p.hour === BACKUP_HOUR && p.minute >= REMOTE_MINUTE);
+  if (passed) return p.date;
+  return parisParts(new Date(now.getTime() - 86_400_000)).date;
+}
+
+/**
+ * Faut-il lancer la sauvegarde distante ? Oui si aucune n'a réussi depuis le créneau (3 h 30), quelle que soit
+ * l'heure : un Mac endormi à 3 h 30 la rattrape à son réveil. Après un échec (coupure par la veille, réseau),
+ * on réessaie au bout de 30 min, 4 fois au plus par créneau.
+ */
+export function remoteDue(now: Date, lastOk: string | null, tries: { slot: string; count: number; last: number }): boolean {
+  const slot = remoteSlot(now);
+  const start = slotStart(slot).getTime();
+  if (lastOk && Date.parse(lastOk) >= start) return false; // déjà faite pour ce créneau
+  if (tries.slot === slot && (tries.count >= REMOTE_MAX_TRIES || now.getTime() - tries.last < REMOTE_RETRY_MS)) return false;
+  return now.getTime() >= start;
+}
+
+/** L'instant du créneau (3 h 30 heure de Paris) du jour donné. */
+function slotStart(day: string): Date {
+  // 3 h 30 à Paris = 2 h 30 UTC en hiver, 1 h 30 UTC en été : on cherche l'instant qui affiche 03:30 à Paris.
+  for (const utcHour of [1, 2]) {
+    const d = new Date(`${day}T0${utcHour}:${String(REMOTE_MINUTE).padStart(2, "0")}:00Z`);
+    const p = parisParts(d);
+    if (p.date === day && p.hour === BACKUP_HOUR && p.minute === REMOTE_MINUTE) return d;
+  }
+  return new Date(`${day}T02:${REMOTE_MINUTE}:00Z`);
+}
 export function startBackups(db: DatabaseSync, dir: string, opts: { root?: string; status?: BackupStatusStore; run?: ResticRun; commit?: () => string | null; now?: () => Date } = {}): () => void {
   const now = opts.now ?? (() => new Date());
   const status = opts.status;
-  let remoteDay: string | null = null;
+  let tries = { slot: "", count: 0, last: 0 };
   let drillDone: string | null = null;
   let busy = false;
   const tick = async () => {
@@ -311,7 +348,8 @@ export function startBackups(db: DatabaseSync, dir: string, opts: { root?: strin
     if (!db.isOpen || busy) return;
     busy = true;
     try {
-      if (p.hour === BACKUP_HOUR) {
+      // La copie locale du jour, dès 3 h (ou au réveil si le Mac dormait) : une seule par jour.
+      if (p.hour >= BACKUP_HOUR) {
         try {
           const file = backupNow(db, dir, p.date);
           if (file) {
@@ -325,8 +363,10 @@ export function startBackups(db: DatabaseSync, dir: string, opts: { root?: strin
         }
       }
       const cfg = remoteConfig();
-      if (opts.root && status && cfg && p.hour === BACKUP_HOUR && p.minute >= REMOTE_MINUTE && remoteDay !== p.date) {
-        remoteDay = p.date;
+      const lastOk = status?.get().remote?.ok ? status.get().remote!.at : null;
+      if (opts.root && status && cfg && remoteDue(now(), lastOk, tries)) {
+        const slot = remoteSlot(now());
+        tries = { slot, count: tries.slot === slot ? tries.count + 1 : 1, last: now().getTime() };
         if ("error" in cfg) {
           status.set({ remote: { at: now().toISOString(), ok: false, detail: cfg.error, snapshots: null } });
           console.warn(`[clark] sauvegarde distante : ${cfg.error}`);
