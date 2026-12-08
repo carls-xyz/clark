@@ -221,8 +221,37 @@ export function codexProcessEnv(mcpNames: string[], source: NodeJS.ProcessEnv = 
  * de l'utilisateur. Même contrat que le moteur Claude : journal des étapes, validations par
  * bouton, reprise du fil après un redémarrage.
  */
+/**
+ * Le serveur « memory » (les outils de Clark) est-il branché sur ce fil ? « missing » : échoué, absent ou
+ * sans outils ; « ok » ; « unknown » : Codex ne sait pas répondre (ancienne version, délai), on n'y touche pas.
+ * Pendant son démarrage, on attend (20 s au plus, comme startup_timeout_sec).
+ */
+export async function memoryStatus(c: { request: (method: string, params: unknown) => Promise<any> }, threadId: string, waitMs = 20_000): Promise<"ok" | "missing" | "unknown"> {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    let res: any;
+    try {
+      res = await Promise.race([
+        c.request("mcpServerStatus/list", { threadId, serverName: "memory", detail: "toolsAndAuthOnly" }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("délai")), 10_000).unref?.()),
+      ]);
+    } catch {
+      return "unknown";
+    }
+    const entry = (res?.data ?? []).find((x: any) => x?.name === "memory");
+    if (!entry) return "missing";
+    const state = entry.runtimeStatus ?? null;
+    if ((state === "starting" || state === "notStarted") && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 500));
+      continue;
+    }
+    if (state && state !== "connected") return "missing";
+    return Object.keys(entry.tools ?? {}).length ? "ok" : "missing";
+  }
+}
+
 export function createCodexEngine(
-  opts: { model?: string | null; codexHome?: string; db?: string; transport?: () => Transport; onQuota?: (q: Quota | null) => void } = {},
+  opts: { model?: string | null; codexHome?: string; db?: string; transport?: () => Transport; onQuota?: (q: Quota | null) => void; checkTools?: boolean } = {},
 ) {
   const codexHome = opts.codexHome ?? paths.codexHome;
   // Variables transmises au processus Codex : la liste blanche, plus celles des serveurs MCP ajoutés
@@ -406,11 +435,25 @@ export function createCodexEngine(
         note = "(Je n'ai pas pu rouvrir notre conversation précédente, j'en ai commencé une nouvelle. Ma mémoire longue est intacte.)\n\n";
       }
     }
+    // Un fil repris garde le serveur de mémoire qu'il avait : s'il ne l'a jamais eu (démarrage raté), chaque
+    // reprise héritait du défaut, sans vault_read ni history_search. Vérifié à l'ouverture ; sinon fil neuf.
+    const checkTools = opts.checkTools ?? !opts.transport;
+    if (threadId && checkTools && (await memoryStatus(c, threadId)) === "missing") {
+      if (run.mode !== "new" || journal.steps(taskId).length > 0)
+        return failMidRun(journal, taskId, new Error("la conversation Codex de cette tâche a perdu les outils de Clark (serveur de mémoire) ; relance-la, elle repartira sur une conversation neuve"), run.attempt);
+      console.warn(`[clark] fil Codex ${threadId} sans le serveur de mémoire : nouveau fil`);
+      if (task.parent_id === null) store.clearSession(task.chat_id);
+      threadId = null;
+      note = "(Mes outils ne répondaient plus dans notre conversation précédente : j'en ai ouvert une nouvelle. Ma mémoire longue est intacte.)\n\n";
+    }
     try {
-      if (!threadId) {
+      for (let attempt = 0; !threadId; attempt++) {
         binding = bindings.forThread(null);
-        threadId = (await c.request("thread/start", withBinding(binding))).thread.id as string;
-        bindings.attach(binding, threadId);
+        const fresh = (await c.request("thread/start", withBinding(binding))).thread.id as string;
+        bindings.attach(binding, fresh);
+        if (!checkTools || (await memoryStatus(c, fresh)) !== "missing") threadId = fresh;
+        else if (attempt >= 1) return stop("Codex n'a pas pu brancher les outils de Clark (serveur de mémoire) sur sa conversation, deux fois de suite. Rien n'a été fait : relance la tâche, ou passe-la sur le moteur Claude.");
+        else console.warn(`[clark] fil Codex ${fresh} ouvert sans le serveur de mémoire : nouvel essai`);
       }
     } catch (err) {
       return stop(`Codex n'a pas pu ouvrir de conversation : ${err instanceof Error ? err.message : String(err)}`);
