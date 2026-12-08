@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { storedAccessToken } from "./oauth.ts";
 
 /**
  * Serveurs MCP ajoutés par l'utilisateur dans Plugins (Notion, Drive…). Donnés aux deux moteurs.
@@ -211,13 +212,20 @@ export function serverEnv(s: McpServer): Record<string, string> {
   return env;
 }
 
+/** Le jeton à envoyer à un serveur en ligne : celui de .env s'il est indiqué, sinon celui de la connexion OAuth. */
+export function bearerOf(s: McpServer): string | null {
+  if (s.transport !== "http") return null;
+  if (s.tokenVar) return process.env[s.tokenVar]?.trim() || null;
+  return storedAccessToken(s);
+}
+
 /** Configuration pour le moteur Claude (options.mcpServers). */
 export function claudeMcpConfig(servers: McpServer[]): Record<string, any> {
   const out: Record<string, any> = {};
   for (const s of servers) {
     if (s.transport === "stdio") out[s.name] = { type: "stdio", command: s.command!, args: s.args, env: serverEnv(s) };
     else {
-      const token = s.tokenVar ? process.env[s.tokenVar]?.trim() : undefined;
+      const token = bearerOf(s);
       out[s.name] = { type: "http", url: s.url!, ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}) };
     }
   }
@@ -240,6 +248,11 @@ export function codexMcpConfig(servers: McpServer[]): Record<string, unknown> {
     } else {
       out[`${k}.url`] = s.url;
       if (s.tokenVar) out[`${k}.bearer_token_env_var`] = s.tokenVar;
+      else {
+        // Connexion OAuth : le jeton part dans l'en-tête de ce fil seulement, jamais dans un fichier de Codex.
+        const token = storedAccessToken(s);
+        if (token) out[`${k}.http_headers`] = { Authorization: `Bearer ${token}` };
+      }
     }
     out[`${k}.default_tools_approval_mode`] = s.trust === "read" ? "approve" : "prompt";
     out[`${k}.startup_timeout_sec`] = 30;

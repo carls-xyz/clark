@@ -555,6 +555,7 @@ function buildPlugins() {
 let mcpFormOpen = false;
 const mcpTesting = new Set(); // tests lancés depuis le bouton « Tester »
 const mcpFirstTest = new Set(); // test automatique juste après l'ajout
+const mcpOAuthNotes = new Map(); // id → { text, error } : où en est la connexion lancée d'ici
 
 function renderMcpServer(m) {
   const what = m.transport === "stdio" ? [m.command, ...m.args].join(" ") : m.url;
@@ -577,13 +578,27 @@ function renderMcpServer(m) {
             .map((t) => `<li><code>${esc(t.name)}</code>${t.description ? ` ${esc(t.description)}` : ""}</li>`)
             .join("")}</ul></details>`
         : `<p class="inline-error">Échec du test : ${esc(c.error ?? "erreur inconnue")}</p>`;
+  const o = m.oauth;
+  const note = o?.connected ? null : mcpOAuthNotes.get(m.id);
+  const oauth = !o
+    ? ""
+    : `<p class="plugin-what mcp-oauth">${o.connected ? `Connecté${o.at ? ` depuis le ${new Date(o.at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}` : ""}.` : o.expired ? "Connexion expirée : reconnecte-le." : "Pas connecté : ce service demande que tu te connectes à ton compte."}</p>${
+        note ? `<p class="${note.error ? "inline-error" : "quiet"}" role="status">${esc(note.text)}</p>` : ""
+      }`;
+  const oauthButton = !o
+    ? ""
+    : o.connected
+      ? `<button type="button" class="btn ghost" data-mcp-action="oauth-logout">Déconnecter</button>`
+      : `<button type="button" class="btn primary" data-mcp-action="oauth-login">Connecter</button>`;
   return `<div class="plugin" data-mcp="${m.id}">
     <div class="plugin-head"><h3 class="plugin-name">${esc(m.name)}</h3><span class="tag ${m.enabled ? "plugin-on" : "plugin-off"}">${m.enabled ? "actif" : "coupé"}</span></div>
     <code class="engine-cmd">${esc(what)}</code>
     ${vars}
+    ${oauth}
     <p class="plugin-what mcp-trust">${m.trust === "read" ? "Déclaré en lecture seule : ses outils passent sans te demander." : "Chaque appel de ses outils te demande ton accord."}</p>
     ${check}
     <div class="card-actions">
+      ${oauthButton}
       <button type="button" class="btn secondary" data-mcp-action="test"${mcpTesting.has(m.id) ? " disabled" : ""}>Tester</button>
       <button type="button" class="btn ghost" data-mcp-action="${m.enabled ? "disable" : "enable"}">${m.enabled ? "Couper" : "Activer"}</button>
       <button type="button" class="btn ghost" data-mcp-action="${m.trust === "read" ? "trust-ask" : "trust-read"}">${m.trust === "read" ? "Demander à chaque appel" : "Passer en lecture seule"}</button>
@@ -658,6 +673,19 @@ side.addEventListener("click", async (e) => {
   const action = button.dataset.mcpAction;
   const server = (state.mcp ?? []).find((m) => m.id === id);
   if (action === "delete" && !(await ask(`Supprimer le serveur MCP « ${server?.name ?? id} » ?`, "Ses outils ne seront plus proposés à Clark. Ses valeurs enregistrées restent sur ce Mac.", "Supprimer"))) return;
+  if (action === "oauth-logout" && !(await ask(`Déconnecter « ${server?.name ?? id} » ?`, "Clark ne pourra plus utiliser ses outils. Tu pourras le reconnecter d'un clic.", "Déconnecter"))) return;
+  if (action === "oauth-login") {
+    button.disabled = true;
+    try {
+      const { url } = await post(`/api/mcp/${id}`, { action });
+      window.open(url, "_blank", "noopener");
+      mcpOAuthNotes.set(id, { text: "La page de connexion s'est ouverte : connecte-toi et accepte, puis reviens ici." });
+    } catch (err) {
+      mcpOAuthNotes.set(id, { text: err.message, error: true });
+    }
+    return renderPlugins();
+  }
+  if (action === "oauth-logout") mcpOAuthNotes.delete(id);
   if (action === "test") {
     mcpTesting.add(id);
     renderPlugins();
