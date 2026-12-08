@@ -69,6 +69,7 @@ import { checkExistingPr } from "../dev/existing-pr.ts";
 import { isStatusRequest, liveTasks, missionCandidates, missionLine, missionState, statusReply } from "../dev/mission.ts";
 import { fixPr, markPrSeen, mergeBlocker, mergePr, prHeadline, refreshPr, type PrStatus } from "../dev/pr.ts";
 import { prHold, setPrHold } from "../dev/pr-hold.ts";
+import { linkReviewPr, reviewLinkView, verifyReviewPr } from "../dev/review-link.ts";
 import { autoRepair } from "../dev/code-autonomy.ts";
 import { issueInstruction, listIssues, readIssue } from "../dev/issues.ts";
 import { validateCopyPaths } from "../dev/project-setup.ts";
@@ -360,6 +361,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       prOf: t.pr_of,
       onPrBranch: t.existing_branch === 1,
       prStatus: t.pr_status && !t.pr_of ? prView(JSON.parse(t.pr_status), store.dev.project(t.project_id)?.auto_merge === "on" || autoRepair(), t.pr_url ?? "", prHold(hub, { kind: "task", id: t.id })) : null,
+      // Reprise des relectures (src/dev/review-link.ts) : PR rattachée, commit relu, dernière vérification GitHub.
+      reviewLink: reviewLinkView(t),
       followUps: t.pr_url && !t.pr_of ? store.dev.followUps(`task:${t.id}`).map((f) => ({ id: f.id, title: f.title, status: f.status })) : [],
       attempts: t.attempts ?? 1,
       compareWith: t.compare_with,
@@ -2181,6 +2184,18 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       }
       if (body.action === "review") return devReply(sendReviewComments(hub, id));
       if (body.action === "restore") return devReply(await restoreDevRound(hub, id, Number(body.round)));
+      // PR rattachée à la main, vérifiée en lecture seule : rien n'est écrit sur GitHub.
+      if (body.action === "review-link") {
+        const r = linkReviewPr(store.dev, id, String(body.url ?? ""));
+        if ("error" in r) throw new HttpError(r.error === "Tâche introuvable." ? 404 : 400, r.error);
+        return json(res, 200, { ok: true });
+      }
+      if (body.action === "review-verify") {
+        const r = await verifyReviewPr(store.dev, id);
+        // Un échec de lecture est noté sur la tâche (dernier état réussi gardé) : la fiche l'affiche.
+        if (!r.ok && !r.link) throw new HttpError(r.error === "Tâche introuvable." ? 404 : 409, r.error);
+        return json(res, 200, r.ok ? { ok: true } : { ok: false, error: r.error });
+      }
       if (["pr-refresh", "pr-ci", "pr-review", "pr-conflict", "pr-merge", "pr-seen", "pr-hold", "pr-release"].includes(String(body.action))) return prAction("task", id, String(body.action), typeof body.head === "string" && /^[0-9a-f]{7,40}$/.test(body.head) ? body.head : null);
       if (body.action === "retry") {
         const side = readSide(body);

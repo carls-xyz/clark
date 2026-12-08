@@ -4254,6 +4254,20 @@ ui-alert-dialog-close[value="confirm"] > button[data-slot="alert-dialog-close"]:
   color: var(--warn-text);
 }
 
+/* Reprise de la relecture : PR rattachée, commit relu, tête GitHub (09-dev-relecture.js). */
+.review-link {
+  display: grid;
+  gap: 4px;
+}
+
+.review-link p {
+  margin: 0;
+}
+
+.review-link .card-actions {
+  align-items: center;
+}
+
 /* « Laissée ouverte pour ta relecture » : Clark ne la fusionne pas seul. */
 .pr-hold {
   margin: 0;

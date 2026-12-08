@@ -29,6 +29,7 @@ import { checkSteps, checksLabel, hasChecks, type StepResult } from "./checks.ts
 import { resumePreviewCheck } from "./preview-check.ts";
 import { killTree } from "../core/kill-tree.ts";
 import { checkExistingPr } from "./existing-pr.ts";
+import { recordReviewProof, type ReviewBy } from "./review-link.ts";
 import { blockContext, blockedNeed, isStatusRequest, missionReport, missionState, readBlockContext } from "./mission.ts";
 import { isResumeRequest } from "./preview-check.ts";
 import { loginShell } from "../core/platform.ts";
@@ -542,7 +543,7 @@ export async function runTurn(hub: Hub, id: number, prompt: string, images: stri
 async function pilot(hub: Hub, id: number): Promise<boolean> {
   const t = hub.deps.store.dev.get(id);
   if (!t || !isAutopilot(hub, t)) return false;
-  await autopilotReady(hub, id, { accept: acceptDevTask, integrate: integrateGroup, draft: prDraft, openPr: openPullRequest });
+  await autopilotReady(hub, id, { accept: (h, x) => acceptDevTask(h, x, "pilote"), integrate: integrateGroup, draft: prDraft, openPr: openPullRequest });
   return true;
 }
 
@@ -674,7 +675,7 @@ export async function collect(hub: Hub, id: number, runId?: number) {
       ready: (x) => pilot(hub, x),
       // L'arbitre applique sa décision (Réglages › Autonomie › Désaccord entre Claude et Codex).
       retouch: (x, instruction) => retouchDevTask(hub, x, instruction, null, { arbiter: true }),
-      accept: (x) => acceptDevTask(hub, x),
+      accept: (x) => acceptDevTask(hub, x, "arbitre"),
     }).catch(async (err) => {
       store.dev.update(id, { status: "review", review_state: "skipped" });
       await hub.post(OWNER_CHAT, `Tâche dev #${id} prête à relire ; la relecture croisée a échoué (${err instanceof Error ? err.message : String(err)}).`, "system", "dev");
@@ -1324,7 +1325,11 @@ export async function restoreDevRound(hub: Hub, id: number, round: number): Prom
   return "done";
 }
 
-export async function acceptDevTask(hub: Hub, id: number): Promise<DevOutcome> {
+/**
+ * by : qui accepte (l'utilisateur dans Dev par défaut, le pilote automatique, l'arbitre du binôme). Le commit
+ * accepté devient la preuve de revue de la tâche (src/dev/review-link.ts), avec qui l'a accepté.
+ */
+export async function acceptDevTask(hub: Hub, id: number, by: ReviewBy = "toi"): Promise<DevOutcome> {
   const { store } = hub.deps;
   const first = store.dev.get(id);
   if (!first) return "missing";
@@ -1369,13 +1374,13 @@ export async function acceptDevTask(hub: Hub, id: number): Promise<DevOutcome> {
   // « Acceptée » avant d'avoir son commit : le groupe attend la fin (voir accepting.ts).
   startAccepting(id);
   try {
-    return await acceptNow(hub, id, t);
+    return await acceptNow(hub, id, t, by);
   } finally {
     doneAccepting(id);
   }
 }
 
-async function acceptNow(hub: Hub, id: number, t: DevTask): Promise<DevOutcome> {
+async function acceptNow(hub: Hub, id: number, t: DevTask, by: ReviewBy): Promise<DevOutcome> {
   const { store } = hub.deps;
   const p = store.dev.project(t.project_id)!;
   await closePreviewFor(id);
@@ -1394,6 +1399,8 @@ async function acceptNow(hub: Hub, id: number, t: DevTask): Promise<DevOutcome> 
   }
   // Le commit est fait : il est noté tout de suite, un rangement raté ne doit pas le faire oublier.
   store.dev.update(id, { commit: sha });
+  // La preuve de revue : ce commit-là, accepté maintenant (jamais déduit plus tard de la tête d'une PR).
+  recordReviewProof(store.dev, id, sha, by);
   try {
     await removeWorktree(p.path, t.worktree, t.branch, false);
     await dropCheckpoints(p.path, id);
