@@ -416,38 +416,6 @@ kbd {
   color: var(--warn-text);
 }
 
-.sidebar-foot {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 0 0;
-  border-top: 1px solid var(--line);
-}
-
-.side-link {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: var(--r-control);
-  color: var(--text-2);
-  font-size: var(--fs-small);
-  text-decoration: none;
-}
-
-.side-link:hover,
-.side-link[aria-current="page"] {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.engine-mini {
-  padding: 2px 12px 0;
-  font: 400 var(--fs-meta) / 1.4 var(--mono);
-  color: var(--text-3);
-}
-
 .menu-btn {
   display: none;
 }
@@ -3477,20 +3445,6 @@ ui-alert-dialog-close[value="confirm"] > button[data-slot="alert-dialog-close"]:
   --thumb: var(--text);
 }
 
-/* Bas de la barre latérale : modèle puis effort, sans cadre autour. */
-.engine-side:empty {
-  display: none;
-}
-
-.engine-side {
-  padding: 0 12px 8px;
-}
-
-.engine-side .effort {
-  margin-top: 0;
-  background: var(--bg);
-}
-
 /* ── Réglages : rubriques à gauche, contenu à droite ─────────────────── */
 
 /* Une seule zone qui défile (la page) : les rubriques restent en place à côté (ou au-dessus). */
@@ -5219,8 +5173,7 @@ ui-dialog-content.palette:not([hidden]) {
   margin: 0 0 8px;
 }
 
-.thread-meta,
-.engine-mini {
+.thread-meta {
   font: 400 var(--fs-meta) / 1.4 var(--font);
 }
 

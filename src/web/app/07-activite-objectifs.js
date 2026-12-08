@@ -67,10 +67,7 @@ function renderFoot() {
   else if (engine.name === "demo") html = `<div class="engine compact"><div class="engine-head"><span class="engine-name">Démo</span><span class="engine-plan">faux agent</span></div></div>`;
   else html = `<div class="engine compact"><div class="engine-head"><span class="engine-name">${engine.name === "codex" ? "Codex" : "Claude"}</span><span class="engine-plan">${esc(engine.account ?? "non connecté")}</span></div></div>`;
   swap(pop, `${html}<a class="link pop-more" href="#reglages/moteurs">Tous les moteurs</a>`, engineKeep(pop));
-  // Bas de la barre latérale : le même réglage (modèle, puis effort), synchronisé par l'état du serveur.
-  const sideBox = $("#engine-side");
-  swap(sideBox, e ? renderEngine(e, { bare: true, idp: "side-" }) : "", engineKeep(sideBox));
-  // Le bouton dit ce qui tournera : moteur, modèle, effort.
+  // La puce de la zone d'écriture dit ce qui tournera : moteur, modèle, effort. C'est le seul endroit où on les règle.
   const name = e ? ENGINE_NAMES[e.name] : engine.name === "demo" ? "Démo" : engine.name === "codex" ? "Codex" : "Claude";
   const model = e?.choice.model ? (e.models.find((m) => m.id === e.choice.model)?.name ?? e.choice.model) : null;
   const effort = e?.choice.effort ? EFFORT_LABELS[e.choice.effort] ?? e.choice.effort : null;
@@ -78,14 +75,12 @@ function renderFoot() {
   const conv = (state.conversations ?? []).find((c) => c.id === (pastId ?? state.conversationId));
   const ownEngine = conv?.engine ? (state.engines ?? []).find((x) => x.name === conv.engine) : null;
   const own = conv?.engine ? (conv.model ? (ownEngine?.models?.find((m) => m.id === conv.model)?.name ?? conv.model) : `${ENGINE_NAMES[conv.engine] ?? conv.engine} · par défaut`) : null;
-  $("#engine-chip").innerHTML = `${esc(own ?? model ?? name)}<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" /></svg>`;
+  const label = own ?? [name, model ?? "par défaut", model ? effort ?? "Auto" : null].filter(Boolean).join(" · ");
+  $("#engine-chip").innerHTML = `${esc(label)}<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" /></svg>`;
   $("#engine-chip").setAttribute(
     "aria-label",
     own ? `Modèle de cette conversation : ${own}. Réglages du moteur de Clark` : `Moteur : ${[name, model, effort].filter(Boolean).join(", ")}. Changer le modèle ou l'effort`,
   );
-  // En bas de la barre : le quota le plus entamé.
-  const q = e?.quota?.windows?.length ? e.quota.windows.reduce((a, b) => (b.usedPercent > a.usedPercent ? b : a)) : null;
-  $("#engine-mini").textContent = q ? `${name} · ${Math.round(q.usedPercent)} % (${q.label.replace(/^Fenêtre de /, "")})` : name;
 }
 
 // La fenêtre du moteur s'ouvre au-dessus de son bouton.
