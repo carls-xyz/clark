@@ -1,16 +1,36 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, type ChildProcessByStdio } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { Readable, Writable } from "node:stream";
 import { test } from "node:test";
 import { Store } from "../src/memory/store.ts";
 import { remoteSemantic } from "../src/memory/remote-semantic.ts";
 
-/** Lance le vrai serveur d'outils, comme Codex le fait, appelle recall, et regarde ses processus enfants. */
-async function recallThroughMcp(env: Record<string, string>, query: string): Promise<{ text: string; children: string[] }> {
-  const child = spawn(process.execPath, [resolve(import.meta.dirname, "../src/memory/mcp-server.ts")], { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "ignore"] });
+const MCP_SERVER = [resolve(import.meta.dirname, "../src/memory/mcp-server.ts")];
+
+/**
+ * Lance le vrai serveur d'outils, comme Codex le fait, appelle recall, et regarde ses processus enfants.
+ * Le serveur est arrêté dans tous les cas, réponse ou pas : laissé en vie après un échec, il gardait le
+ * fichier de test ouvert sans fin, et toute la suite avec (vu dans le bac à sable d'une tâche de code).
+ */
+async function recallThroughMcp(
+  env: Record<string, string>,
+  query: string,
+  opts: { args?: string[]; waitMs?: number; onSpawn?: (pid: number) => void } = {},
+): Promise<{ text: string; children: string[] }> {
+  const child = spawn(process.execPath, opts.args ?? MCP_SERVER, { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "ignore"] });
+  if (child.pid) opts.onSpawn?.(child.pid);
+  try {
+    return await talk(child, query, opts.waitMs ?? 10_000);
+  } finally {
+    child.kill("SIGKILL");
+  }
+}
+
+async function talk(child: ChildProcessByStdio<Writable, Readable, null>, query: string, waitMs: number) {
   const lines: string[] = [];
   let buf = "";
   child.stdout.on("data", (d) => {
@@ -22,7 +42,7 @@ async function recallThroughMcp(env: Record<string, string>, query: string): Pro
   });
   const send = (m: unknown) => child.stdin.write(`${JSON.stringify(m)}\n`);
   const reply = async (id: number) => {
-    for (let k = 0; k < 400; k++) {
+    for (let k = 0; k < waitMs / 25; k++) {
       const l = lines.find((x) => x.includes(`"id":${id}`));
       if (l) return JSON.parse(l);
       await new Promise((r) => setTimeout(r, 25));
@@ -37,9 +57,26 @@ async function recallThroughMcp(env: Record<string, string>, query: string): Pro
   // Les processus lancés par le serveur d'outils pendant l'appel (un calcul d'embeddings y apparaîtrait).
   const ps = spawnSync("pgrep", ["-P", String(child.pid)], { encoding: "utf8" });
   const children = ps.stdout.split("\n").filter(Boolean);
-  child.kill();
   return { text: r.result.content.map((c: { text: string }) => c.text).join("\n"), children };
 }
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+test("serveur d'outils muet : l'échec est rendu et le serveur est arrêté (le fichier de test ne reste pas ouvert)", async () => {
+  let pid = 0;
+  // Un « serveur » qui ne répond jamais et ne s'arrête pas seul.
+  await assert.rejects(() => recallThroughMcp({}, "x", { args: ["-e", "setInterval(() => {}, 1000)"], waitMs: 300, onSpawn: (p) => (pid = p) }), /pas de réponse 1/);
+  assert.ok(pid > 0);
+  for (let k = 0; k < 40 && alive(pid); k++) await new Promise((r) => setTimeout(r, 25));
+  assert.equal(alive(pid), false, "le serveur muet a été arrêté");
+});
 
 function dbWith(...contents: string[]) {
   const file = join(mkdtempSync(join(tmpdir(), "clark-remote-sem-")), "c.db");
