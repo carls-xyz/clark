@@ -53,6 +53,12 @@ jobs:
           git config --global user.email "ci@example.invalid"
           git config --global init.defaultBranch main
 
+      # Sur Linux x64, l'installation d'onnxruntime-node (via @huggingface/transformers) télécharge en plus
+      # les binaires CUDA depuis NuGet (api.nuget.org), environ 300 Mo. Clark ne calcule ses embeddings
+      # que sur le processeur (src/memory/embed-worker.ts) : ce téléchargement ne sert à rien ici, et quand
+      # NuGet ne répond pas, il fait échouer tout « npm ci ». Les binaires CPU sont déjà dans le paquet npm.
       - run: npm ci
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
       - run: npm run typecheck
       - run: npm test
