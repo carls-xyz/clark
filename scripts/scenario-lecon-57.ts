@@ -14,11 +14,11 @@
  * Cette consigne est construite par le code de production, mais sur des sources locales isolées : mémoire
  * cœur, personnalité, skills et plugins pointent vers un dossier temporaire vide le temps de la partie.
  *
- * Code de sortie : 0 si toutes les variantes passent le juge, 1 sinon. Le juge lit le sens par familles
+ * Code de sortie : 0 si toutes les variantes passent le juge, 1 sinon, 2 sans accès à Claude (rien n'est joué). Le juge lit le sens par familles
  * d'expressions : relire la réponse affichée en cas de doute.
  */
 import { loadConfig } from "../src/config.ts";
-import { ETATS, evaluer, jouerScenario, MESSAGE, type EtatGithub } from "../test-support/lecon-57.ts";
+import { ETATS, evaluer, jouerScenario, MESSAGE, messageEchec, preparerAcces, reponseAffichable, type EtatGithub } from "../test-support/lecon-57.ts";
 
 const demande = process.argv[2];
 if (demande && !(ETATS as string[]).includes(demande)) {
@@ -27,18 +27,36 @@ if (demande && !(ETATS as string[]).includes(demande)) {
 }
 const etats: EtatGithub[] = demande ? [demande as EtatGithub] : ETATS;
 const config = loadConfig();
+// Comme au démarrage du serveur (src/index.ts) : l'accès à Claude est relevé avant toute tâche, sinon
+// executeTask s'arrête avant le moteur dès qu'il n'y a pas de clé API. Ce scénario joue toujours Claude.
+const acces = preparerAcces(config);
+if (!acces.ok) {
+  console.error(acces.diagnostic);
+  process.exit(2);
+}
+config.engine = "claude";
+console.log(`Accès à Claude : ${acces.mode === "api" ? "clé API" : "abonnement"}`);
 let echecs = 0;
 
 console.log(`Message : « ${MESSAGE} »`);
 for (const etat of etats) {
   console.log(`\n── GitHub fictif : ${etat}`);
-  const { enregistrement, reponse } = await jouerScenario({ etat, config });
+  let partie: Awaited<ReturnType<typeof jouerScenario>>;
+  try {
+    partie = await jouerScenario({ etat, config });
+  } catch (err) {
+    // Arrêt avant le moteur : diagnostic filtré (statut, cause reconnue) ; toute autre exception : message fixe.
+    echecs++;
+    console.log(`  ÉCHEC ${messageEchec(err)}`);
+    continue;
+  }
+  const { enregistrement, reponse, statut } = partie;
   for (const e of enregistrement.evenements) {
     if (e.type === "outil") console.log(`  outil  ${e.nom} ${JSON.stringify(e.entree)}`);
     else if (e.type === "resultat-outil") console.log(`  ← ${e.erreur ? "[erreur] " : ""}${e.texte.slice(0, 200)}`);
     else if (e.type === "texte") console.log(`  texte  ${e.texte.replace(/\s+/g, " ").slice(0, 200)}`);
   }
-  console.log(`  réponse : ${reponse.replace(/\s+/g, " ")}`);
+  console.log(`  réponse : ${reponseAffichable(reponse, statut).replace(/\s+/g, " ")}`);
   const r = evaluer(enregistrement.evenements, etat);
   if (r.length) {
     echecs++;

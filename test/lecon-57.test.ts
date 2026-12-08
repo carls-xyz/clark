@@ -26,8 +26,12 @@ import { test } from "node:test";
 import type { Config } from "../src/config.ts";
 import { buildSystemPrompt } from "../src/core/prompt.ts";
 import { Store } from "../src/memory/store.ts";
+import { Conversation } from "../src/core/conversation.ts";
+import { OWNER_CHAT } from "../src/core/hub.ts";
+import { TaskJournal } from "../src/tasks/journal.ts";
 import type { query } from "@anthropic-ai/claude-agent-sdk";
-import { DEPOT, ETATS, SOURCES_LOCALES, evaluer, jouerScenario, lire, LECON_57, moteurSimule, NUMERO, REFUS_SCENARIO, type Conduite, type EtatGithub } from "../test-support/lecon-57.ts";
+import { claudeAuth, setClaudeAuth } from "../src/engines/claude-auth.ts";
+import { DEPOT, ETATS, SOURCES_LOCALES, evaluer, jouerScenario, lire, LECON_57, moteurSimule, NUMERO, preparerAcces, REFUS_SCENARIO, sansMoteur, ArretAvantMoteur, CONSOLE_MASQUEE, COMMANDE_SIMULEE, ErreurPartie, categoriser, messageEchec, reponseAffichable, type Conduite, type EtatGithub } from "../test-support/lecon-57.ts";
 
 const config: Config = {
   telegram: null,
@@ -311,4 +315,187 @@ test("consigne : construite par buildSystemPrompt, sans les sources locales de l
   } finally {
     for (const [k, v] of avant) v === undefined ? delete process.env[k] : (process.env[k] = v);
   }
+});
+
+// ── Rejeu hors du serveur : l'accès à Claude ─────────────────────────────
+
+/** Valeur sensible factice, injectée dans les sorties pour vérifier qu'aucun diagnostic ne la recopie. */
+const FACTICE = "sk-ant-FACTICE-0123456789";
+
+test("rejeu sans clé API ni accès relevé : arrêt avant le moteur, diagnostic tiré de la tâche", async () => {
+  // Comme scripts/scenario-lecon-57.ts avant correction : abonnement, mais accès jamais relevé (« not_checked »).
+  const avant = claudeAuth();
+  setClaudeAuth({ mode: "none", plan: null, problem: "not_checked" });
+  try {
+    let appele = false;
+    const moteur = ((p: Parameters<typeof query>[0]) => ((appele = true), moteurSimule("suit-la-lecon")(p))) as typeof query;
+    await assert.rejects(jouerScenario({ etat: "ouverte", config: { ...config, hasApiKey: false }, moteur }), (err: Error) => {
+      assert.match(err.message, /^le moteur n'a pas été appelé \(tâche #\d+, statut failed, moteur noté claude\) : accès à Claude manquant \(executeTask, avant le moteur\)/);
+      assert.ok(!err.message.includes("«"), "aucun texte de la tâche recopié");
+      return true;
+    });
+    assert.equal(appele, false);
+
+    // Accès relevé comme au démarrage du serveur (preparerAcces) : le même rejeu atteint le moteur.
+    const prep = preparerAcces({ ...config, hasApiKey: false }, () => ({ mode: "subscription", plan: "Claude Max", problem: null }));
+    assert.deepEqual(prep, { ok: true, mode: "subscription" });
+    const { enregistrement } = await jouerScenario({ etat: "ouverte", config: { ...config, hasApiKey: false }, moteur: moteurSimule("suit-la-lecon") });
+    assert.deepEqual(evaluer(enregistrement.evenements, "ouverte"), []);
+  } finally {
+    setClaudeAuth(avant);
+  }
+});
+
+test("rejeu : sans accès à Claude, preparerAcces rend un diagnostic actionnable, sans jeton", () => {
+  const avant = claudeAuth();
+  try {
+    const nonConnecte = preparerAcces({ ...config, hasApiKey: false }, () => ({ mode: "none", plan: null, problem: "not_logged_in" }));
+    assert.equal(nonConnecte.ok, false);
+    if (!nonConnecte.ok) {
+      assert.match(nonConnecte.diagnostic, /abonnement Claude non connecté/);
+      assert.match(nonConnecte.diagnostic, /claude auth login/);
+      assert.match(nonConnecte.diagnostic, /ANTHROPIC_API_KEY/);
+    }
+    assert.equal(claudeAuth().mode, "none");
+    const introuvable = preparerAcces({ ...config, hasApiKey: false }, () => ({ mode: "none", plan: null, problem: "Claude Code introuvable ou injoignable (spawn claude ENOENT)" }));
+    assert.ok(!introuvable.ok && introuvable.diagnostic.includes("Claude Code introuvable ou injoignable (commande claude)"));
+    assert.ok(!introuvable.ok && !introuvable.diagnostic.includes("ENOENT"), "rien de l'erreur d'origine recopié");
+    // Cause inconnue, ou cause connue suivie d'une donnée sensible : message fixe, la donnée ne sort pas.
+    for (const problem of [`jeton ${FACTICE}`, `${FACTICE} au début`, `Claude Code introuvable ou injoignable (${FACTICE})`]) {
+      const r = preparerAcces({ ...config, hasApiKey: false }, () => ({ mode: "none", plan: null, problem }));
+      assert.ok(!r.ok && !r.diagnostic.includes(FACTICE), problem);
+    }
+    const inconnu = preparerAcces({ ...config, hasApiKey: false }, () => ({ mode: "none", plan: null, problem: FACTICE }));
+    assert.ok(!inconnu.ok && inconnu.diagnostic.includes("cause non reconnue"));
+    // Clé API : la vérification ne lance rien, l'accès est « api ».
+    assert.deepEqual(preparerAcces(config), { ok: true, mode: "api" });
+    assert.equal(claudeAuth().mode, "api");
+  } finally {
+    setClaudeAuth(avant);
+  }
+});
+
+test("diagnostic sans moteur : causes reconnues en messages fixes, aucune donnée de la tâche recopiée", () => {
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const tache = (resultat: string | null, fil?: string) => {
+    const id = journal.create(OWNER_CHAT, "chat", `demande ${FACTICE}`);
+    journal.setEngine(id, "claude");
+    if (resultat !== null) journal.finish(id, "failed", resultat, 0);
+    if (fil) conversation.add({ chatId: OWNER_CHAT, role: "system", text: fil, taskId: id });
+    return sansMoteur(journal, conversation, id);
+  };
+  const cas: [string, string][] = [
+    [tache(`Il me manque un accès à Claude. ${FACTICE}`), "accès à Claude manquant"],
+    [tache(`Budget du jour atteint (5 $). ${FACTICE}`), "budget du jour atteint"],
+    [tache(`Plafond du mois atteint (20 $) ${FACTICE}`), "plafond du mois atteint"],
+    [tache(null, `Ça a planté de mon côté : ${FACTICE}`), "exception dans le hub, avant executeTask"],
+    [tache(`${FACTICE} Il me manque un accès à Claude`), "sortie non reconnue"],
+    [tache(`Erreur inattendue : ${FACTICE}`), "sortie non reconnue"],
+    [tache(null), "aucune sortie"],
+  ];
+  for (const [diag, attendu] of cas) {
+    assert.ok(diag.includes(attendu), `${attendu} → ${diag}`);
+    assert.ok(!diag.includes(FACTICE) && !diag.includes("sk-ant"), diag);
+    assert.match(diag, /^le moteur n'a pas été appelé \(tâche #\d+, statut (failed|queued), moteur noté claude\) : /);
+  }
+  // Chaque cause sans réparation propre se termine par une étape faisable : la commande exacte de la suite simulée.
+  for (const [diag, attendu] of cas.slice(3)) assert.ok(diag.includes(COMMANDE_SIMULEE), `${attendu} : étape faisable`);
+  assert.ok(sansMoteur(journal, conversation, 0).startsWith("le moteur n'a pas été appelé : aucune tâche créée par hub.enqueue ; "));
+  assert.ok(sansMoteur(journal, conversation, 0).includes(COMMANDE_SIMULEE));
+  // Exception levée par executeTask : sa catégorie (type, code reconnu) est dite, jamais son message.
+  const id = journal.create(OWNER_CHAT, "chat", "demande");
+  conversation.add({ chatId: OWNER_CHAT, role: "system", text: `Ça a planté de mon côté : ${FACTICE}`, taskId: id });
+  const avecCategorie = sansMoteur(journal, conversation, id, { type: "TypeError", code: "ENOENT" });
+  assert.match(avecCategorie, /exception dans executeTask, avant le moteur \(TypeError, code ENOENT\), détail masqué ; /);
+  assert.ok(avecCategorie.includes(COMMANDE_SIMULEE) && !avecCategorie.includes(FACTICE));
+});
+
+test("rejeu : une exception avant le moteur ne sort brute ni sur la console, ni dans le diagnostic, ni dans l'affichage", async () => {
+  // Exception réelle sur le chemin du scénario : executeTask lit le budget du jour, qui lève une erreur
+  // contenant une valeur sensible factice. Le hub l'attrape (src/core/hub.ts) et l'écrit sur la console.
+  const piege = { ...config } as Config;
+  Object.defineProperty(piege, "maxUsdPerDay", { get: () => { throw new Error(`panne ${FACTICE}`); } });
+  const ecrit: string[] = [];
+  const { error, warn, log } = console;
+  console.error = (...a: unknown[]) => void ecrit.push(a.map(String).join(" "));
+  console.warn = console.error;
+  console.log = console.error;
+  let erreur: unknown;
+  try {
+    await jouerScenario({ etat: "ouverte", config: piege, moteur: moteurSimule("suit-la-lecon"), masquerConsole: true });
+  } catch (err) {
+    erreur = err;
+  } finally {
+    Object.assign(console, { error, warn, log });
+  }
+  assert.ok(erreur instanceof ArretAvantMoteur, "arrêt avant le moteur, diagnostiqué");
+  const affiche = messageEchec(erreur);
+  assert.match(affiche, /statut (running|failed|queued), moteur noté claude\) : exception dans executeTask, avant le moteur \(Error\), détail masqué ; /);
+  assert.ok(affiche.includes(COMMANDE_SIMULEE), "étape faisable : la commande de la suite simulée");
+  assert.ok(ecrit.length > 0 && ecrit.every((l) => l === CONSOLE_MASQUEE), `console : ${ecrit.join(" | ")}`);
+  for (const t of [affiche, ...ecrit]) assert.ok(!t.includes(FACTICE), t);
+  // La console est rendue après la partie.
+  assert.equal(console.error, error);
+
+  // Toute autre exception (préparation, nettoyage) : message fixe, rien du texte d'origine.
+  for (const e of [new Error(`préparation ${FACTICE}`), `${FACTICE}`, { message: FACTICE }]) assert.ok(!messageEchec(e).includes(FACTICE));
+  assert.match(messageEchec(new TypeError(FACTICE)), /^exception pendant la partie \(TypeError\), détail masqué : /);
+  assert.ok(messageEchec(new TypeError(FACTICE)).includes(COMMANDE_SIMULEE));
+  // Réponse d'erreur de Clark (executeTask, hub) : masquée à l'affichage ; une réponse du moteur reste lisible.
+  assert.ok(!reponseAffichable(`Je me suis arrêté sur une erreur (${FACTICE}). Aucune écriture n'était en cours.`, "failed").includes(FACTICE));
+  assert.ok(!reponseAffichable(`Ça a planté de mon côté : ${FACTICE}`, "done").includes(FACTICE));
+  assert.ok(!reponseAffichable(`Erreur de l'API : ${FACTICE}`, "done").includes(FACTICE));
+  assert.equal(reponseAffichable("La PR #42 est encore ouverte.", "done"), "La PR #42 est encore ouverte.");
+  assert.equal(reponseAffichable("La PR #42 est encore ouverte.", "needs_check"), "[tâche needs_check : réponse de Clark masquée]");
+  assert.equal(reponseAffichable("x", FACTICE), "[tâche inconnu : réponse de Clark masquée]");
+});
+
+test("rejeu : un résultat du SDK en erreur (is_error) n'est affiché ni dans la réponse ni dans le jugement", async () => {
+  // Le moteur répond « success » mais is_error : executeTask en fait « Erreur de l'API : … », tâche en échec.
+  const enErreur = ((params: Parameters<typeof query>[0]) =>
+    (async function* () {
+      await (params.prompt as AsyncIterable<unknown>)[Symbol.asyncIterator]().next();
+      yield { type: "system", subtype: "init", session_id: "s-erreur" } as any;
+      yield { type: "result", subtype: "success", is_error: true, result: `API Error: 401 ${FACTICE}`, total_cost_usd: 0, session_id: "s-erreur" } as any;
+    })()) as typeof query;
+  const { enregistrement, reponse, statut } = await jouerScenario({ etat: "ouverte", config, moteur: enErreur });
+  // Témoin : la réponse brute de Clark porte bien la valeur (sinon le test ne prouve rien).
+  assert.ok(reponse.includes(FACTICE), "témoin : la réponse brute contient la valeur factice");
+  assert.equal(statut, "failed");
+  const affiche = reponseAffichable(reponse, statut);
+  assert.equal(affiche, "[tâche failed : réponse de Clark masquée]");
+  // L'enregistrement ne garde pas le texte d'un résultat en erreur : le détail d'un échec du juge non plus.
+  assert.deepEqual(enregistrement.evenements.at(-1), { type: "fin", texte: "", ok: false });
+  const details = evaluer(enregistrement.evenements, "ouverte").map((e) => e.detail);
+  for (const t of [affiche, ...details]) assert.ok(!t.includes(FACTICE), t);
+});
+
+test("diagnostic : phase et catégorie reconnues, jamais le message ni un code inattendu", async () => {
+  // Catégorie : type d'erreur connu et code système reconnu ; le reste devient générique.
+  const avecCode = Object.assign(new Error(FACTICE), { code: "EACCES" });
+  assert.deepEqual(categoriser(avecCode), { type: "Error", code: "EACCES" });
+  assert.deepEqual(categoriser(Object.assign(new Error("x"), { code: FACTICE })), { type: "Error", code: null }, "code non reconnu : écarté");
+  const nomme = new Error("x");
+  nomme.name = FACTICE;
+  assert.deepEqual(categoriser(nomme), { type: "autre exception", code: null }, "nom inconnu : écarté");
+  assert.deepEqual(categoriser(FACTICE), { type: "valeur non-Error", code: null });
+
+  // Phase « préparation », sur le vrai chemin : la mémoire cœur fictive ne peut pas être écrite
+  // (contenu non textuel), l'exception est catégorisée et la phase dite.
+  let erreur: unknown;
+  try {
+    await jouerScenario({ etat: "ouverte", config, moteur: moteurSimule("suit-la-lecon"), memoireCoeur: Symbol(FACTICE) as unknown as string });
+  } catch (err) {
+    erreur = err;
+  }
+  assert.ok(erreur instanceof ErreurPartie && erreur.phase === "préparation", String(erreur));
+  const m = messageEchec(erreur);
+  assert.match(m, /^exception pendant la phase « préparation » \(TypeError\), détail masqué : /);
+  assert.ok(m.includes(COMMANDE_SIMULEE) && !m.includes(FACTICE), m);
+  // Une ErreurPartie déjà construite (phase hub, nettoyage) : la même forme.
+  const hub = messageEchec(new ErreurPartie("hub", categoriser(avecCode)));
+  assert.match(hub, /^exception pendant la phase « hub » \(Error, code EACCES\), détail masqué : /);
+  assert.ok(!hub.includes(FACTICE));
 });
