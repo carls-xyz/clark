@@ -12111,3 +12111,19 @@ ui-select-content.model-menu,
 .task-panel-live-steps li[data-tone="bad"] {
   color: var(--danger-text);
 }
+
+/* Chemin cliquable dans un message : ouvre le dossier dans le Finder. */
+.path-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.path-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.path-link[data-failed] {
+  text-decoration-style: dashed;
+}

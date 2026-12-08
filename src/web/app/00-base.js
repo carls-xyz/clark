@@ -49,7 +49,8 @@ function md(src) {
   });
   const inline = (s) =>
     s
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      // Un chemin absolu du Mac entre accents graves : un clic l'ouvre dans le Finder (POST /api/reveal).
+      .replace(/`([^`]+)`/g, (_, c) => (/^\/(?:Users|private|Volumes)\/\S+$/.test(c) ? `<a class="path-link" href="#" data-reveal="${c}" title="Ouvrir dans le Finder"><code>${c}</code></a>` : `<code>${c}</code>`))
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
       .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer noopener">$1</a>');
 
@@ -67,6 +68,18 @@ function md(src) {
   }
   return out.join("").replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[Number(i)]);
 }
+
+document.addEventListener("click", async (e) => {
+  const link = e.target.closest?.("[data-reveal]");
+  if (!link) return;
+  e.preventDefault();
+  try {
+    await post("/api/reveal", { path: link.dataset.reveal });
+  } catch (err) {
+    link.title = `Ouverture impossible : ${err.message}`;
+    link.dataset.failed = "";
+  }
+});
 
 // Confirmations : la fenêtre d'alerte de ui-sdk (vraie fenêtre modale, focus sur Annuler,
 // Échap pour annuler) ; celle du navigateur si le composant n'a pas pu se charger.

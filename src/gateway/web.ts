@@ -44,6 +44,7 @@ import { inThread, noteCategory } from "../core/thread.ts";
 import { platformInfo } from "../core/platform.ts";
 import { cachedHealth, type HealthReport } from "../core/health.ts";
 import { paths } from "../config.ts";
+import { reveal, revealTarget } from "./reveal.ts";
 import { CATEGORY_LABEL, DECLINE_KINDS, type DeclineKind } from "../core/initiatives.ts";
 import { verdictOf } from "../core/initiative-loop.ts";
 import { accessRules, cameFromAfar, refusal, tailscaleInfo } from "./access.ts";
@@ -1659,6 +1660,13 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     }
 
     // Carnet d'évaluation des routines : quelle note, quels jours, quelles automatisations (src/scheduler/carnet.ts).
+    if (path === "/api/reveal") {
+      const t = revealTarget(body.path, [paths.workspace, ...store.dev.projects().map((p) => p.path), vaultPath() ?? ""]);
+      if ("error" in t) throw new HttpError(400, t.error);
+      reveal(t);
+      return json(res, 200, { ok: true });
+    }
+
     if (path === "/api/carnet") {
       if (body.action === "stop") {
         setCarnetConfig(store.db, null);
