@@ -230,6 +230,9 @@ const STATIC: Record<string, [file: string, type: string]> = {
   "/theme.js": ["theme.js", "text/javascript; charset=utf-8"],
   "/favicon.svg": ["favicon.svg", "image/svg+xml"],
   "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"],
+  // Le logo de Clark (le bonhomme bleu) : écran d'accueil de l'iPhone, « Ajouter au Dock » de Safari.
+  "/apple-touch-icon.png": ["apple-touch-icon.png", "image/png"],
+  "/icon-512.png": ["icon-512.png", "image/png"],
   // Figtree (thème « neutral » d'Astryx), servie ici : la CSP reste 'self'.
   "/fonts/figtree-latin-400-normal.woff2": ["fonts/figtree-latin-400-normal.woff2", "font/woff2"],
   "/fonts/figtree-latin-500-normal.woff2": ["fonts/figtree-latin-500-normal.woff2", "font/woff2"],
