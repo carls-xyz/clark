@@ -11956,3 +11956,50 @@ a.task-panel-row:focus-visible {
     padding: 16px 32px 0;
   }
 }
+
+/* ── En-tête discret : « d'où / titre » (fil d'Ariane), comme une adresse ─────── */
+
+.view-title:has(.crumb),
+.chat-title {
+  font-size: var(--fs-small);
+}
+
+.crumb {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.crumb-from {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.crumb-sep {
+  flex: none;
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.crumb .head-title {
+  min-width: 0;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.crumb-model {
+  flex: none;
+  margin-left: 4px;
+  padding: 1px 8px;
+  border-radius: var(--r-tag);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 400;
+}

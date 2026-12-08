@@ -7,15 +7,18 @@ function renderDetailView() {
   const root = $("#detail");
   const dev = state.dev ?? { tasks: [], groups: [] };
   let title = "";
+  let from = "";
   let html = "";
   let panelTask = null;
   if (detail?.kind === "goal") {
     const g = (state.goals ?? []).find((x) => x.id === detail.id);
-    title = g ? `Objectif #${g.id}` : "Objectif introuvable";
+    title = g ? g.objective : "Objectif introuvable";
+    from = g ? "objectif" : "";
     html = g ? renderGoal(g) : `<p class="quiet">Cet objectif n'existe plus.</p>`;
   } else if (detail?.kind === "dev") {
     const t = [...dev.tasks, ...(dev.groups ?? []).flatMap((g) => g.tasks)].find((x) => x.id === detail.id);
     title = t ? t.title : "Tâche introuvable";
+    from = t?.project ?? "";
     if (t && devFocus?.id === t.id) {
       // Le bon onglet (et le diff déplié) avant de dessiner ; le défilement, après.
       const tab = { diff: "fichiers", tests: "fichiers", carnet: "carnet", journal: t.steps?.length ? "journal" : t.summary ? "resume" : "tours" }[devFocus.part];
@@ -28,9 +31,10 @@ function renderDetailView() {
   } else if (detail?.kind === "group") {
     const g = (dev.groups ?? []).find((x) => x.id === detail.id);
     title = g ? g.title : "Groupe introuvable";
+    from = g ? "groupe de tâches" : "";
     html = g ? renderDevGroup(g) : `<p class="quiet">Ce groupe n'existe plus.</p>`;
   }
-  $("#t-detail").textContent = title;
+  $("#t-detail").innerHTML = crumbHtml(from, title);
   // À droite : projet, branche, modifications, tests, PR (40-panneau-tache.js).
   renderTaskPanel(panelTask);
   for (const form of root.querySelectorAll("[data-pr-form]")) {
