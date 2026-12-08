@@ -119,6 +119,8 @@ export class TaskJournal {
     // Comment le moteur a fini la tentative : interrupted (coupé avant la fin), stopped (arrêté à ta demande),
     // error (erreur du moteur). NULL pour les anciennes tâches et les fins sans signal : la fiche d'échec relit alors le texte.
     this.addColumn("tasks", "end_reason", "TEXT");
+    // « Vu » sur un échec, depuis Santé : il ne compte plus dans les échecs des dernières 24 h.
+    this.addColumn("tasks", "failure_seen_at", "TEXT");
     this.redactOldBrowserSteps();
   }
 
@@ -138,6 +140,14 @@ export class TaskJournal {
       const out = r.output === null ? null : browserStepOutput(r.output);
       if (next !== r.input || out !== r.output) update.run(next, out, r.id);
     }
+  }
+
+  /** Un échec regardé par Camille (« Vu » dans Santé). Faux : pas un échec, ou déjà vu. */
+  markFailureSeen(id: number): boolean {
+    const r = this.db
+      .prepare("UPDATE tasks SET failure_seen_at = datetime('now') WHERE id = ? AND status IN ('failed', 'needs_check', 'abandoned') AND failure_seen_at IS NULL")
+      .run(id);
+    return Number(r.changes) > 0;
   }
 
   private addColumn(table: string, column: string, definition: string) {
