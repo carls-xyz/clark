@@ -271,6 +271,8 @@ export type DevTask = {
   blocked_on: string | null;
   /** Désaccord du binôme : l'avis de Clark (JSON : résumé, recommandation, retouche proposée). Effacé à la retouche. */
   arbiter: string | null;
+  /** Retouches lancées par l'arbitre lui-même depuis la dernière consigne de Camille (une au plus). */
+  arbiter_retouches: number;
   /** JSON : un élément par tour de relecture { round, reviewer, approve, issues, summary }. */
   review_notes: string | null;
   /** Relances automatiques faites après la limite d'étapes d'un tour (3 au plus par consigne). */
@@ -493,6 +495,8 @@ export class DevStore {
       ["review_notes", "TEXT"],
       ["blocked_on", "TEXT"],
       ["arbiter", "TEXT"],
+      // Retouches lancées par l'arbitre lui-même (une au plus par consigne de Camille).
+      ["arbiter_retouches", "INTEGER NOT NULL DEFAULT 0"],
       // Tâches longues : relances automatiques après la limite d'étapes, corrections après des tests rouges.
       ["auto_continues", "INTEGER NOT NULL DEFAULT 0"],
       ["test_fixes", "INTEGER NOT NULL DEFAULT 0"],
@@ -832,7 +836,7 @@ export class DevStore {
         DevTask,
         | "status" | "error" | "summary" | "diff_stat" | "commit" | "tests" | "base_commit" | "rounds" | "pr_url" | "instruction" | "branch" | "worktree" | "project_id"
         | "engine" | "model" | "effort" | "attempts" | "depends_on" | "existing_branch" | "pr_of" | "issue_number" | "issue_url" | "pr_status" | "setup_log" | "at_round" | "agent_note" | "compare_with" | "pending_turn" | "merge_branch"
-        | "reviewer" | "review_rounds" | "review_state" | "review_notes" | "auto_continues" | "test_fixes" | "autopilot" | "blocked_on" | "arbiter" | "duo" | "thread" | "block_ctx" | "preview"
+        | "reviewer" | "review_rounds" | "review_state" | "review_notes" | "auto_continues" | "test_fixes" | "autopilot" | "blocked_on" | "arbiter" | "arbiter_retouches" | "duo" | "thread" | "block_ctx" | "preview"
         | "title" | "title_auto" | "pinned" | "archived" | "pr_hold"
       >
     >,

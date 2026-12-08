@@ -89,6 +89,20 @@ export const SETTINGS: SettingDef[] = [
     fallback: "toi",
     apply: "now",
   },
+  {
+    key: "autoArbitre",
+    env: "CLARK_AUTO_ARBITRE",
+    label: "Désaccord entre Claude et Codex",
+    hint: "Après 3 tours de relecture sans accord sur une tâche de code. « Clark tranche » : il lance lui-même la retouche qu'il juge nécessaire (une par consigne), puis accepte la version s'il ne reste rien d'important ; jeter la tâche reste ta décision, et rien n'est fusionné pour autant.",
+    section: "Autonomie",
+    type: "select",
+    options: [
+      ["tranche", "Clark tranche : retouche, puis accepte"],
+      ["conseille", "Clark conseille, tu décides"],
+    ],
+    fallback: "tranche",
+    apply: "now",
+  },
   { key: "autoMax", env: "CLARK_AUTO_MAX", label: "Décisions seul par jour", hint: "Au-delà, il te redemande jusqu'au lendemain.", section: "Autonomie", type: "int", min: 0, max: 50, fallback: "10", apply: "now" },
   { key: "autoResume", env: "CLARK_AUTO_RESUME", label: "Résumé du soir", hint: "Heure du résumé de ce qu'il a décidé seul. Vide : pas de résumé.", section: "Autonomie", type: "hour", fallback: "21", apply: "now" },
   {

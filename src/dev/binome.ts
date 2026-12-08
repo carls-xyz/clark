@@ -2,6 +2,7 @@ import type { EngineName } from "../config.ts";
 import type { Hub } from "../core/hub.ts";
 import { OWNER_CHAT } from "../core/hub.ts";
 import { DEV_LABEL_PREFIX, DEV_REVIEW_PREFIX, devReviewChat, type DevTask } from "./store.ts";
+import { addThread } from "./thread.ts";
 
 /**
  * Binôme Claude + Codex pour les longues tâches de code : l'un écrit, l'autre relit.
@@ -169,6 +170,10 @@ export async function crossReview(
     announce: (text: string) => Promise<void>;
     /** Pilote automatique : il prend la main sur la version relue (true) ; sinon, l'annonce habituelle. */
     ready?: (id: number) => Promise<boolean>;
+    /** L'arbitre lance sa retouche ("done" si elle part). Absent : il conseille seulement. */
+    retouch?: (id: number, instruction: string) => unknown;
+    /** L'arbitre accepte la version ("done" si elle est gardée). Absent : il conseille seulement. */
+    accept?: (id: number) => Promise<unknown>;
   },
 ): Promise<void> {
   const { store, journal } = hub.deps;
@@ -210,9 +215,12 @@ export async function crossReview(
   }
   if (round >= BINOME_ROUNDS) {
     store.dev.update(id, { status: "review", review_state: "disagree" });
+    // Clark tranche à la place de Camille (réglage par défaut) : il arbitre d'abord, et applique sa décision.
+    if (arbiterDecides() && (await decide(hub, id, name, author, reviewer, round, deps))) return;
     if (await deps.ready?.(id)) return;
     // Clark lit les deux côtés et propose une retouche, avant de te prévenir.
-    const advised = await arbitrate(hub, id);
+    const done = arbiterOf(store.dev.get(id)!);
+    const advised = done ? true : await arbitrate(hub, id);
     const a = advised ? arbiterOf(store.dev.get(id)!) : null;
     const open = verdict.issues.slice(0, 3).map((i) => `- ${i.file ? `${i.file} : ` : ""}${short(i.problem, 160)}`).join("\n");
     await deps.announce(
@@ -228,6 +236,58 @@ export async function crossReview(
 
 // ── Arbitrage d'un désaccord ─────────────────────────────────────────────────
 
+/** Réglage « Désaccord entre Claude et Codex » : Clark tranche (par défaut), ou conseille seulement. */
+export const arbiterDecides = () => process.env.CLARK_AUTO_ARBITRE?.trim() !== "conseille";
+/** Retouches que l'arbitre lance lui-même par consigne de Camille : au-delà, la décision lui revient. */
+export const ARBITER_RETOUCHES = 1;
+
+/**
+ * Clark applique son arbitrage : « retoucher » lance la retouche (une par consigne), « accepter » garde la
+ * version (tests du projet compris, rien n'est fusionné). « Jeter », une seconde retouche, un avis illisible
+ * ou un échec : la décision revient à Camille (false, l'annonce habituelle suit).
+ */
+async function decide(
+  hub: Hub,
+  id: number,
+  name: string,
+  author: EngineName,
+  reviewer: EngineName,
+  round: number,
+  deps: { retouch?: (id: number, instruction: string) => unknown; accept?: (id: number) => Promise<unknown> },
+): Promise<boolean> {
+  const { store } = hub.deps;
+  if (!deps.retouch || !deps.accept || !(await arbitrate(hub, id, { decides: true }))) return false;
+  const t = store.dev.get(id)!;
+  const a = arbiterOf(t);
+  if (!a) return false;
+  const who = `${ENGINE_NAME[author]} et ${ENGINE_NAME[reviewer]} n'étaient pas d'accord après ${round} tours`;
+  const say = async (text: string) => {
+    addThread(hub, id, { who: "clark", kind: "message", text });
+    await hub.post(OWNER_CHAT, `Tâche dev ${name} : ${text}`, "system", "dev");
+  };
+  if (a.recommendation === "retoucher" && a.retouch && (t.arbiter_retouches ?? 0) < ARBITER_RETOUCHES) {
+    store.dev.update(id, { arbiter_retouches: (t.arbiter_retouches ?? 0) + 1 });
+    if ((await deps.retouch(id, a.retouch)) !== "done") {
+      store.dev.update(id, { arbiter_retouches: t.arbiter_retouches ?? 0 });
+      return false;
+    }
+    await say(`${who}. J'ai tranché : ${a.summary}\nJe lance moi-même la retouche :\n${short(a.retouch, 1500)}`);
+    return true;
+  }
+  if (a.recommendation === "accepter") {
+    const r = await deps.accept(id);
+    if (r === "done") {
+      await say(`${who}. J'ai tranché : ${a.summary}\nRien d'important ne reste ouvert : j'ai accepté cette version (rien n'est fusionné).`);
+      return true;
+    }
+    const why = typeof r === "object" && r && "error" in r ? String((r as { error: unknown }).error) : String(r);
+    await say(`${who}. J'ai voulu accepter cette version, mais l'acceptation n'est pas passée (${short(why, 200)}). À toi de voir dans Dev.`);
+    return true;
+  }
+  // « Jeter » ou une seconde retouche : la décision revient à Camille, avec l'avis déjà rangé.
+  return false;
+}
+
 export type ArbiterPoint = { point: string; side: "auteur" | "relecteur" | "entre les deux"; why: string };
 export type Arbiter = { summary: string; recommendation: "accepter" | "retoucher" | "jeter"; retouch: string; points: ArbiterPoint[]; at: string };
 
@@ -235,12 +295,15 @@ export type Arbiter = { summary: string; recommendation: "accepter" | "retoucher
  * Après 3 tours sans accord, Clark lit les deux côtés et propose : un résumé court, qui a raison point par
  * point, une recommandation, et une retouche prête à lancer. L'utilisateur garde la décision.
  */
-export function arbiterPrompt(t: Pick<DevTask, "title" | "instruction" | "summary" | "tests" | "rounds">, notes: ReviewNote[], author: EngineName): string {
+export function arbiterPrompt(t: Pick<DevTask, "title" | "instruction" | "summary" | "tests" | "rounds">, notes: ReviewNote[], author: EngineName, decides = false): string {
   const reviewer = ENGINE_NAME[otherEngine(author)];
   const rounds = notes
     .map((n) => `Tour ${n.round} — ${n.approve ? "approuvé" : `${n.issues.length} point(s)`} : ${short(n.summary, 500)}\n${n.issues.map((i) => `  - [${i.severity}] ${i.file ? `${i.file} : ` : ""}${short(i.problem, 500)}${i.fix ? ` → ${short(i.fix, 400)}` : ""}`).join("\n")}`)
     .join("\n");
-  return `Tu arbitres un désaccord entre deux agents de code, pour Camille, qui décidera. Sois factuel, court, et juge sur le fond : sécurité et justesse d'abord, pas qui parle le plus.
+  const role = decides
+    ? "Tu arbitres un désaccord entre deux agents de code, à la place de Camille : ta décision est appliquée telle quelle (« accepter » garde la version, « retoucher » lance ta consigne ; « jeter » revient à Camille)."
+    : "Tu arbitres un désaccord entre deux agents de code, pour Camille, qui décidera.";
+  return `${role} Sois factuel, court, et juge sur le fond : sécurité et justesse d'abord, pas qui parle le plus.
 
 Sous-tâche : « ${t.title} »
 ${short(t.instruction, 2500)}
@@ -286,13 +349,13 @@ export function parseArbiter(text: string | null | undefined): Omit<Arbiter, "at
 }
 
 /** Demande l'avis de Clark sur un désaccord et le range dans la tâche. false sans modèle ou sur une réponse illisible. */
-export async function arbitrate(hub: Hub, id: number): Promise<boolean> {
+export async function arbitrate(hub: Hub, id: number, opts: { decides?: boolean } = {}): Promise<boolean> {
   const { store } = hub.deps;
   const t = store.dev.get(id);
   if (!t || !hub.judge || t.status !== "review" || t.review_state !== "disagree") return false;
   const author = (t.engine === "codex" ? "codex" : "claude") as EngineName;
   try {
-    const a = parseArbiter(await hub.judge(arbiterPrompt(t, notesOf(t), author)));
+    const a = parseArbiter(await hub.judge(arbiterPrompt(t, notesOf(t), author, opts.decides)));
     if (!a) return false;
     // La tâche a pu bouger pendant l'arbitrage (acceptée, retouchée) : on ne range l'avis que si elle attend toujours.
     const now = store.dev.get(id);

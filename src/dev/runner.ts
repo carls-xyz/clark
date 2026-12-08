@@ -667,7 +667,15 @@ export async function collect(hub: Hub, id: number, runId?: number) {
   // Binôme : avant l'utilisateur, l'autre moteur relit cette version (et l'auteur corrige si besoin).
   if (run?.status === "done" && t.reviewer) {
     store.dev.update(id, { summary: run.result, diff_stat: stat });
-    void crossReview(hub, id, { runTurn, patchOf: devPatch, announce: announceDev(hub), ready: (x) => pilot(hub, x) }).catch(async (err) => {
+    void crossReview(hub, id, {
+      runTurn,
+      patchOf: devPatch,
+      announce: announceDev(hub),
+      ready: (x) => pilot(hub, x),
+      // L'arbitre applique sa décision (Réglages › Autonomie › Désaccord entre Claude et Codex).
+      retouch: (x, instruction) => retouchDevTask(hub, x, instruction, null, { arbiter: true }),
+      accept: (x) => acceptDevTask(hub, x),
+    }).catch(async (err) => {
       store.dev.update(id, { status: "review", review_state: "skipped" });
       await hub.post(OWNER_CHAT, `Tâche dev #${id} prête à relire ; la relecture croisée a échoué (${err instanceof Error ? err.message : String(err)}).`, "system", "dev");
     });
@@ -748,7 +756,7 @@ export function readDesignPick(id: number, raw: any): DesignPick | { error: stri
   return { selector, html: String(raw.html ?? "").slice(0, 6000), css, page: String(raw.page ?? "/").slice(0, 300), width: Math.round(Number(raw.width) || 0), shot };
 }
 
-export function retouchDevTask(hub: Hub, id: number, instruction: string, design: DesignPick | null = null, opts: { message?: boolean } = {}): DevOutcome {
+export function retouchDevTask(hub: Hub, id: number, instruction: string, design: DesignPick | null = null, opts: { message?: boolean; arbiter?: boolean } = {}): DevOutcome {
   // Une reprise voulue par Camille : le compteur « même blocage qu'à la reprise automatique » repart de zéro.
   lastAutoReason.delete(id);
   const { store } = hub.deps;
@@ -767,7 +775,8 @@ export function retouchDevTask(hub: Hub, id: number, instruction: string, design
   const p = store.dev.project(t.project_id);
   const never = !hub.deps.journal.lastByLabel(`${DEV_LABEL_PREFIX}${id}`);
   if (!store.dev.transition(id, ["review", "failed"], "working")) return "already";
-  store.dev.update(id, { blocked_on: null, error: null, arbiter: null });
+  // Une consigne de Camille redonne à l'arbitre droit à une retouche ; la sienne ne remet rien à zéro.
+  store.dev.update(id, { blocked_on: null, error: null, arbiter: null, ...(opts.arbiter ? {} : { arbiter_retouches: 0 }) });
   // Binôme : une retouche de l'utilisateur ouvre un nouveau cycle de relecture croisée.
   if (t.reviewer) store.dev.update(id, { review_rounds: 0, review_state: null });
   // Une nouvelle consigne : de nouveau droit aux relances et corrections automatiques.
@@ -1481,6 +1490,7 @@ export async function retryDevTask(hub: Hub, id: number, choice: { engine?: Engi
     at_round: null,
     agent_note: null,
     attempts: (t.attempts ?? 1) + 1,
+    arbiter_retouches: 0,
     depends_on: kept.length ? JSON.stringify(kept) : null,
   });
   // Conversation neuve : l'agent ne reprend pas la tentative ratée.
