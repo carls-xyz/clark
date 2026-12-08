@@ -575,6 +575,8 @@ export function stepView(tool: string, rawInput: string): { kind: StepKind; text
       return { kind: "coffre", text: `lit la note${q(str("note", "path"))}` };
     case "vault_write":
       return { kind: "coffre", text: `${input.mode === "append" ? "ajoute à" : "écrit"} la note${q(str("note", "path"))}` };
+    case "vault_update_block":
+      return { kind: "coffre", text: `met à jour son bloc dans la note${q(str("note", "path"))}` };
     case "delegate": {
       const role = str("agent", "role");
       const custom = customAgent(role);

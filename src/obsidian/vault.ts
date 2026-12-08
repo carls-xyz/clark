@@ -352,15 +352,26 @@ export function readVaultNote(root: string, rel: string): { path: string; text: 
   return { path: relative(root, full), text, links: wikiLinks(text), backlinks };
 }
 
-/** Clark écrit seulement dans « Clark/ », hors du dossier Mémoire (tenu par la synchro). */
-export function writeVaultNote(root: string, rel: string, content: string, mode: "create" | "append" | "replace"): string {
-  const full = notePath(root, rel);
+/**
+ * Où Clark a le droit d'écrire dans le coffre : seulement dans « Clark/ », hors du dossier Mémoire
+ * (tenu par la synchro). null : permis. Partagé par vault_write et la mise à jour d'un bloc de fiche.
+ */
+export function clarkWriteRefusal(root: string, full: string | null): string | null {
   if (!full) return "Refusé : chemin hors du coffre.";
   const inside = relative(root, full);
   if (!(inside === CLARK_DIR || inside.startsWith(CLARK_DIR + sep))) return `Refusé : j'écris seulement dans « ${CLARK_DIR}/ ». Pour une autre note, propose le texte à l'utilisateur.`;
   // Comparé sans casse ni accents : le disque du Mac ne les distingue pas, « Clark/mémoire » EST « Clark/Mémoire ».
   const fold = (p: string) => p.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   if (fold(inside) === fold(MEMORY_DIR) || fold(inside).startsWith(fold(MEMORY_DIR + sep))) return "Refusé : « Clark/Mémoire » suit tes souvenirs confirmés ; pour retenir quelque chose, propose un souvenir (propose_memory).";
+  return null;
+}
+
+/** Clark écrit seulement dans « Clark/ », hors du dossier Mémoire (tenu par la synchro). */
+export function writeVaultNote(root: string, rel: string, content: string, mode: "create" | "append" | "replace"): string {
+  const full = notePath(root, rel);
+  const refusal = clarkWriteRefusal(root, full);
+  if (refusal !== null || !full) return refusal ?? "Refusé : chemin hors du coffre.";
+  const inside = relative(root, full);
   const exists = existsSync(full);
   if (mode === "create" && exists) return `Refusé : ${inside} existe déjà (mode append ou replace).`;
   mkdirSync(dirname(full), { recursive: true });
