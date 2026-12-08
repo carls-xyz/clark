@@ -101,7 +101,7 @@ function codeRow(t, opts = {}) {
   </li>`;
 }
 
-/** Sur l'icône : combien de tâches de code tournent (rien quand aucune). */
+/** Dans « Plus », à côté de Code : combien de tâches de code tournent (rien quand aucune). */
 function renderCodeCount() {
   const el = $("#code-count");
   if (!el || !state) return;
