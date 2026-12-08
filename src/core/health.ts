@@ -1,3 +1,4 @@
+import { lastControlRun } from "../memory/control-checks.ts";
 import { journalFailure, noteJournalOk } from "../tasks/journal-health.ts";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -226,6 +227,13 @@ export function healthReport(hub: Hub, src: HealthSources) {
 
   // Agents silencieux.
   const stalled = hub.stalled().length;
+  // Requêtes de contrôle de la mémoire (src/memory/control-checks.ts) : un souvenir valide qui ne ressort plus.
+  const control = lastControlRun(store);
+  const lostIn = control && !control.ok ? control.checks.filter((c) => c.lost.length) : [];
+  if (lostIn.length) {
+    const lost = lostIn.reduce((n, c) => n + c.lost.length, 0);
+    problems.push({ id: "memoire-controle", level: "warn", text: `Mémoire : ${lost} souvenir${lost > 1 ? "s" : ""} encore valide${lost > 1 ? "s" : ""} ne ressor${lost > 1 ? "tent" : "t"} plus pour « ${lostIn[0].query} »${lostIn.length > 1 ? ` et ${lostIn.length - 1} autre${lostIn.length > 2 ? "s" : ""} requête${lostIn.length > 2 ? "s" : ""} de contrôle` : ""}.`, href: "#sante" });
+  }
   if (stalled) problems.push({ id: "silencieux", level: "warn", text: `${stalled} agent${stalled > 1 ? "s" : ""} silencieux.`, href: "#activite" });
 
   // Moteurs : connexion et quota.
