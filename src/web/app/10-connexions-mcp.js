@@ -155,7 +155,7 @@ const TOOLS = [
   ["Mail et agenda", "mail_search, mail_read, send_mail, calendar_events, create_event"],
   ["iMessage", "messages_recent, messages_read, send_imessage"],
   ["Navigateur", "browser_open, browser_read, browser_scroll, browser_back, browser_click, browser_type, browser_select"],
-  ["Obsidian", "vault_search, vault_read, vault_write"],
+  ["Obsidian", "vault_search, vault_read, vault_write, vault_update_block"],
   ["Terminal", "run_command"],
 ];
 
