@@ -193,14 +193,10 @@ function buildGeneral() {
     "",
     `<div class="card set-group" data-setting-row="theme">
       <div class="set-line">
-        <div class="set-text"><span class="set-label" id="lbl-theme">Thème</span><p class="quiet field-hint">Suit le Mac, ou toujours clair, ou toujours sombre.</p></div>
-        <fieldset class="segmented" aria-labelledby="lbl-theme">${[
-          ["system", "Système"],
-          ["light", "Clair"],
-          ["dark", "Sombre"],
-        ]
-          .map(([k, l]) => `<label><input type="radio" name="theme" value="${k}" data-theme-choice${theme === k ? " checked" : ""} /><span>${l}</span></label>`)
-          .join("")}</fieldset>
+        <div class="set-text"><label class="set-label" id="lbl-theme" for="set-theme">Thème</label><p class="quiet field-hint">Les thèmes d'Astryx : Neutral (suit le Mac, clair ou sombre), Stone et Gothic.</p></div>
+        <select id="set-theme" data-theme-choice>${Object.entries(window.CLARK_THEMES)
+          .map(([k, x]) => `<option value="${k}"${theme === k ? " selected" : ""}>${x.label} · ${x.hint}</option>`)
+          .join("")}</select>
       </div>
       <div class="set-line set-line-wide">
         <div class="set-line">
@@ -297,8 +293,7 @@ side.addEventListener("change", (e) => {
       if (t.value === "system") localStorage.removeItem("clark.theme");
       else localStorage.setItem("clark.theme", t.value);
     } catch {}
-    if (t.value === "system") delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = t.value;
+    window.applyClarkTheme(t.value);
     applyBubbles();
     void renderBackground();
     return;
