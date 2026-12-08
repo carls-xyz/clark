@@ -123,7 +123,7 @@ export function readProjectBlock(root: string, rel: string, block?: string): Blo
 }
 
 export type BlockUpdate =
-  | { status: "updated" | "unchanged"; path: string; name: string; fingerprint: string; message: string }
+  | { status: "updated" | "unchanged" | "would-update"; path: string; name: string; fingerprint: string; message: string }
   | { status: "conflict" | "refused"; path?: string; fingerprint?: string; message: string };
 
 const sameFile = (a: Stats, b: Stats) => a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
@@ -142,7 +142,7 @@ export function updateProjectBlock(
   rel: string,
   content: string,
   expected: string,
-  opts: { block?: string; hooks?: { beforeFinalCheck?: (file: string) => void } } = {},
+  opts: { block?: string; dryRun?: boolean; hooks?: { beforeFinalCheck?: (file: string) => void } } = {},
 ): BlockUpdate {
   const found = resolveNote(root, rel);
   if ("error" in found) return { status: "refused", message: found.error };
@@ -172,6 +172,9 @@ export function updateProjectBlock(
   const fresh = blockBytes(content, at.eol);
   if (fresh.equals(bytes.subarray(at.start, at.end)))
     return { status: "unchanged", path, name: at.name, fingerprint: current, message: `Bloc clark:${at.name} déjà à jour dans ${path} : rien n'est réécrit.` };
+  // Essai à blanc : tout est vérifié (empreinte, marqueurs, contenu), rien n'est écrit. Sert à demander l'accord
+  // de Charles seulement quand il y a vraiment quelque chose à écrire.
+  if (opts.dryRun) return { status: "would-update", path, name: at.name, fingerprint: current, message: `Le bloc clark:${at.name} de ${path} changerait.` };
   const next = Buffer.concat([bytes.subarray(0, at.start), fresh, bytes.subarray(at.end)]);
 
   // Préparé à l'avance : fichier temporaire caché (Obsidian ignore les fichiers en « . ») dans le même

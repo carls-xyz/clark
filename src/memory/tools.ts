@@ -8,6 +8,12 @@ import { readVaultNote, vaultPath, writeVaultNote } from "../obsidian/vault.ts";
 import { fingerprintOf, readProjectBlock, updateProjectBlock } from "../obsidian/project-block.ts";
 import { searchVaultSmart } from "../obsidian/search.ts";
 import { semanticOf } from "./semantic.ts";
+import { automationOfTask } from "../scheduler/automations.ts";
+
+/** Accord avant d'écrire dans le coffre : les deux réponses proposées, et l'attente (une soirée). */
+const VAULT_YES = "Écrire";
+const VAULT_NO = "Ne pas écrire";
+const VAULT_ACCORD_TIMEOUT_MS = 3 * 3_600_000;
 import { recallBoth } from "./control-checks.ts";
 import type { SemanticSearch } from "./remote-semantic.ts";
 import { INITIATIVE_CATEGORIES, type InitiativeCategory } from "../core/initiatives.ts";
@@ -762,10 +768,31 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         empreinte: z.string().min(1).max(64).describe("L'empreinte donnée par vault_read pour cette note"),
         block: z.string().max(60).optional().describe("Nom du bloc (clark:NOM), seulement si la note en a plusieurs"),
       },
-      run(a: { note: string; content: string; empreinte: string; block?: string }) {
+      async run(a: { note: string; content: string; empreinte: string; block?: string }) {
         guard();
         const root = vaultPath();
         if (!root) return "Pas de coffre Obsidian branché (CLARK_OBSIDIAN_VAULT).";
+        // Automatisation réglée « accord avant d'écrire dans le coffre » : Charles valide chaque écriture, quel
+        // que soit le réglage Accords. Rien à écrire (bloc déjà à jour) : ni question, ni écriture.
+        const taskId = ctx.taskId();
+        const auto = taskId !== undefined ? automationOfTask(store.db, taskId) : null;
+        if (auto?.vault_accord && taskId !== undefined) {
+          const dry = updateProjectBlock(root, a.note, a.content, a.empreinte, { block: a.block, dryRun: true });
+          if (dry.status !== "would-update") return dry.message;
+          const shown = a.content.length > 1800 ? `${a.content.slice(0, 1800)}\n…` : a.content;
+          const qid = store.questions.ask({
+            taskId,
+            question: `Accord avant écriture (${auto.name}) : je remplace le bloc clark:${dry.name} de ${dry.path} par :\n\n${shown}`,
+            options: [VAULT_YES, VAULT_NO],
+          });
+          const answer = await store.questions.wait(qid, { timeoutMs: VAULT_ACCORD_TIMEOUT_MS });
+          if (answer === null) {
+            store.questions.expire(qid);
+            return "Pas de réponse de Charles : rien n'est écrit. Signale-le dans ton résultat.";
+          }
+          if (answer.trim().toLowerCase() !== VAULT_YES.toLowerCase()) return `Charles a répondu « ${answer.trim()} » : rien n'est écrit.`;
+          // La note a pu changer pendant l'attente : l'empreinte lue avant la question protège encore l'écriture.
+        }
         return updateProjectBlock(root, a.note, a.content, a.empreinte, { block: a.block }).message;
       },
     },
@@ -995,7 +1022,7 @@ export function memoryServer(store: Store, opts: { taskId?: number; readOnly?: b
       tool("vault_search", t.vault_search.description, t.vault_search.shape, async (a) => text(await t.vault_search.run(a))),
       tool("vault_read", t.vault_read.description, t.vault_read.shape, async (a) => text(await t.vault_read.run(a))),
       tool("vault_write", t.vault_write.description, t.vault_write.shape, async (a) => text(t.vault_write.run(a))),
-      tool("vault_update_block", t.vault_update_block.description, t.vault_update_block.shape, async (a) => text(t.vault_update_block.run(a))),
+      tool("vault_update_block", t.vault_update_block.description, t.vault_update_block.shape, async (a) => text(await t.vault_update_block.run(a))),
       tool("run_command", t.run_command.description, t.run_command.shape, async (a) => text(await t.run_command.run(a))),
       tool("send_mail", t.send_mail.description, t.send_mail.shape, async (a) => text(await t.send_mail.run(a))),
       tool("messages_recent", t.messages_recent.description, t.messages_recent.shape, async (a) => text(await t.messages_recent.run(a))),
