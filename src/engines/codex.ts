@@ -16,6 +16,7 @@ import { Bindings } from "./bindings.ts";
 import { mergeQuota, readQuota, type Quota } from "./quota.ts";
 import type { ModelChoice } from "./choices.ts";
 import { codexMcpConfig } from "../mcp/servers.ts";
+import { refreshOAuthTokens } from "../mcp/oauth.ts";
 import { agentEnv } from "../core/agent-env.ts";
 import { internalToken } from "../core/internal.ts";
 import { onStop, wasStopped } from "../core/stops.ts";
@@ -380,6 +381,7 @@ export function createCodexEngine(
     // Clé de liaison du fil : transmise au serveur de mémoire que Codex lance pour ce fil.
     const bindings = new Bindings(store.db);
     // Serveurs MCP ajoutés par l'utilisateur : passés au fil, sans redémarrer Codex.
+    await refreshOAuthTokens(store.mcp.enabled());
     const userMcp = codexMcpConfig(store.mcp.enabled());
     const withBinding = (binding: string) => ({ ...threadOpts, config: { ...userMcp, "mcp_servers.memory.env.CLARK_BINDING": binding } });
 
