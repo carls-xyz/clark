@@ -12035,9 +12035,19 @@ a.task-panel-row:focus-visible {
 /* Dropdown Menu (DropdownMenu/*.tsx) : surface popover, rayon 12, ombre basse, 4 px de marge, lignes de 32
    (6 px 8 px) au rayon 8, voile au survol ; titres de groupe 12/20 secondaires. */
 ui-select-content.model-menu,
-.plus-menu,
-.engine-pop {
+.plus-menu {
   padding: 4px;
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-low);
+}
+
+/* Le panneau du moteur n'est pas une liste de choix : c'est un Popover de réglages (Popover/usePopover.tsx),
+   même surface, même rayon et même ombre que les menus, avec la marge d'une Card du thème neutral (12 px). */
+.engine-pop {
+  padding: 12px;
   border: 0;
   border-radius: var(--r-card);
   background: var(--surface);
