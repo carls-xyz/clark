@@ -14,7 +14,8 @@ let agentRendered = "";
 
 function agentCard(a, custom = null) {
   const c = a.role === null || a.name ? a : { ...contactOf(a.role), ...a };
-  const href = c.href ?? `#agent/${c.role}`;
+  // Une seule conversation : on parle aux agents par Clark ; seuls Clark et Boulon (ses tâches) ont un lien.
+  const href = c.href ?? null;
   const talk = c.role === "code" ? "Voir ses tâches" : "Discuter";
   return `<article class="agent-card" data-agent-card="${esc(c.role ?? "clark")}">
     <div class="agent-head">
@@ -23,7 +24,7 @@ function agentCard(a, custom = null) {
         <p class="agent-name">${esc(c.name)}</p>
         <p class="agent-badge">${esc(c.badge ?? custom?.specialty ?? "")}</p>
       </div>
-      <a class="btn secondary agent-talk" href="${href}">${talk}</a>
+      ${href ? `<a class="btn secondary agent-talk" href="${href}">${talk}</a>` : ""}
     </div>
     <p class="agent-mission">${esc(c.mission ?? "")}</p>
     ${custom ? `<p class="agent-rights">${custom.canWrite ? "Écrit avec ton accord, à chaque fois" : "Lecture seule"}</p>` : ""}
@@ -149,9 +150,8 @@ $("#view-agents").addEventListener("submit", async (e) => {
     agentEdit = null;
     agentError = "";
     agentRendered = "";
-    // Créé : on ouvre tout de suite une conversation avec lui.
-    if (body && r.role && form.querySelector("[type=submit]").textContent.startsWith("Créer")) location.hash = `#agent/${r.role}`;
-    else renderAgents();
+    // Créé : il rejoint l'équipe ; Clark fait appel à lui quand sa spécialité sert.
+    renderAgents();
   } catch (err) {
     agentError = err.message;
     const box = form.querySelector(".agent-form-error");

@@ -4,7 +4,7 @@ import type { Access } from "../policy/permissions.ts";
 import { selfApproves, type Approver } from "../policy/permissions.ts";
 import { askedText, checkAlertText, describeStep, MESSAGE_MARK, planRecovery, resumePrompt, uncertainSteps, type Task } from "../tasks/journal.ts";
 import { executeTask, type Deps, type RunResult } from "./agent.ts";
-import { cleanTitle, NEW_CONVERSATION_NOTE, newConversationHours, OWNER_CHAT, titlePrompt, type Conversation, type ConversationSetup, type Message, type Role } from "./conversation.ts";
+import { cleanTitle, FRESH_CONTEXT_NOTE, NEW_CONVERSATION_NOTE, newConversationHours, OWNER_CHAT, titlePrompt, type Conversation, type ConversationSetup, type Message, type Role } from "./conversation.ts";
 import { Slots } from "./slots.ts";
 import { createTeam, displayName, StaleAttempt, TEAM_LABEL, teamCheckText } from "./team.ts";
 import { resumeVerified } from "./recovery.ts";
@@ -528,6 +528,12 @@ export function createHub(
     }
   };
 
+  /** Contexte neuf dans la conversation ouverte : la session d'agent est fermée, une note le dit, le fil reste. */
+  const freshContextOf = (chatId: number) => {
+    store.clearSession(chatId);
+    conversation.add({ chatId, role: "system", text: FRESH_CONTEXT_NOTE });
+  };
+
   const enqueue = (
     chatId: number,
     prompt: string,
@@ -536,20 +542,12 @@ export function createHub(
     /** display : ce que le fil montre à la place de la consigne (la commande tapée, « /relances … »). */
     opts: { onCreated?: (taskId: number) => void; access?: Access; display?: string; engine?: EngineName; model?: string | null; effort?: string | null; images?: string[]; parentId?: number } = {},
   ) => {
-    // Longue pause (Réglages › Conversations) : ton message ouvre une nouvelle conversation, l'ancienne
-    // reste dans la liste avec sa session. Pas pendant qu'une demande tourne encore dans celle-ci.
+    // Longue pause (Réglages › Conversations) : une seule conversation avec Clark, il y repart d'un contexte
+    // neuf (sa session d'agent est fermée, le fil reste). Pas pendant qu'une demande tourne encore.
     if ((label === "chat" || label === TEAM_LABEL) && chatId === OWNER_CHAT && CAMILLE_SOURCES.has(source) && opts.parentId === undefined) {
       const hours = newConversationHours();
       const idle = conversation.idleHours(chatId);
-      if (hours > 0 && idle !== null && idle >= hours && !journal.unfinished().some((t) => t.chat_id === chatId)) {
-        const before = conversation.current(chatId);
-        const after = conversation.startNew(chatId, conversation.conversation(before)?.agent ?? null);
-        if (after !== before) {
-          conversation.saveSession(before, store.getSession(chatId));
-          store.clearSession(chatId);
-          conversation.add({ chatId, role: "system", text: NEW_CONVERSATION_NOTE });
-        }
-      }
+      if (hours > 0 && idle !== null && idle >= hours && store.getSession(chatId) && !journal.unfinished().some((t) => t.chat_id === chatId)) freshContextOf(chatId);
     }
     // Conversation ouverte avec ses propres réglages (fenêtre « Nouvelle conversation ») : son moteur et son
     // modèle pour chaque message, et son objectif donné avec le premier.
@@ -1179,6 +1177,12 @@ export function createHub(
     },
     /** Un souvenir proposé ailleurs (Codex) : Clark peut-il le retenir seul ? */
     autoMemory: (m: Memory) => autonomy.memory?.(m) ?? false,
+
+    /** « Contexte neuf » (/nouveau sur Telegram, la page) : même conversation, session d'agent fermée. */
+    freshContext(chatId = OWNER_CHAT) {
+      freshContextOf(chatId);
+      changed();
+    },
 
     newConversation(chatId = OWNER_CHAT, agent: string | null = null, setup: ConversationSetup = {}) {
       // La session de la conversation qu'on quitte est gardée avec elle : on pourra la reprendre.

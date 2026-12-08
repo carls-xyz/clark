@@ -31,6 +31,8 @@ export type Message = {
 
 /** Note posée quand l'utilisateur ouvre une nouvelle conversation (aussi envoyée sur Telegram). */
 export const NEW_CONVERSATION_NOTE = "Nouvelle conversation. Ma mémoire longue reste intacte.";
+/** Une seule conversation avec Clark : après une longue pause, il repart d'un contexte neuf, dans le même fil. */
+export const FRESH_CONTEXT_NOTE = "Contexte neuf après une pause. Ma mémoire longue et cette conversation restent intactes.";
 
 /** Un message de l'utilisateur ou d'un agent dans la conversation c (les notes du système ne comptent pas). */
 const HAS_CONTENT = "EXISTS (SELECT 1 FROM messages hc WHERE hc.conversation_id = c.id AND hc.role != 'system')";

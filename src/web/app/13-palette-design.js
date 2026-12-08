@@ -45,7 +45,7 @@ function renderPalette() {
   for (const g of [...(dev.groups ?? [])].sort(byDate)) work.push(paletteItem(`go:#groupe/${g.id}`, g.title, `groupe · ${g.tasks.length} tâches`, "dev parallèle"));
   for (const t of [...dev.tasks].sort(byDate).slice(0, 60)) work.push(paletteItem(`go:#dev/${t.id}`, t.title, `${t.project} · ${devStatus[t.status] ?? t.status}`, `dev ${t.branch ?? ""}`));
   const actions = [
-    paletteItem("act:new", "Nouvelle conversation", "", "oublier recommencer"),
+    paletteItem("act:new", "Nouvelle tâche de code", "", "code dev agent branche"),
     paletteItem("act:dev", "Nouvelle tâche dev", "", "code agent projet"),
     paletteItem("act:dev-split", "Tâche dev en parallèle", "", "groupe plusieurs agents"),
     paletteItem("act:dev-compare", "Comparer deux agents", "", "claude codex effort versions"),
@@ -110,7 +110,7 @@ async function runPalette(kind, arg) {
     }, 50);
     return;
   }
-  if (arg === "new") return void $("#new-conversation").click();
+  if (arg === "new") return void $("#new-code-task-side").click();
   if (arg === "shortcuts") return void $("#shortcuts").showModal();
   if (arg === "heartbeat") {
     try {

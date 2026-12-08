@@ -112,36 +112,6 @@ const agentRole = (agent) => agent ?? "clark";
 const EXTRA_CONTACTS = { code: { role: "code", name: "Boulon", badge: "Code" }, groupe: { role: "groupe", name: "Toute l'équipe", badge: "Avis croisés" } };
 const contactOf = (agent) => (state.contacts ?? []).find((c) => c.role === (agent ?? null)) ?? EXTRA_CONTACTS[agent] ?? { role: null, name: "Clark", badge: "Chef d'orchestre" };
 let listQuery = "";
-// Conversations dont les sous-conversations sont repliées.
-let foldedParents = new Set();
-try {
-  foldedParents = new Set(JSON.parse(localStorage.getItem("clark.convParents") || "[]"));
-} catch {}
-function saveFolds() {
-  try {
-    localStorage.setItem("clark.convParents", JSON.stringify([...foldedParents]));
-  } catch {}
-}
-
-/** L'agent ouvert travaille : son bonhomme marche dans la liste. */
-const agentBusy = (agent) => (state.conversationAgent ?? null) === (agent ?? null) && state.running.some((t) => t.status === "running");
-
-/** Conversation en cours de renommage (son id), et l'ordre choisi pour la liste. */
-let renamingId = null;
-let convSort = "recent";
-try {
-  convSort = localStorage.getItem("clark.convSort") || "recent";
-} catch {}
-function sortConvs(list) {
-  const by = {
-    recent: (a, b) => String(b.at).localeCompare(String(a.at)) || b.id - a.id,
-    created: (a, b) => String(b.created_at).localeCompare(String(a.created_at)) || b.id - a.id,
-    name: (a, b) => a.title.localeCompare(b.title, "fr", { sensitivity: "base" }),
-  }[convSort] ?? (() => 0);
-  return [...list].sort(by);
-}
-
-/** Un contact ou une conversation : avatar, nom, aperçu du dernier message, heure, non-lus. */
 /** Une conversation travaille-t-elle ? Seulement si une tâche en cours y a été demandée (pas toutes celles du même agent). */
 const convBusy = (convId) => (state.running ?? []).some((t) => t.status === "running" && t.conversationId === convId);
 
@@ -160,7 +130,7 @@ function filState(key) {
 }
 const BRANCH_ICON = `<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.5" /><circle cx="4.5" cy="12.5" r="1.5" /><circle cx="11.5" cy="5.5" r="1.5" /><path d="M4.5 5v6M11.5 7c0 3-7 2-7 4" /></svg>`;
 
-/** Une ligne de la liste des fils : conversation, tâche de code ou objectif, tous de la même forme. */
+/** Une ligne de la liste : la conversation, une tâche de code ou un objectif, tous de la même forme. */
 function filRow({ href, who, title, meta = "", branch = false, state = "", at = null, unread = 0, current = false }) {
   return `<a class="conv-row fil-row${unread ? " unread" : ""}" href="${href}"${current ? ' aria-current="page"' : ""}>
     <span class="fil-l1"><span class="fil-who">${esc(who)}</span>${filState(state)}${at ? `<span class="conv-time">${esc(convWhen(at))}</span>` : ""}</span>
@@ -169,41 +139,12 @@ function filRow({ href, who, title, meta = "", branch = false, state = "", at = 
   </a>`;
 }
 
-function listRow({ href, agent, folder = "", title, preview, previewRole, at, unread, current, convId = null, pinned = false, convTitle = title, sub = false }) {
-  const busy = convId !== null ? convBusy(convId) : agentBusy(agent);
-  const who = previewRole === "user" ? "Toi : " : "";
-  if (convId !== null && renamingId === convId) {
-    return `<form class="conv-rename" data-conv-rename="${convId}">
-      <label class="visually-hidden" for="conv-rename-${convId}">Nouveau nom de la conversation</label>
-      <input id="conv-rename-${convId}" name="title" value="${esc(convTitle)}" maxlength="80" autocomplete="off" />
-      <button type="submit" class="btn primary">OK</button>
-      <button type="button" class="btn ghost" data-conv-rename-cancel>Annuler</button>
-    </form>`;
-  }
-  const row = filRow({
-    href,
-    who: folder || contactOf(agent).name,
-    title,
-    meta: busy ? "écrit…" : preview ? who + preview : "Pas encore de message",
-    state: busy ? "run" : "",
-    at,
-    unread,
-    current,
-  });
-  if (convId === null) return row;
-  // Le menu ⋯ est un bouton à côté du lien (un bouton ne se met pas dans un lien).
-  return `<div class="conv-item${pinned ? " is-pinned" : ""}${sub ? " is-sub" : ""}" data-conv-item="${convId}">${row}<button type="button" class="conv-more" data-conv-menu="${convId}" aria-haspopup="menu" aria-label="Actions pour « ${esc(convTitle)} »" title="Renommer, épingler, ranger, supprimer"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="12.5" cy="8" r="1.2" fill="currentColor" /></svg></button></div>`;
-}
-
 const matchesList = (...texts) => !listQuery.trim() || texts.some((t) => t && matchesQuery(t, listQuery));
 
 /**
- * La liste des fils, une seule pour tout (conversations, tâches de code, objectifs), rangée par état :
- * ce qui attend ton accord, ce qui tourne, tes épinglées, puis les conversations par jour. Les tâches
- * de code finies sont repliées tout en bas, dans « Terminés ».
+ * La liste de gauche : une seule conversation (Clark), puis les tâches de code et les objectifs, rangés par
+ * état (ce qui attend ton accord, ce qui tourne) ; les tâches finies sont repliées tout en bas, dans « Terminés ».
  */
-let convFolder = "";
-let folderFormOpen = false; // le petit formulaire « Nouveau dossier » est ouvert
 let doneOpen = false; // « Terminés » déplié
 try {
   doneOpen = localStorage.getItem("clark.doneOpen") === "1";
@@ -241,197 +182,55 @@ function workItems() {
   return items;
 }
 
-function renderConversationList() {
-  const all = state.conversations ?? [];
-  const folders = state.folders ?? [...new Set(all.map((c) => c.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
-  if (convFolder && !folders.includes(convFolder)) convFolder = "";
-  const list = convFolder ? all.filter((c) => c.folder === convFolder) : all;
-  // Affichée en ce moment (l'ouverte, ou une passée qu'on relit) : sa ligne est mise en avant, sans non-lus.
-  const isCurrent = (c) => view === "chat" && (pastId ? pastId === c.id : c.id === state.conversationId);
-  const row = (c, extra = {}) =>
-    listRow({
-      ...extra,
-      href: c.id === state.conversationId ? "#conversation" : `#conversation/${c.id}`,
-      agent: c.agent,
-      folder: c.folder ?? "",
-      title: c.title,
-      preview: c.preview,
-      previewRole: c.preview_role,
-      at: c.at,
-      unread: isCurrent(c) ? 0 : c.unread,
-      current: isCurrent(c),
-      convId: c.id,
-      pinned: Boolean(c.pinned),
-    });
-  // Une sous-conversation se range sous sa conversation de départ quand celle-ci est dans le même groupe.
-  const tree = (items) => {
-    const ids = new Set(items.map((c) => c.id));
-    const kidsOf = new Map();
-    for (const c of items) if (c.branch_of && ids.has(c.branch_of) && c.branch_of !== c.id) kidsOf.set(c.branch_of, [...(kidsOf.get(c.branch_of) ?? []), c]);
-    const nested = new Set([...kidsOf.values()].flat().map((c) => c.id));
-    const draw = (c, depth) => {
-      const kids = sortConvs(kidsOf.get(c.id) ?? []);
-      const own = row(c, { sub: depth > 0 });
-      if (!kids.length) return own;
-      const open = !foldedParents.has(c.id) && depth < 5;
-      const n = `${kids.length} sous-conversation${kids.length > 1 ? "s" : ""}`;
-      const toggle = `<button type="button" class="conv-kids-toggle" data-conv-fold="${c.id}" aria-expanded="${open}"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round" /></svg>${n}</button>`;
-      return `${own}<div class="conv-kids">${toggle}${open ? kids.map((k) => draw(k, depth + 1)).join("") : ""}</div>`;
-    };
-    return sortConvs(items.filter((c) => !nested.has(c.id))).map((c) => draw(c, 0)).join("");
-  };
+/** La conversation avec Clark, toujours en haut de la liste (la seule conversation). */
+function clarkRow() {
+  const c = (state.conversations ?? []).find((x) => x.id === state.conversationId);
+  const current = view === "chat" && !pastId;
+  const busy = convBusy(state.conversationId);
+  const who = c?.preview_role === "user" ? "Toi : " : "";
+  return filRow({
+    href: "#conversation",
+    who: "conversation",
+    title: "Clark",
+    meta: busy ? "écrit…" : c?.preview ? who + c.preview : "Écris-lui ce que tu veux faire",
+    state: busy ? "run" : "",
+    at: c?.at ?? null,
+    unread: current ? 0 : (c?.unread ?? 0),
+    current,
+  });
+}
 
-  // Le travail (tâches de code, objectifs) suit le filtre de recherche ; un dossier ne concerne que les conversations.
-  const work = convFolder ? [] : workItems().filter((i) => matchesList(i.text));
-  const matching = list.filter((c) => matchesList(c.title, c.preview, contactOf(c.agent).name, c.folder));
-  const busy = matching.filter((c) => convBusy(c.id));
-  const rest = matching.filter((c) => !convBusy(c.id));
+/** Clark en haut, puis le travail : ce qui attend ton accord, ce qui tourne, et les tâches finies repliées. */
+function renderConversationList() {
+  const work = workItems().filter((i) => matchesList(i.text));
   const byDate = (a, b) => String(b.at).localeCompare(String(a.at));
   const workIn = (g) => work.filter((i) => i.group === g).sort(byDate);
-
   const label = (text, n) => `<p class="threads-title fil-group"><span>${text}</span><span class="threads-count">${n}</span></p>`;
-  const block = (text, html, n) => (n ? `${label(text, n)}${html}` : "");
+  const block = (text, items) => (items.length ? `${label(text, items.length)}${items.map((i) => i.html).join("")}` : "");
   const accord = workIn("accord");
   const running = workIn("run");
   const done = workIn("done");
-  const pinned = rest.filter((c) => c.pinned);
-  const others = rest.filter((c) => !c.pinned);
-
-  // Par jour quand la liste suit l'activité récente ; sinon un seul groupe, dans l'ordre choisi.
-  let days = "";
-  if (convSort === "recent") {
-    const today = new Date();
-    const yesterday = new Date(today);
-    yesterday.setDate(today.getDate() - 1);
-    const dayOf = (c) => (sameDay(parseDate(c.at), today) ? "today" : sameDay(parseDate(c.at), yesterday) ? "yesterday" : "older");
-    const by = { today: [], yesterday: [], older: [] };
-    for (const c of others) by[dayOf(c)].push(c);
-    days = [
-      ["today", "Aujourd'hui"],
-      ["yesterday", "Hier"],
-      ["older", "Plus tôt"],
-    ]
-      .map(([k, text]) => block(text, tree(by[k]), by[k].length))
-      .join("");
-  } else days = block("Conversations", tree(others), others.length);
-
   const doneBlock = done.length
     ? `<button type="button" class="fil-done" data-fil-done aria-expanded="${doneOpen}"><span>Terminés</span><span class="threads-count">${done.length}<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round" /></svg></span></button>${doneOpen ? done.map((i) => i.html).join("") : ""}`
     : "";
-
-  const folderForm = folderFormOpen
-    ? `<form class="conv-rename conv-folder-form" data-folder-form>
-        <label class="visually-hidden" for="new-folder-name">Nom du nouveau dossier</label>
-        <input id="new-folder-name" name="name" maxlength="60" autocomplete="off" placeholder="Nom du dossier" />
-        <button type="submit" class="btn primary">Créer</button>
-        <button type="button" class="btn ghost" data-folder-cancel>Annuler</button>
-      </form>`
-    : "";
-  // Un dossier choisi : il peut être vide (créé à l'instant), et se supprime d'ici.
-  const folderFoot = convFolder
-    ? `${list.length ? "" : `<p class="threads-empty">Dossier vide. Range une conversation ici depuis son menu « … ».</p>`}<p class="threads-empty"><button type="button" class="link" data-folder-delete>Supprimer le dossier « ${esc(convFolder)} »</button></p>`
-    : "";
-  const nothing = !accord.length && !running.length && !busy.length && !matching.length && !done.length;
-  return `${folderForm}
-    ${block("Attend ton accord", accord.map((i) => i.html).join(""), accord.length)}
-    ${block("En cours", running.map((i) => i.html).join("") + tree(busy), running.length + busy.length)}
-    ${block("Épinglées", tree(pinned), pinned.length)}
-    ${days}
-    ${nothing ? `<p class="threads-empty">${listQuery.trim() ? "Rien ne correspond." : "Aucun fil pour l'instant."}</p>` : ""}
-    ${folderFoot}
+  const searching = listQuery.trim();
+  const empty = !accord.length && !running.length && !done.length;
+  return `${searching ? "" : clarkRow()}
+    ${block("Attend ton accord", accord)}
+    ${block("En cours", running)}
+    ${empty ? `<p class="threads-empty">${searching ? "Aucune tâche ne correspond." : "Aucune tâche de code pour l'instant. Demande-en une à Clark, ou « Nouvelle tâche de code »."}</p>` : ""}
     ${doneBlock}`;
 }
 
-/** Le filtre (dossier) et les réglages de la liste, dans l'en-tête de la barre. */
-function renderListTools() {
-  const all = state.conversations ?? [];
-  const folders = state.folders ?? [...new Set(all.map((c) => c.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
-  const filter = $("#conv-folder");
-  const want = `<option value="">Tous les dossiers</option>${folders.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`).join("")}`;
-  if (filter.dataset.opts !== want) {
-    filter.innerHTML = want;
-    filter.dataset.opts = want;
-  }
-  filter.hidden = !folders.length;
-  if (filter.value !== convFolder) filter.value = convFolder;
-  const sort = $("#conv-sort");
-  if (sort.value !== convSort) sort.value = convSort;
-}
-
-// Replier ou montrer une section, ou les sous-conversations d'une conversation : gardé pour la prochaine fois.
+// « Terminés » : déplié ou replié, gardé pour la prochaine fois.
 $("#threads").addEventListener("click", (e) => {
-  if (e.target.closest("[data-fil-done]")) {
-    doneOpen = !doneOpen;
-    try {
-      localStorage.setItem("clark.doneOpen", doneOpen ? "1" : "0");
-    } catch {}
-    renderThreads();
-    return $("[data-fil-done]")?.focus();
-  }
-  const fold = e.target.closest("[data-conv-fold]");
-  if (!fold) return;
-  const id = Number(fold.dataset.convFold);
-  foldedParents.has(id) ? foldedParents.delete(id) : foldedParents.add(id);
-  saveFolds();
-  renderThreads();
-  $(`[data-conv-fold="${fold.dataset.convFold}"]`)?.focus();
-});
-
-// « Nouveau dossier » (dans le menu de la liste) : un nom, et le dossier existe (vide) ; il est choisi tout de suite pour qu'on le voie.
-$("#list-menu [data-folder-new]").addEventListener("click", () => {
-  $("#list-menu").hidePopover?.();
-  folderFormOpen = true;
-  renderThreads();
-  $("#new-folder-name")?.focus();
-});
-$("#threads").addEventListener("click", async (e) => {
-  if (e.target.closest("[data-folder-cancel]")) {
-    folderFormOpen = false;
-    return renderThreads();
-  }
-  const del = e.target.closest("[data-folder-delete]");
-  if (del) {
-    const name = convFolder;
-    if (!(await ask(`Supprimer le dossier « ${name} » ?`, "Ses conversations en sortent ; elles ne sont pas effacées.", "Supprimer"))) return;
-    del.disabled = true;
-    try {
-      await post("/api/conversation-folders", { action: "delete", name });
-      convFolder = "";
-    } catch (err) {
-      del.disabled = false;
-      del.insertAdjacentHTML("afterend", ` <span class="inline-error" role="alert">${esc(err.message)}</span>`);
-    }
-  }
-});
-
-$("#threads").addEventListener("submit", async (e) => {
-  const form = e.target.closest("[data-folder-form]");
-  if (!form) return;
-  e.preventDefault();
-  const input = form.elements.name;
-  if (!input.value.trim()) return input.focus();
+  if (!e.target.closest("[data-fil-done]")) return;
+  doneOpen = !doneOpen;
   try {
-    const r = await post("/api/conversation-folders", { action: "create", name: input.value });
-    folderFormOpen = false;
-    convFolder = r.name;
-    if (!state.folders?.includes(r.name)) state.folders = [...(state.folders ?? []), r.name].sort((a, b) => a.localeCompare(b, "fr"));
-    renderThreads();
-  } catch (err) {
-    form.querySelector(".inline-error")?.remove();
-    form.insertAdjacentHTML("beforeend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
-  }
-});
-
-$("#threads").addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && e.target.closest("[data-folder-form]")) {
-    folderFormOpen = false;
-    renderThreads();
-  }
-});
-
-$("#conv-folder").addEventListener("change", (e) => {
-  convFolder = e.target.value;
+    localStorage.setItem("clark.doneOpen", doneOpen ? "1" : "0");
+  } catch {}
   renderThreads();
+  $("[data-fil-done]")?.focus();
 });
 
 function renderThreads() {
@@ -441,13 +240,8 @@ function renderThreads() {
   count.hidden = !waiting;
   count.textContent = waiting ? String(waiting) : "";
   count.setAttribute("aria-label", `${waiting} t'attendent`);
-  renderListTools();
   const html = renderConversationList();
   const nav = $("#threads");
-  // Un nom en cours de frappe n'est pas effacé par une mise à jour.
-  if (renamingId !== null && nav.contains(document.activeElement) && document.activeElement.closest("[data-conv-rename]")) return;
-  // Un nom de dossier en cours de frappe non plus.
-  if (folderFormOpen && nav.contains(document.activeElement) && document.activeElement.closest("[data-folder-form]") && $("#new-folder-name")?.value) return;
   const key = focusKey(nav);
   nav.innerHTML = html;
   restoreFocus(nav, key);
@@ -476,17 +270,6 @@ async function loadPast(id) {
   }
 }
 
-async function openAgentNav(role) {
-  const r = await fetch(`/api/agents/${encodeURIComponent(role)}/open`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-  const data = await r.json().catch(() => ({}));
-  if (!location.hash.startsWith("#agent/")) return; // on est allé ailleurs entre-temps
-  if (r.ok) return location.replace("#conversation");
-  // Clark répond ailleurs : on relit la dernière conversation de l'agent, sans en changer.
-  if (data.id) return location.replace(`#conversation/${data.id}`);
-  location.replace("#conversation");
-  sendError.textContent = data.error ?? "Conversation impossible à ouvrir.";
-  sendError.hidden = false;
-}
 
 function route() {
   const [head, arg, part] = location.hash.slice(1).split("/");
@@ -517,9 +300,9 @@ function route() {
     // « #dev/12/diff » (tests, carnet, journal) : la fiche s'ouvre sur ce qu'on vient voir (liens de la carte de mission).
     if (head === "dev" && part) devFocus = { id: Number(arg), part, at: Date.now() };
   } else if (head === "agent" && arg) {
-    // Un contact de l'équipe : on ouvre sa conversation (la plus récente, ou une neuve).
-    view = "chat";
-    void openAgentNav(arg);
+    // Une seule conversation : on parle aux agents par Clark. Un ancien lien mène à la page Agents.
+    view = "agents";
+    history.replaceState(null, "", "#agents");
   } else {
     view = "chat";
     const id = head === "conversation" ? Number(arg) : 0;
