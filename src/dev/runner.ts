@@ -12,6 +12,7 @@ import { autoAccept } from "./code-autonomy.ts";
 import { notePrHold } from "./pr-hold.ts";
 import { autopilotReady, isAutopilot } from "./autopilot.ts";
 import { integrateGroup, openPullRequest, prDraft } from "./groups.ts";
+import { followedPrUrl, landAfterMerge, prStateNow } from "./pr-landing.ts";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1448,6 +1449,13 @@ async function acceptNow(hub: Hub, id: number, t: DevTask, by: ReviewBy): Promis
   // Suivi d'une PR, ou tâche rouverte dont la PR est encore ouverte : accepter, c'est mettre à jour la PR
   // (envoi sans forcer, sans crochets).
   if ((t.pr_of || (t.pr_url && t.existing_branch)) && sha) {
+    // La PR a pu être fusionnée ou fermée pendant le travail : relue juste avant d'envoyer (voir pr-landing.ts).
+    const prUrl = followedPrUrl(hub, t);
+    const pr = prUrl ? await prStateNow(p.path, prUrl) : null;
+    if (pr && pr.state !== "OPEN") {
+      const r = await landAfterMerge(hub, id, t, p.path, p.name, sha, pr, p.base_branch);
+      return "error" in r ? { error: r.error } : "done";
+    }
     try {
       await git(p.path, ["-c", "core.hooksPath=/dev/null", "push", "--no-verify", "origin", t.branch], { timeoutMs: 120_000 });
       await hub.post(OWNER_CHAT, `PR mise à jour (${p.name}) : commit ${sha.slice(0, 7)} envoyé sur ${t.branch}.`, "system", "pr");
