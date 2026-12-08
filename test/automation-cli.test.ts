@@ -60,11 +60,11 @@ function setup(port = 0, approve = false) {
   const store = new Store(":memory:");
   const journal = new TaskJournal(store.db);
   const conversation = new Conversation(store.db);
-  const runs: { prompt: string; engine: string; model?: string | null; effort?: string | null; chat: number }[] = [];
+  const runs: { prompt: string; engine: string; model?: string | null; effort?: string | null; chat: number; access?: string }[] = [];
   const fake = (engine: string) =>
     (async (deps: any, taskId: number, opts: RunOptions) => {
       const t = deps.journal.get(taskId);
-      runs.push({ prompt: opts.prompt, engine, model: opts.model, effort: opts.effort, chat: t.chat_id });
+      runs.push({ prompt: opts.prompt, engine, model: opts.model, effort: opts.effort, chat: t.chat_id, access: opts.access });
       if (approve) await opts.approve({ tool: "Bash", summary: "Commande shell :\necho x" });
       if (opts.cwd) {
         if (/Retouche/.test(opts.prompt)) {
@@ -210,4 +210,14 @@ test("automatisation : une tâche finie en échec est notée « échec », pas �
     await until(() => store.automations.runs(id)[0]?.status === "failed");
     assert.match(store.automations.runs(id)[0].note ?? "", /pas pu ouvrir/);
   }
+});
+
+test("automatisation en lecture seule : sa tâche tourne en lecture seule ; sans le réglage, normalement", async () => {
+  const { store, hub, runs } = setup();
+  const ro = store.automations.create({ name: "Agenda du lendemain", prompt: "Résume l'agenda de demain", frequency: "daily", time: "20:00", thread: "calendar", readOnly: true });
+  await launchAutomation(hub, store.automations.get(ro)!, { slot: "2026-12-09T20:00" });
+  const rw = store.automations.create({ name: "Point", prompt: "Fais le point du jour", frequency: "daily", time: "20:00" });
+  await launchAutomation(hub, store.automations.get(rw)!, { slot: "2026-12-09T20:00" });
+  for (let i = 0; i < 300 && runs.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(runs.map((r) => r.access), ["read", undefined]);
 });

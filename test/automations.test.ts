@@ -51,6 +51,8 @@ const auto = (over: Partial<Automation>): Automation => ({
   model: null,
   effort: null,
   precheck: null,
+  vault_accord: 0,
+  read_only: 0,
   thread: "main",
   chat_id: null,
   created_at: "",
