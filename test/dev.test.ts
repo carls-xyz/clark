@@ -10,9 +10,9 @@ import type { Config } from "../src/config.ts";
 import type { executeTask, RunOptions } from "../src/core/agent.ts";
 import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
-import { messageDevTask, isQuickQuestion, moveDevTask, acceptDevTask, addProject, devPatch, discardDevTask, retouchDevTask, retryDevTask, runDevTests, startDevTask, unblockDevTask } from "../src/dev/runner.ts";
+import { messageDevTask, isQuickQuestion, moveDevTask, acceptDevTask, addProject, collect, devPatch, discardDevTask, resumeDevTask, retouchDevTask, retryDevTask, runDevTests, startDevTask, unblockDevTask } from "../src/dev/runner.ts";
 import { onStop } from "../src/core/stops.ts";
-import { DevStore } from "../src/dev/store.ts";
+import { devChat, DevStore } from "../src/dev/store.ts";
 import { wrongProjectIn } from "../src/dev/wrong-project.ts";
 import { snapshot } from "../src/gateway/web.ts";
 import { Store } from "../src/memory/store.ts";
@@ -1547,4 +1547,54 @@ test("question pendant le travail : réponse tout de suite, à côté, sans atte
   assert.deepEqual(thread.slice(-2).map((e: any) => [e.who, e.kind, Boolean(e.pending)]), [["toi", "question", false], ["claude", "reponse", false]]);
   release();
   await until(() => store.dev.get(t.id)!.status === "review");
+});
+
+test("tours qui se chevauchent : la fin du premier ne juge pas le second, encore en cours", async () => {
+  const dir = repo("chevauche");
+  const { hub, store, journal } = setup((cwd) => {
+    writeFileSync(join(cwd, "hello.txt"), "bonjour\n");
+    return { result: "Fait.\nBILAN : réussi" };
+  });
+  const p = (await addProject(hub, { name: "chevauche", path: dir })) as any;
+  const r = startDevTask(hub, { projectId: p.id, instruction: "Ajoute hello", engine: "claude" }) as any;
+  await until(() => store.dev.get(r.id)!.status === "review");
+  const label = `dev:${r.id}`;
+  // Le tour A vient de finir ; le tour B a été lancé pendant A et tourne encore (pas de résultat).
+  store.dev.update(r.id, { status: "working" });
+  const a = journal.create(devChat(r.id), label, "tour A");
+  journal.finish(a, "done", "Fait.\nBILAN : réussi", 0);
+  const b = journal.create(devChat(r.id), label, "tour B");
+  await collect(hub, r.id, a);
+  assert.equal(store.dev.get(r.id)!.status, "working", "la fin de A laisse B conclure : pas « l'agent n'a pas fini »");
+  assert.equal(store.dev.get(r.id)!.error, null);
+  // B finit : c'est lui qui conclut, avec son propre résultat.
+  journal.finish(b, "done", "Tout est prêt.\nBILAN : réussi", 0);
+  await collect(hub, r.id, b);
+  assert.equal(store.dev.get(r.id)!.status, "review");
+  assert.match(store.dev.get(r.id)!.summary ?? "", /Tout est prêt/);
+});
+
+test("un seul tour à la fois : Reprendre ou retoucher pendant que l'agent travaille est refusé, rien ne part", async () => {
+  const dir = repo("occupe");
+  const { hub, store, journal, runs } = setup((cwd) => {
+    writeFileSync(join(cwd, "hello.txt"), "bonjour\n");
+    return { result: "Fait.\nBILAN : réussi" };
+  });
+  const p = (await addProject(hub, { name: "occupe", path: dir })) as any;
+  const r = startDevTask(hub, { projectId: p.id, instruction: "Ajoute hello", engine: "claude" }) as any;
+  await until(() => store.dev.get(r.id)!.status === "review");
+  const before = runs.length;
+  // Un tour est encore chez l'agent (dans le journal), alors que la tâche s'affiche arrêtée.
+  const running = journal.create(devChat(r.id), `dev:${r.id}`, "tour en cours");
+  store.dev.update(r.id, { status: "failed", error: "l'agent n'a pas fini" });
+  assert.deepEqual(await resumeDevTask(hub, r.id), { error: "L'agent travaille encore sur cette tâche : attends la fin de son tour, ou arrête-le, avant de le relancer." });
+  assert.match((retouchDevTask(hub, r.id, "Change le texte") as { error: string }).error, /travaille encore/);
+  assert.equal(store.dev.get(r.id)!.status, "failed", "état inchangé");
+  await new Promise((res) => setTimeout(res, 50));
+  assert.equal(runs.length, before, "aucun nouveau tour lancé");
+  // Le tour fini, Reprendre repasse.
+  journal.finish(running, "done", "Fait.\nBILAN : réussi", 0);
+  assert.equal(await resumeDevTask(hub, r.id), "done");
+  await until(() => store.dev.get(r.id)!.status === "review");
+  assert.equal(runs.length, before + 1);
 });
