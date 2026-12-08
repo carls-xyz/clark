@@ -82,6 +82,8 @@ function renderAutomationForm() {
     <label for="af-precheck">Pré-vérification <span class="optional">(facultatif)</span></label>
     <input id="af-precheck" name="precheck" type="text" maxlength="300" autocomplete="off" spellcheck="false" placeholder="gh pr list --state open | grep -q ." aria-describedby="af-precheck-hint" />
     <p class="quiet field-hint" id="af-precheck-hint">Une commande lancée juste avant : si elle échoue, l'occurrence est sautée et rien n'est consommé. Exemple : seulement s'il y a des PR ouvertes.</p>
+    <label class="team-toggle" for="af-readonly"><input type="checkbox" id="af-readonly" name="readOnly" /> Lecture seule : rien ne peut être écrit, créé ni envoyé</label>
+    <label class="team-toggle" for="af-vault"><input type="checkbox" id="af-vault" name="vaultAccord" /> Demander mon accord avant chaque écriture dans le coffre Obsidian</label>
     <label class="team-toggle" for="af-paused"><input type="checkbox" id="af-paused" name="paused" /> Créer en pause, pour l'essayer avec « Lancer maintenant » d'abord</label>
     <p class="inline-error" id="af-error" role="alert" hidden></p>
     <div class="card-actions">
@@ -98,6 +100,8 @@ function renderAutomations(list) {
         <p class="card-title">${esc(a.name)}${a.kind === "team" ? ` <span class="kind-line inline">équipe</span>` : a.kind === "dev" ? ` <span class="kind-line inline">tâche dev · ${esc(a.project ?? "?")}</span>` : ""}${a.thread === "own" ? ` <span class="kind-line inline">fil à part</span>` : a.thread === "calendar" ? ` <span class="kind-line inline">calendrier</span>` : ""}</p>
         <p class="auto-meta">${esc(a.schedule)} · prochaine : ${esc(a.next)}${a.engine ? ` · ${esc(ENGINE_NAMES[a.engine] ?? a.engine)}${a.model ? ` ${esc(a.model)}` : ""}${a.effort ? `, effort ${esc(EFFORT_LABELS[a.effort] ?? a.effort)}` : ""}` : ""}</p>
         ${a.precheck ? `<p class="auto-meta">Seulement si <code>${esc(a.precheck)}</code> réussit</p>` : ""}
+        ${a.readOnly ? `<p class="auto-meta">Lecture seule</p>` : ""}
+        ${a.vaultAccord ? `<p class="auto-meta">Te demande ton accord avant d'écrire dans le coffre</p>` : ""}
         <p class="auto-prompt" title="${esc(a.prompt)}">${esc(a.prompt)}</p>
         ${
           a.runs?.length
@@ -220,6 +224,8 @@ side.addEventListener("submit", async (e) => {
     model: f.engine.value.split("|")[1] ?? "",
     effort: f.engine.value.split("|")[0] ? f.effort.value : "",
     precheck: f.precheck.value.trim(),
+    vaultAccord: f.vaultAccord.checked,
+    readOnly: f.readOnly.checked,
     enabled: !f.paused.checked,
   };
   // Vérifié aussi par le serveur ; ici, pour placer le message à côté du bon champ.

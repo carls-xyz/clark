@@ -1,3 +1,4 @@
+import { startCarnet } from "./scheduler/carnet.ts";
 import { installLogRedaction } from "./core/redact.ts";
 import { launchAutomation } from "./scheduler/automation-run.ts";
 import { startPrWatch } from "./dev/pr.ts";
@@ -422,6 +423,8 @@ const stopIdeasTour = startIdeasTour(hub);
 const stopAutonomy = startAutonomy(hub);
 // Entretien de la mémoire, une fois par semaine : expirés, doublons, contradictions, souvenirs jamais servis.
 const stopMemoryMaintenance = startMemoryMaintenance(hub);
+// Carnet d'évaluation des routines (src/scheduler/carnet.ts) : rempli seulement s'il y en a un en cours.
+const stopCarnet = startCarnet(hub);
 // Rappels créés depuis la conversation (« rappelle-moi demain à 9 h… »).
 const stopReminders = startReminders(hub);
 // Clark chef d'orchestre : missions confiées aux agents, tâches de code lancées pour lui.
@@ -453,6 +456,7 @@ stopScheduler = () => {
   stopIdeasTour();
   stopAutonomy();
   stopMemoryMaintenance();
+  stopCarnet();
   stopReminders();
   stopDelegations();
   stopBackups();

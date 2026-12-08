@@ -1,3 +1,5 @@
+import { fillCarnet, setCarnetConfig, validCarnet } from "../scheduler/carnet.ts";
+import { vaultPath } from "../obsidian/vault.ts";
 import { suggestionsFor } from "../core/suggestions.ts";
 import type { LoginEngine, Logins } from "../engines/login.ts";
 import { addThread, askDevTask, commentEntry, markComment, noteChangeRequest, noteDevTask, readThread, whoName } from "../dev/thread.ts";
@@ -718,6 +720,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
         model: a.model,
         effort: a.effort,
         precheck: a.precheck,
+        vaultAccord: a.vault_accord === 1,
+        readOnly: a.read_only === 1,
         thread: a.thread,
         // Les dernières exécutions : lancée (avec l'état de sa tâche), sautée, en échec.
         runs: store.automations.runs(a.id, 6).map((r) => ({
@@ -1654,6 +1658,20 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       throw new HttpError(404, "Introuvable");
     }
 
+    // Carnet d'évaluation des routines : quelle note, quels jours, quelles automatisations (src/scheduler/carnet.ts).
+    if (path === "/api/carnet") {
+      if (body.action === "stop") {
+        setCarnetConfig(store.db, null);
+        return json(res, 200, { ok: true });
+      }
+      const cfg = validCarnet(body.carnet, store.automations.list().map((a) => a.id));
+      if (typeof cfg === "string") throw new HttpError(400, cfg);
+      setCarnetConfig(store.db, cfg);
+      const root = vaultPath();
+      const written = root ? fillCarnet(store.db, root, cfg) : 0;
+      return json(res, 200, { ok: true, written });
+    }
+
     if (path === "/api/notify") {
       if (!opts.notify) throw new HttpError(409, "Réglages indisponibles");
       const r = opts.notify.set(body.prefs);
@@ -1774,6 +1792,8 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         model: typeof body.model === "string" && body.model.trim() ? body.model.trim() : null,
         effort: typeof body.effort === "string" && body.effort.trim() ? body.effort.trim() : null,
         precheck: typeof body.precheck === "string" && body.precheck.trim() ? body.precheck.trim() : null,
+        vaultAccord: body.vaultAccord === true,
+        readOnly: body.readOnly === true,
         thread: body.thread === "own" || body.thread === "calendar" ? body.thread : "main",
         enabled: body.enabled !== false,
       };
@@ -1796,6 +1816,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       if (!store.automations.get(id)) throw new HttpError(404, "Automatisation introuvable");
       if (body.action === "enable" || body.action === "disable") store.automations.setEnabled(id, body.action === "enable");
       else if (body.action === "delete") store.automations.remove(id);
+      else if (body.action === "vault-accord-on" || body.action === "vault-accord-off") store.automations.setVaultAccord(id, body.action === "vault-accord-on");
       else if (body.action === "thread") {
         if (body.thread !== "main" && body.thread !== "own" && body.thread !== "calendar") throw new HttpError(400, "Fil inconnu");
         try {

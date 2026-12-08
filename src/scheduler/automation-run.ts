@@ -83,6 +83,7 @@ export async function launchAutomation(hub: Hub, a: Automation, opts: { slot?: s
       runs.recordTask(a.id, id);
       runs.updateRun(runId, { task_id: id, phase: null });
     },
+    ...(a.read_only ? { access: "read" as const } : {}),
     ...(engine ? { engine } : {}),
     ...(engine && a.model ? { model: a.model } : {}),
     ...(engine && a.effort ? { effort: a.effort } : {}),

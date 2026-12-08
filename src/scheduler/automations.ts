@@ -33,6 +33,10 @@ export type Automation = {
   effort: string | null;
   /** Commande de pré-vérification : si elle échoue, l'occurrence est sautée (rien n'est consommé). */
   precheck: string | null;
+  /** 1 : chaque écriture du bloc Clark d'une fiche du coffre attend l'accord de Camille (vault_update_block). */
+  vault_accord: number;
+  /** 1 : la tâche tourne en lecture seule (comme le tour de veille) : toute écriture est refusée. */
+  read_only: number;
   /**
    * main : dans ta conversation ; own : dans son propre fil (le résultat t'est annoncé) ;
    * calendar : dans le calendrier, rien dans ta conversation (une veille, un point régulier).
@@ -163,6 +167,10 @@ export type AutomationInput = {
   model?: string | null;
   effort?: string | null;
   precheck?: string | null;
+  /** Accord de Camille avant chaque écriture dans le coffre, quel que soit le réglage « Accords ». */
+  vaultAccord?: boolean;
+  /** Lecture seule : rien ne peut être écrit, créé ni envoyé pendant la tâche. */
+  readOnly?: boolean;
   thread?: AutomationThread;
   /** false : créée en pause, pour la tester avec « Lancer maintenant » avant de l'activer. */
   enabled?: boolean;
@@ -230,6 +238,8 @@ export class Automations {
       ["precheck", "TEXT"],
       ["thread", "TEXT NOT NULL DEFAULT 'main'"],
       ["chat_id", "INTEGER"],
+      ["vault_accord", "INTEGER NOT NULL DEFAULT 0"],
+      ["read_only", "INTEGER NOT NULL DEFAULT 0"],
     ])
       if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE automations ADD COLUMN ${col} ${def}`);
     // Les automatisations d'avant gardent leur fil (5 000 000 + id) : leur contexte ne bouge pas.
@@ -297,7 +307,7 @@ export class Automations {
     const kind: AutomationKind = i.kind ?? (i.team ? "team" : "chat");
     const r = this.db
       .prepare(
-        "INSERT INTO automations (name, prompt, frequency, time, weekday, team, kind, project_id, engine, model, effort, precheck, thread, enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO automations (name, prompt, frequency, time, weekday, team, kind, project_id, engine, model, effort, precheck, thread, enabled, vault_accord, read_only) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         i.name.trim(),
@@ -314,6 +324,8 @@ export class Automations {
         i.precheck?.trim() || null,
         kind === "dev" ? "main" : (i.thread ?? "main"),
         i.enabled === false ? 0 : 1,
+        i.vaultAccord ? 1 : 0,
+        i.readOnly ? 1 : 0,
       );
     const id = Number(r.lastInsertRowid);
     this.db.prepare("UPDATE automations SET chat_id = ? WHERE id = ?").run(this.nextChat(), id);
@@ -335,6 +347,12 @@ export class Automations {
   }
 
   /** Où arrive le résultat : ta conversation, son propre fil, ou le calendrier. Pas pour une tâche dev. */
+  setVaultAccord(id: number, on: boolean): boolean {
+    const ok = this.db.prepare("UPDATE automations SET vault_accord = ? WHERE id = ?").run(on ? 1 : 0, id).changes > 0;
+    if (ok) this.changed();
+    return ok;
+  }
+
   setThread(id: number, thread: AutomationThread): boolean {
     if (!AUTOMATION_THREADS.includes(thread)) throw new Error("Fil inconnu");
     const a = this.get(id);
@@ -435,4 +453,22 @@ export class Automations {
     this.db.prepare("UPDATE automations SET last_task_id = ?, last_run_at = datetime('now') WHERE id = ?").run(taskId, id);
     this.changed();
   }
+}
+
+/**
+ * L'automatisation qui a lancé une tâche (ou la tâche de premier niveau d'une sous-tâche), ou null.
+ * Sert aux outils pour appliquer un réglage propre à l'automatisation (accord avant d'écrire dans le coffre).
+ */
+export function automationOfTask(db: DatabaseSync, taskId: number): Automation | null {
+  // Une base sans automatisations (tests, outils isolés) : aucune.
+  const tables = db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('automation_runs', 'automations', 'tasks')").get() as { n: number };
+  if (tables.n < 3) return null;
+  let id: number | null = taskId;
+  for (let depth = 0; id !== null && depth < 5; depth++) {
+    const a = db.prepare("SELECT a.* FROM automation_runs r JOIN automations a ON a.id = r.automation_id WHERE r.task_id = ? LIMIT 1").get(id) as Automation | undefined;
+    if (a) return a;
+    const t = db.prepare("SELECT parent_id FROM tasks WHERE id = ?").get(id) as { parent_id: number | null } | undefined;
+    id = t?.parent_id ?? null;
+  }
+  return null;
 }

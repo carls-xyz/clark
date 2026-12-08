@@ -260,11 +260,11 @@ test("bloc de fiche par les outils : vault_read donne l'empreinte, vault_update_
     assert.ok(empreinte, shown);
     const before = readFileSync(v.file);
     const ro = memoryTools(store, { taskId: () => 1, writeRefusal: () => "Refusé : lecture seule." });
-    assert.throws(() => ro.vault_update_block.run({ note: NOTE, content: "x", empreinte }), /lecture seule/);
+    await assert.rejects(async () => ro.vault_update_block.run({ note: NOTE, content: "x", empreinte }), /lecture seule/);
     assert.ok(readFileSync(v.file).equals(before), "lecture seule : note intacte");
     const rw = memoryTools(store, { taskId: () => 1, writeRefusal: () => null });
-    assert.match(rw.vault_update_block.run({ note: NOTE, content: "Par l'outil", empreinte }), /mis à jour/);
-    assert.match(rw.vault_update_block.run({ note: NOTE, content: "Encore", empreinte }), /Conflit/, "ancienne empreinte : conflit");
+    assert.match(await rw.vault_update_block.run({ note: NOTE, content: "Par l'outil", empreinte }), /mis à jour/);
+    assert.match(await rw.vault_update_block.run({ note: NOTE, content: "Encore", empreinte }), /Conflit/, "ancienne empreinte : conflit");
   } finally {
     if (saved === undefined) delete process.env.CLARK_OBSIDIAN_VAULT;
     else process.env.CLARK_OBSIDIAN_VAULT = saved;
