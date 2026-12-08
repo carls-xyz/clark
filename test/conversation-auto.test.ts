@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Config } from "../src/config.ts";
 import type { executeTask } from "../src/core/agent.ts";
-import { cleanTitle, Conversation, NEW_CONVERSATION_NOTE } from "../src/core/conversation.ts";
+import { cleanTitle, Conversation, FRESH_CONTEXT_NOTE } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
@@ -48,7 +48,7 @@ test("titre : nettoyé, une ligne, ni guillemets ni point final", () => {
   assert.equal(cleanTitle("x".repeat(90)), null);
 });
 
-test("longue pause : ton message suivant ouvre une nouvelle conversation, l'ancienne garde sa session", async () => {
+test("longue pause : une seule conversation, Clark y repart d'un contexte neuf sans rien effacer", async () => {
   const before = process.env.CLARK_NEW_CONVERSATION_HOURS;
   process.env.CLARK_NEW_CONVERSATION_HOURS = "4";
   try {
@@ -57,41 +57,44 @@ test("longue pause : ton message suivant ouvre une nouvelle conversation, l'anci
     const first = conversation.current(OWNER_CHAT);
     store.setSession(OWNER_CHAT, "session-1");
 
-    // Une heure plus tard : même conversation.
+    // Une heure plus tard : même session.
     age(conversation, store, 1);
     await hub.enqueue(OWNER_CHAT, "Et pour Banque du Nord ?", "chat", "web");
     assert.equal(conversation.current(OWNER_CHAT), first);
+    const notes = () => conversation.messagesOf(first).filter((m) => m.role === "system" && m.text === FRESH_CONTEXT_NOTE).length;
+    assert.equal(notes(), 0);
 
-    // Cinq heures de calme : nouvelle conversation, l'ancienne garde sa session.
+    // Cinq heures de calme : toujours la même conversation, une note, et la session d'agent fermée avant la demande.
     store.setSession(OWNER_CHAT, "session-1");
     age(conversation, store, 5);
     await hub.enqueue(OWNER_CHAT, "Autre chose : mon portfolio", "chat", "web");
-    const second = conversation.current(OWNER_CHAT);
-    assert.notEqual(second, first);
-    assert.equal(conversation.conversation(first)!.session_id, "session-1");
-    assert.deepEqual(
-      conversation.messagesOf(second).filter((m) => m.role !== "system" || m.text !== NEW_CONVERSATION_NOTE).map((m) => [m.role, m.text]),
-      [
-        ["user", "Autre chose : mon portfolio"],
-        ["clark", "Voici tes trois relances pour Studio Pixel."],
-      ],
-    );
-
-    // Une conversation rouverte n'est pas « calme depuis longtemps » : on y reste.
-    age(conversation, store, 10);
-    assert.ok(conversation.switchTo(OWNER_CHAT, first));
-    await hub.enqueue(OWNER_CHAT, "Je reprends les relances", "chat", "web");
-    assert.equal(conversation.current(OWNER_CHAT), first);
+    assert.equal(conversation.current(OWNER_CHAT), first, "pas de nouvelle conversation");
+    assert.equal(notes(), 1);
+    const texts = conversation.messagesOf(first).map((m) => m.text);
+    assert.ok(texts.includes("Prépare mes relances") && texts.includes("Autre chose : mon portfolio"), "rien n'est effacé du fil");
+    assert.ok(texts.indexOf(FRESH_CONTEXT_NOTE) < texts.indexOf("Autre chose : mon portfolio"), "la note précède la demande");
 
     // 0 : jamais.
     process.env.CLARK_NEW_CONVERSATION_HOURS = "0";
+    store.setSession(OWNER_CHAT, "session-2");
     age(conversation, store, 50);
     await hub.enqueue(OWNER_CHAT, "Toujours là ?", "chat", "web");
-    assert.equal(conversation.current(OWNER_CHAT), first);
+    assert.equal(notes(), 1);
   } finally {
     if (before === undefined) delete process.env.CLARK_NEW_CONVERSATION_HOURS;
     else process.env.CLARK_NEW_CONVERSATION_HOURS = before;
   }
+});
+
+test("« /nouveau » et la page : contexte neuf dans la même conversation, pas de nouvelle conversation", async () => {
+  const { store, conversation, hub } = setup();
+  await hub.enqueue(OWNER_CHAT, "Bonjour", "chat", "web");
+  const first = conversation.current(OWNER_CHAT);
+  store.setSession(OWNER_CHAT, "session-1");
+  hub.freshContext(OWNER_CHAT);
+  assert.equal(conversation.current(OWNER_CHAT), first);
+  assert.equal(store.getSession(OWNER_CHAT), null);
+  assert.equal(conversation.messagesOf(first).at(-1)?.text, FRESH_CONTEXT_NOTE);
 });
 
 test("titre : trouvé par Clark après sa première réponse, jamais à la place du tien", async () => {

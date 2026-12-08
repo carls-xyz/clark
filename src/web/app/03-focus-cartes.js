@@ -48,20 +48,14 @@ function crumbHtml(from, title, { tip = title, extra = "" } = {}) {
   return `<span class="crumb">${from ? `<span class="crumb-from">${esc(from)}</span><span class="crumb-sep" aria-hidden="true">/</span>` : ""}${head}${extra}</span>`;
 }
 
-/** En-tête de la conversation : « dossier ou interlocuteur / sujet », et le modèle propre à la conversation s'il y en a un. */
+/** En-tête de la conversation : « Clark », et le modèle propre à la conversation s'il y en a un. */
 function renderChatHead(agent, title, conv = null) {
   const who = contactOf(agent);
   // Un modèle propre à la conversation (choisi en l'ouvrant) : dit dans l'en-tête, le sélecteur de la barre ne vaut pas pour elle.
   const own = conv?.engine ? `${ENGINE_NAMES[conv.engine] ?? conv.engine}${conv.model ? ` · ${(state.engines ?? []).find((e) => e.name === conv.engine)?.models?.find((m) => m.id === conv.model)?.name ?? conv.model}` : ""}` : "";
   const model = own ? `<span class="crumb-model" title="Modèle de cette conversation">${esc(own)}</span>` : "";
-  $("#t-chat").innerHTML = title
-    ? crumbHtml(conv?.folder || who.name, title, { tip: conv?.goal ? `Objectif : ${conv.goal}` : title, extra: model })
-    : crumbHtml("", who.name, { extra: model });
-  const btn = $("#head-new");
-  btn.hidden = !agent;
-  btn.dataset.agent = agent ?? "";
-  btn.setAttribute("aria-label", `Nouvelle conversation avec ${who.name}`);
-  btn.title = `Nouvelle conversation avec ${who.name}`;
+  // Une seule conversation : l'en-tête dit à qui tu parles ; une ancienne conversation relue garde son titre.
+  $("#t-chat").innerHTML = pastId && title ? crumbHtml(who.name, title, { extra: model }) : crumbHtml("", who.name, { extra: model });
   if ($("#mode").value === "chat") input.placeholder = `Écrire à ${who.name}`;
 }
 

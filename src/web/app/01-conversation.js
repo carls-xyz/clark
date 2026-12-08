@@ -1,32 +1,11 @@
 // ── Fil de la conversation ──────────────────────────────────────────────
 
-/** « Sous-conversation » : repartir de ce message dans une conversation à part, sans encombrer celle-ci. */
-function branchButton(m) {
-  return m.id > 0 ? `<button type="button" class="listen msg-branch" data-branch="${m.id}" title="Ouvrir une sous-conversation à partir de ce message">Sous-conversation</button>` : "";
-}
-
 /** En tête d'une sous-conversation : d'où elle part. */
 function branchOrigin() {
   const b = state.branch;
   if (!b) return "";
   return `<div class="past-banner branch-origin" role="note"><span>Sous-conversation de <a href="#conversation/${b.conversationId}">« ${esc(b.title)} »</a>, à partir ${b.role === "user" ? "de ton message" : "de ce message de Clark"} :</span><blockquote class="prose">${md(b.text)}</blockquote></div>`;
 }
-
-// Ouvrir une sous-conversation depuis un message (fil ouvert ou conversation passée).
-document.addEventListener("click", async (e) => {
-  const b = e.target.closest?.("[data-branch]");
-  if (!b) return;
-  b.disabled = true;
-  try {
-    await post("/api/conversations/branch", { messageId: Number(b.dataset.branch) });
-    location.hash = "#conversation";
-    input.focus();
-  } catch (err) {
-    b.disabled = false;
-    sendError.textContent = err.message;
-    sendError.hidden = false;
-  }
-});
 
 /**
  * Réponses proposées par Clark sous son dernier message (le serveur ne les sert que là, et plus après ta réponse).
@@ -48,7 +27,7 @@ function renderMessage(m, cont = false) {
     const shots = [];
     const text = m.text.replace(/\n?Image jointe : \S*\/images\/(colle-\d{8}-\d{6}-[0-9a-f]{6}\.(?:png|jpg|gif|webp))/g, (_, name) => (shots.push(name), "")).trim();
     const gallery = shots.length ? `<div class="msg-images">${shots.map((n) => `<a href="/api/images/${n}" target="_blank" rel="noopener"><img src="/api/images/${n}" alt="Image jointe" loading="lazy" /></a>`).join("")}</div>` : "";
-    return `<div class="msg user${fresh}">${text ? `<div class="bubble">${esc(text)}</div>` : ""}${gallery}<div class="meta">${time(d)}${via}${branchButton(m)}</div></div>`;
+    return `<div class="msg user${fresh}">${text ? `<div class="bubble">${esc(text)}</div>` : ""}${gallery}<div class="meta">${time(d)}${via}</div></div>`;
   }
   if (m.role === "clark") {
     const v = state.voice;
@@ -60,7 +39,7 @@ function renderMessage(m, cont = false) {
     // Dans « Toute l'équipe », chaque réponse est signée par son agent.
     const author = m.agent ?? threadAgent;
     const who = contactOf(author);
-    return `<article class="msg clark${cont ? " cont" : ""}${fresh}"><span class="msg-avatar" aria-hidden="true">${cont ? "" : sprite(agentRole(author), { size: 26 })}</span><div class="msg-body"><div class="meta"><span class="msg-name">${esc(who.name)}</span><time datetime="${d.toISOString()}">${time(d)}</time>${listen}${branchButton(m)}</div><div class="prose">${md(m.text)}</div>${suggestionButtons(m)}</div></article>`;
+    return `<article class="msg clark${cont ? " cont" : ""}${fresh}"><span class="msg-avatar" aria-hidden="true">${cont ? "" : sprite(agentRole(author), { size: 26 })}</span><div class="msg-body"><div class="meta"><span class="msg-name">${esc(who.name)}</span><time datetime="${d.toISOString()}">${time(d)}</time>${listen}</div><div class="prose">${md(m.text)}</div>${suggestionButtons(m)}</div></article>`;
   }
   return `<div class="log${fresh}" title="${time(d)}"><span class="body">${esc(m.text)}</span></div>`;
 }
