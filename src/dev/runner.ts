@@ -464,13 +464,34 @@ export function cancelWaitingTurn(hub: Hub, id: number): boolean {
 const setAside = new Set<number>();
 export const setAsideDevTask = (id: number) => void setAside.add(id);
 
+/**
+ * Tâches dont un tour est en route (en attente d'une place ou chez l'agent). Un seul tour à la fois par
+ * tâche : deux tours qui se chevauchent écrivent dans la même copie, et la fin du premier jugeait le
+ * second, encore en cours (« l'agent n'a pas fini » alors qu'il travaillait).
+ */
+const inFlight = new Set<number>();
+
+/** Un tour de l'agent est-il en route pour cette tâche (dans ce processus, ou dans le journal) ? */
+export function turnRunning(hub: Hub, id: number): boolean {
+  return inFlight.has(id) || hub.deps.journal.unfinished().some((x) => x.label === `${DEV_LABEL_PREFIX}${id}`);
+}
+export const BUSY_REFUSAL = "L'agent travaille encore sur cette tâche : attends la fin de son tour, ou arrête-le, avant de le relancer.";
+
 /** Un tour de l'agent dans la copie, puis le diff : la tâche passe en relecture. */
 export async function runTurn(hub: Hub, id: number, prompt: string, images: string[] = [], opts: { access?: Access } = {}) {
   const { store } = hub.deps;
+  // Filet de sécurité : un second tour pendant qu'un autre est en route n'est pas lancé (les boutons le
+  // refusent déjà avec un message ; ici, rien ne doit passer, même par un autre chemin).
+  if (turnRunning(hub, id)) {
+    console.warn(`[clark] tâche dev #${id} : un tour est déjà en route, le nouveau n'est pas lancé`);
+    return;
+  }
+  inFlight.add(id);
   // Noté avant d'attendre une place : coupé pendant l'attente, le tour est relancé au démarrage
   // au lieu de passer pour fini avec le résultat du tour d'avant.
   store.dev.update(id, { pending_turn: JSON.stringify({ prompt, images, ...(opts.access ? { access: opts.access } : {}) }) });
   if (!(await slot(hub, id))) {
+    inFlight.delete(id);
     // Arrêtée avant de commencer : une version déjà faite redevient à relire, sinon la tâche est arrêtée.
     const t = store.dev.get(id)!;
     store.dev.unmarkCommentsSent(id, t.rounds + 1);
@@ -481,6 +502,7 @@ export async function runTurn(hub: Hub, id: number, prompt: string, images: stri
     });
     return;
   }
+  let runId: number | undefined;
   try {
     if (setAside.delete(id)) {
       store.dev.update(id, { status: "failed", error: "Laissée de côté : l'autre version a été gardée.", pending_turn: null });
@@ -497,7 +519,10 @@ export async function runTurn(hub: Hub, id: number, prompt: string, images: stri
     const messages = takePendingMessages(hub, id);
     const full = [t.agent_note, messages, prompt].filter(Boolean).join("\n\n");
     await hub.enqueue(devChat(id), full, label, label, {
-      onCreated: () => store.dev.update(id, { pending_turn: null }),
+      onCreated: (taskId) => {
+        runId = taskId;
+        store.dev.update(id, { pending_turn: null });
+      },
       ...(t.engine === "claude" || t.engine === "codex" ? { engine: t.engine } : {}),
       ...(t.model ? { model: t.model } : {}),
       ...(t.effort ? { effort: t.effort } : {}),
@@ -507,8 +532,10 @@ export async function runTurn(hub: Hub, id: number, prompt: string, images: stri
     });
   } finally {
     release();
+    // Libéré avant collect : collect enchaîne parfois le tour suivant (relance, correction, binôme).
+    inFlight.delete(id);
   }
-  await collect(hub, id);
+  await collect(hub, id, runId);
 }
 
 /** Pilote automatique : s'il est choisi pour cette tâche (ou son groupe), il prend la main ; true si oui. */
@@ -527,11 +554,14 @@ export const continuePrompt = (n: number) =>
   `Tu as atteint la limite d'étapes de ce tour (relance ${n} sur ${AUTO_CONTINUES}). Reprends exactement où tu en étais : relis rapidement ce que tu as déjà changé dans la copie, termine la consigne, lance les tests et le build s'il y en a, puis termine comme d'habitude (résumé, puis la ligne « BILAN : … »). Mêmes règles : seulement cette copie, pas de git, pas de réseau.`;
 
 /** Après un tour : le diff, et l'état de la tâche selon la façon dont le tour s'est terminé. */
-export async function collect(hub: Hub, id: number) {
+export async function collect(hub: Hub, id: number, runId?: number) {
   const { store, journal } = hub.deps;
   const t = store.dev.get(id);
   if (!t || t.status !== "working") return;
   const run = journal.lastByLabel(`${DEV_LABEL_PREFIX}${id}`);
+  // Le tour juge seulement son propre résultat. Si un tour plus récent existe (lancé pendant celui-ci),
+  // c'est à lui de conclure : sinon un tour encore en cours, sans résultat, passait pour « pas fini ».
+  if (runId !== undefined && run && run.id !== runId) return;
   let diff: Diff | null = null;
   // Copie sans point de départ (préparation interrompue) : pas de diff possible, et on le dit clairement.
   if (!t.base_commit) {
@@ -730,6 +760,9 @@ export function retouchDevTask(hub: Hub, id: number, instruction: string, design
   if (readDuo(t)?.phase === "question") return duoAnswer(hub, id, instruction, duoDeps) ? "done" : "already";
   // Une retouche suppose une copie prête : sans point de départ, il faut la recréer (« Reprendre »).
   if (!t.base_commit) return { error: "La copie de cette tâche n'a jamais été préparée : utilise « Reprendre », qui la recrée et relance la consigne." };
+  // Affichée arrêtée ou à relire alors qu'un tour est encore chez l'agent : on ne lance pas un second tour
+  // par-dessus (une tâche « en cours » répond déjà « already » plus bas).
+  if ((t.status === "review" || t.status === "failed") && turnRunning(hub, id)) return { error: BUSY_REFUSAL };
   // L'agent n'a encore jamais tourné sur cette tâche : sa consigne d'origine passe avec la retouche.
   const p = store.dev.project(t.project_id);
   const never = !hub.deps.journal.lastByLabel(`${DEV_LABEL_PREFIX}${id}`);
