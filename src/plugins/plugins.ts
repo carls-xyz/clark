@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { paths } from "../config.ts";
 import type { McpInput, McpServers } from "../mcp/servers.ts";
 import { validateMcp } from "../mcp/servers.ts";
+import { disconnectOAuth } from "../mcp/oauth.ts";
 import { frontmatter } from "../skills/library.ts";
 import { pluginsDir, readIndex, writeIndex, type InstalledPlugin } from "./index-file.ts";
 
@@ -523,6 +524,8 @@ export class Plugins {
     if (!list.some((x) => x.name === name) || !NAME.test(name)) return false;
     writeIndex(list.filter((x) => x.name !== name));
     rmSync(join(pluginsDir(), name), { recursive: true, force: true });
+    // Ses connexions OAuth partent avec lui (une mise à jour, elle, les garde).
+    for (const m of this.mcp.list().filter((m) => m.plugin === name)) disconnectOAuth(m.name);
     this.mcp.removePlugin(name);
     this.changed();
     return true;

@@ -5,6 +5,7 @@ import { extname } from "node:path";
 import { query, type EffortLevel, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { reportClaudeLimit } from "../engines/claude-probe.ts";
 import { claudeMcpConfig } from "../mcp/servers.ts";
+import { refreshOAuthTokens } from "../mcp/oauth.ts";
 import { claudeSandbox, sharedReadPaths } from "../engines/sandbox.ts";
 import type { Config } from "../config.ts";
 import { paths } from "../config.ts";
@@ -204,6 +205,8 @@ ${spent.toFixed(2)} $ dépensés ce mois (plafond ${perMonth} $, Réglages › D
     const input = inputChannel(firstMessage(opts.prompt, opts.images));
     // Seule la tâche de premier niveau reçoit les messages de l'utilisateur (pas un agent d'équipe).
     const offSteer = task.parent_id === null ? onSteer(taskId, async (text) => input.push(text)) : () => {};
+    // Jetons OAuth des serveurs MCP en ligne : rafraîchis s'ils expirent bientôt, avant de les donner au moteur.
+    await refreshOAuthTokens(store.mcp.enabled());
     try {
       const run = (deps.query ?? query)({
         prompt: input.stream,

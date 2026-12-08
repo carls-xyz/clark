@@ -77,6 +77,7 @@ import { DEV_REVIEW_PREFIX, devChat, devOfChat, devOfLabel, devPlanOfLabel, last
 import type { Store } from "../memory/store.ts";
 import type { DevTask } from "../dev/store.ts";
 import { probeMcp } from "../mcp/probe.ts";
+import { disconnectOAuth, finishOAuth, oauthStatus, startOAuth, usesOAuth } from "../mcp/oauth.ts";
 import { controlGoal, createGoal } from "../scheduler/goals.ts";
 import { submitRequest } from "../core/submit.ts";
 import { deleteCommand, listCommands, listSkills, saveCommand, validateCommand, type CommandMode } from "../skills/library.ts";
@@ -622,6 +623,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       trust: m.trust,
       enabled: m.enabled,
       check: m.check,
+      // Serveur en ligne sans jeton dans .env : connexion OAuth (Connecter / Déconnecter).
+      oauth: usesOAuth(m) ? oauthStatus(m) : null,
     })),
     // Variables réglables depuis l'interface (Connexions, Moteurs) : renseignées ou non, jamais un secret.
     env: envView(mcpVarNames(store)),
@@ -1045,6 +1048,28 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
           res.end(page("Clark est connecté", `Gmail et Google Agenda${email ? ` (${email.replace(/[<>&"]/g, "")})` : ""} sont branchés. Tu peux fermer cet onglet.`));
         } catch (err) {
           res.end(page("Connexion refusée", (err instanceof Error ? err.message : String(err)).replace(/[<>&"]/g, "")));
+        }
+        return;
+      }
+      // Retour d'un serveur MCP après « Connecter » : les jetons sont gardés dans data/mcp-oauth/, puis une page simple.
+      if (path === "/oauth/mcp") {
+        const page = (title: string, text: string) =>
+          `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:16px -apple-system,system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 16px"><h1 style="font-size:20px">${title}</h1><p>${text}</p>`;
+        const clean = (t: string) => t.replace(/[<>&"]/g, "");
+        res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": "text/html; charset=utf-8" });
+        const denied = url.searchParams.get("error");
+        if (denied) {
+          res.end(page("Connexion annulée", `Le service a répondu : ${clean(url.searchParams.get("error_description") || denied)}. Ferme cet onglet et relance « Connecter » dans Réglages › Connexions.`));
+          return;
+        }
+        try {
+          const name = await finishOAuth(url.searchParams.get("state"), url.searchParams.get("code"));
+          hub.touch();
+          const s = store.mcp.list().find((m) => m.name === name);
+          if (s) void probeMcp(s).then((c) => store.mcp.recordCheck(s.id, c));
+          res.end(page("Clark est connecté", `Le serveur MCP « ${clean(name)} » est branché. Tu peux fermer cet onglet.`));
+        } catch (err) {
+          res.end(page("Connexion refusée", clean(err instanceof Error ? err.message : String(err))));
         }
         return;
       }
@@ -2193,9 +2218,27 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         store.mcp.recordCheck(id, check);
         return json(res, 200, { ok: check.ok, error: check.error });
       }
+      // Connexion OAuth : sur ce Mac seulement (le service revient sur 127.0.0.1), jamais depuis le téléphone.
+      if (body.action === "oauth-login" || body.action === "oauth-logout") {
+        if (cameFromAfar(req.headers, access)) throw new HttpError(403, "À faire depuis le Mac où tourne Clark.");
+        if (!usesOAuth(server)) throw new HttpError(400, "Ce serveur passe par un jeton dans .env, pas par une connexion.");
+        if (body.action === "oauth-logout") {
+          disconnectOAuth(server.name);
+          hub.touch();
+          return json(res, 200, { ok: true });
+        }
+        try {
+          const r = await startOAuth(server, `http://127.0.0.1:${opts.port}/oauth/mcp`);
+          return json(res, 200, { url: r.url });
+        } catch (err) {
+          throw new HttpError(409, `Connexion impossible : ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
       if (body.action === "enable" || body.action === "disable") store.mcp.setEnabled(id, body.action === "enable");
-      else if (body.action === "trust-read" || body.action === "trust-ask") store.mcp.setTrust(id, body.action === "trust-read" ? "read" : "ask");
-      else if (body.action === "delete") store.mcp.remove(id);
+      else if (body.action === "delete") {
+        store.mcp.remove(id);
+        disconnectOAuth(server.name);
+      } else if (body.action === "trust-read" || body.action === "trust-ask") store.mcp.setTrust(id, body.action === "trust-read" ? "read" : "ask");
       else throw new HttpError(400, "Action inconnue");
       return json(res, 200, { ok: true });
     }
