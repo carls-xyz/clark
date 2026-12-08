@@ -59,7 +59,7 @@ const STATUS: Record<string, string> = { done: "terminée", failed: "en échec",
 export function carnetBlock(db: DatabaseSync, r: CarnetRoutine, day: string, now = new Date()): string {
   const runs = db
     .prepare("SELECT * FROM automation_runs WHERE automation_id = ? AND manual = 0 AND slot LIKE ? ORDER BY id")
-    .all(r.automationId, `${day}T%`) as { id: number; status: string; note: string | null; task_id: number | null; created_at: string }[];
+    .all(r.automationId, `${day}T%`) as { id: number; status: string; phase: string | null; note: string | null; task_id: number | null; created_at: string }[];
   const today = parisParts(now).date;
   const lines: string[] = [];
   if (!runs.length) {
@@ -70,6 +70,10 @@ export function carnetBlock(db: DatabaseSync, r: CarnetRoutine, day: string, now
   }
   for (const run of runs) {
     const task = run.task_id ? (db.prepare("SELECT id, status, result, created_at FROM tasks WHERE id = ?").get(run.task_id) as { id: number; status: string; result: string | null; created_at: string } | undefined) : undefined;
+    if (!task && run.phase === "waiting" && run.status === "started") {
+      lines.push(`- Déclenchement observé à ${parisTime(run.created_at)}, en attente de la routine précédente (une à la fois).`);
+      continue;
+    }
     if (!task) {
       lines.push(`- Déclenchement observé à ${parisTime(run.created_at)}, ${run.status === "skipped" ? "sauté" : "sans tâche"}${run.note ? ` : ${run.note}` : ""}.`);
       continue;
