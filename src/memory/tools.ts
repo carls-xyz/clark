@@ -8,6 +8,7 @@ import { readVaultNote, vaultPath, writeVaultNote } from "../obsidian/vault.ts";
 import { fingerprintOf, readProjectBlock, updateProjectBlock } from "../obsidian/project-block.ts";
 import { searchVaultSmart } from "../obsidian/search.ts";
 import { semanticOf } from "./semantic.ts";
+import { recallBoth } from "./control-checks.ts";
 import type { SemanticSearch } from "./remote-semantic.ts";
 import { INITIATIVE_CATEGORIES, type InitiativeCategory } from "../core/initiatives.ts";
 
@@ -258,19 +259,9 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         "Cherche dans la mémoire longue (souvenirs confirmés et encore valides, avec leur source). À utiliser avant de répondre dès qu'une question touche à la vie, aux projets, aux préférences ou aux contacts de Charles. Requête en mots-clés.",
       shape: { query: z.string().min(1), limit: z.number().int().min(1).max(20).optional() },
       async run({ query, limit }: { query: string; limit?: number }) {
-        const n = limit ?? 8;
-        const rows = store.recall(query, n);
-        // Par le sens aussi : « mon site perso » retrouve le souvenir sur le portfolio.
-        const sense = await searchBySense(query, { kind: "memory", limit: n }).catch(() => []);
-        for (const h of sense) {
-          if (rows.length >= n + 4) break;
-          const id = Number(h.ref.slice(7));
-          if (rows.some((r) => r.id === id)) continue;
-          const m = store.get(id);
-          // Comme la recherche par mots : un souvenir expiré (le jour d'expiration compte encore) n'est plus rendu.
-          const today = new Date().toLocaleDateString("en-CA");
-          if (m && !m.archived && m.status === "confirmed" && (!m.expires_at || m.expires_at.slice(0, 10) >= today)) rows.push(m);
-        }
+        // Par les mots, puis par le sens : « mon site perso » retrouve le souvenir sur le portfolio.
+        // La même recherche sert aux requêtes de contrôle de la mémoire (control-checks.ts).
+        const { rows } = await recallBoth(store, query, limit ?? 8, searchBySense);
         return rows.length ? formatMemories(rows) : "Aucun souvenir confirmé trouvé.";
       },
     },
