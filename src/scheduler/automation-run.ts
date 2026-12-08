@@ -39,14 +39,62 @@ export function runPrecheck(command: string, cwd: string, timeoutMs = 60_000): P
  * la pré-vérification d'abord, puis selon son type un message, l'équipe ou une tâche dev.
  * Chaque exécution est notée (lancée, sautée, en échec). Renvoie l'id de l'exécution.
  */
+/**
+ * Une routine à la fois, comme les « routines réveillées une par une » d'Emilien : deux routines à la même
+ * heure (ou un « Lancer maintenant » pendant une autre) se marchaient dessus, et l'une perdait ses outils.
+ * Chaque routine attend la fin de la précédente, 15 minutes au plus (une routine qui attend ton accord
+ * ne bloque pas les suivantes des heures). Les tâches de code ont leur propre file : elles ne retiennent rien.
+ */
+export const ROUTINE_TURN_MAX_MS = 15 * 60_000;
+let turn: Promise<void> = Promise.resolve();
+
+/** Réserve le prochain tour : la promesse rendue s'ouvre quand le précédent est fini ; release le libère. */
+export function nextRoutineTurn(maxMs = ROUTINE_TURN_MAX_MS): { ready: Promise<void>; release: () => void } {
+  const before = turn;
+  let open!: () => void;
+  const mine = new Promise<void>((r) => (open = r));
+  turn = before.then(() => mine);
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    clearTimeout(cap);
+    open();
+  };
+  let cap: ReturnType<typeof setTimeout> | undefined;
+  // Le délai court à partir du moment où c'est son tour, pas pendant qu'elle attend.
+  const ready = before.then(() => {
+    cap = setTimeout(release, maxMs);
+    cap.unref?.();
+  });
+  return { ready, release };
+}
+
 export async function launchAutomation(hub: Hub, a: Automation, opts: { slot?: string | null; manual?: boolean } = {}): Promise<number> {
+  const { store } = hub.deps;
+  const runs = store.automations;
+  const slot = nextRoutineTurn();
+  // Notée tout de suite, « en attente » : un arrêt de Clark pendant l'attente se voit au redémarrage, et
+  // l'occurrence est relancée si elle est encore dans les temps (recoverInterrupted).
+  const runId = runs.startRun(a.id, opts.slot ?? null, opts.manual === true, "waiting");
+  await slot.ready;
+  try {
+    return await launchNow(hub, a, runId, slot.release);
+  } catch (err) {
+    slot.release();
+    throw err;
+  }
+}
+
+async function launchNow(hub: Hub, a: Automation, runId: number, release: () => void): Promise<number> {
   const { store, journal } = hub.deps;
   const runs = store.automations;
   // La phase dit où en est le lancement : un arrêt de Clark avant la tâche se voit au redémarrage (recoverInterrupted).
-  const runId = runs.startRun(a.id, opts.slot ?? null, opts.manual === true, a.precheck ? "precheck" : "launching");
+  runs.updateRun(runId, { phase: a.precheck ? "precheck" : "launching" });
   const project = a.kind === "dev" && a.project_id ? store.dev.project(a.project_id) : undefined;
   if (a.kind === "dev" && !project) {
     runs.updateRun(runId, { status: "failed", phase: null, note: "Projet introuvable (retiré ?)." });
+    release();
     return runId;
   }
 
@@ -54,6 +102,7 @@ export async function launchAutomation(hub: Hub, a: Automation, opts: { slot?: s
     const check = await runPrecheck(a.precheck, project?.path ?? paths.workspace);
     if (!check.ok) {
       runs.updateRun(runId, { status: "skipped", phase: null, note: `Pré-vérification : ${check.code === null ? "pas aboutie" : `code ${check.code}`}${check.output ? ` — ${short(check.output.split("\n").at(-1) ?? "", 200)}` : ""}` });
+      release();
       return runId;
     }
     runs.updateRun(runId, { phase: "launching" });
@@ -61,6 +110,8 @@ export async function launchAutomation(hub: Hub, a: Automation, opts: { slot?: s
 
   const engine = a.engine === "claude" || a.engine === "codex" ? (a.engine as EngineName) : null;
   if (a.kind === "dev") {
+    // Une tâche de code a sa propre file d'attente : la routine suivante n'a pas à l'attendre.
+    release();
     const r = startDevTask(hub, { projectId: project!.id, instruction: a.prompt, title: `${a.name} (automatisation)`, engine });
     if (!r.ok) {
       runs.updateRun(runId, { status: "failed", phase: null, note: r.error });
@@ -88,6 +139,8 @@ export async function launchAutomation(hub: Hub, a: Automation, opts: { slot?: s
     ...(engine && a.model ? { model: a.model } : {}),
     ...(engine && a.effort ? { effort: a.effort } : {}),
   });
+  // La routine suivante démarre quand celle-ci a fini (ou au bout du délai).
+  void done.then(release, release);
   // Le passage garde son vrai statut : une tâche finie en échec n'est pas « lancée » pour toujours.
   void done.then(() => {
     const t = taskId ? journal.get(taskId) : undefined;
