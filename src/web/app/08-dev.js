@@ -866,25 +866,10 @@ function renderDevProgress(t) {
 
 /**
  * Tâche à trancher (prête ou arrêtée) : en haut, ce qu'il faut pour décider (ce que l'agent a fait,
- * les chiffres, ce qui bloque, les actions) ; dessous, le détail rangé en onglets.
+ * ce qui bloque, les actions) ; dessous, le détail rangé en onglets. Les chiffres (fichiers, tests,
+ * relecture) sont dans le panneau de droite.
  */
 function renderDevOpen(t, { files, tests, project, testBlock }) {
-  const reviewer = ENGINE_NAMES[t.reviewer] ?? t.reviewer;
-  const facts = [
-    files.length ? `<span>${files.length} fichier${files.length > 1 ? "s" : ""} <span class="d-add">+${t.diff.added}</span> <span class="d-del">−${t.diff.removed}</span></span>` : `<span>Aucun fichier changé</span>`,
-    tests?.running ? `<span>Tests en cours…</span>` : tests ? `<span class="${tests.ok ? "" : "fact-bad"}">Tests ${tests.ok ? "réussis" : "en échec"}</span>` : project?.test ? `<span class="quiet">Tests pas encore lancés</span>` : "",
-    !t.reviewer
-      ? ""
-      : t.reviewing
-        ? `<span>${esc(reviewer)} relit</span>`
-        : t.reviewState === "approved"
-          ? `<span>Approuvée par ${esc(reviewer)}</span>`
-          : t.reviewState === "disagree"
-            ? `<span class="fact-bad">Désaccord avec ${esc(reviewer)}</span>`
-            : t.reviewState === "skipped"
-              ? `<span>Relecture de ${esc(reviewer)} non aboutie</span>`
-              : "",
-  ].filter(Boolean);
   // Ce qui attend une réponse (question du binôme, accord, désaccord) est dans la discussion, après le dernier
   // message (devRequest) ; en haut ne reste que la raison d'un arrêt.
   const decide = devRequest(t) || !t.error ? "" : `<p class="goal-reason">${esc(t.error)}</p>`;
@@ -915,21 +900,14 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
                   .join("")}</ul>
                 <details class="goal-log dev-diff" data-dev-diff><summary>Voir le diff (+${t.diff.added} −${t.diff.removed})</summary>${devPatches.get(t.id)?.rounds === patchKey(t) ? renderPatch(devPatches.get(t.id).patch, t) : `<p class="quiet">Chargement du diff…</p>`}</details>${testBlock}`
               : `<p class="quiet">Aucun fichier changé.</p>${testBlock}`;
-  const context = [sideLabel(t), `${t.rounds} tour${t.rounds > 1 ? "s" : ""}`, t.branch, `#${t.id}${t.attempts > 1 ? `, tentative ${t.attempts}` : ""}`].filter(Boolean).map(esc).join(" · ");
+  // Projet, état, agent, branche, modifications et tests sont dans le panneau de droite (40-panneau-tache.js).
   return `<div class="dev-task dev-open" data-dev="${t.id}" data-status="${t.status}">
-    <div class="goal-head">
-      <span class="kind-line">${esc(t.project)}</span>
-      ${t.autopilot ? `<span class="tag" title="Clark accepte seul si les tests sont verts, puis ouvre la PR">pilote auto</span>` : ""}
-      <span class="tag dev-${t.status}">${devStatus[t.status] ?? t.status}</span>
-    </div>
     ${renderDevProgress(t)}
-    <p class="dev-context">${context}</p>
     ${devOriginNotes(t)}
     <section class="card dev-decision" aria-label="Décision">
       ${missionSummary(t)}
       ${/* Binôme encore à l'étape du plan : son dernier texte est une étape interne (« ACCORD »), pas un résumé. */ ""}
       ${t.summary && !(t.error && t.error.includes(t.summary.trim())) && !["plan", "plan2", "merge", "validate", "question"].includes(t.duo?.phase) ? `<p class="dev-decision-label">Ce que l'agent a fait</p><p class="dev-gist">${esc(devGist(t.summary))}</p>` : ""}
-      <p class="dev-facts">${facts.join("")}</p>
       ${devSetupBlock(t)}
       ${decide ? `<div class="dev-decide" role="status"><p class="dev-decision-label">À trancher</p>${decide}</div>` : ""}
       <div class="card-actions">
@@ -967,11 +945,14 @@ function renderDevTask(t, nested = false) {
         : "";
   if (open && !nested) return renderDevOpen(t, { files, tests, project, testBlock: testBlock + devPreviewBlock(t) });
   return `<div class="card dev-task${nested ? " nested" : ""}" data-dev="${t.id}" data-status="${t.status}">
-    <div class="goal-head">
-      <span class="kind-line">${esc(nested ? `Sous-tâche · ${sideLabel(t)}` : `${t.project} · ${sideLabel(t)}`)}</span>
-      ${t.autopilot && !nested ? `<span class="tag" title="Clark accepte seul si les tests sont verts, puis ouvre la PR">pilote auto</span>` : ""}
+    ${
+      nested
+        ? `<div class="goal-head">
+      <span class="kind-line">${esc(`Sous-tâche · ${sideLabel(t)}`)}</span>
       <span class="tag dev-${t.status}">${t.status === "working" ? `${sprite("clark", { walking: true, size: 14 })}` : ""}${devStatus[t.status] ?? t.status}</span>
-    </div>
+    </div>`
+        : ""
+    }
     ${nested ? `<p class="card-title">${esc(t.title)}</p>` : ""}
     ${renderDevProgress(t)}
     ${nested ? renderDevAsks(t) : ""}
