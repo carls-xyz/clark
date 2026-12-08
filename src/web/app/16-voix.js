@@ -214,7 +214,7 @@ function renderComparePairs() {
 }
 
 let projectsKey = "";
-/** La dernière option du choix du projet : ajouter un dépôt sur place (34-nouvelle-conversation.js). */
+/** La dernière option du choix du projet : ajouter un dépôt sur place (34-nouveau-projet.js). */
 const NEW_PROJECT = "__nouveau-projet";
 function renderProjectOptions() {
   const projects = state.dev?.projects ?? [];
@@ -223,7 +223,7 @@ function renderProjectOptions() {
   projectsKey = key;
   const select = $("#dev-project");
   const current = select.value;
-  // En dernier, « Nouveau projet… » : ajouter un dépôt sans quitter la conversation (34-nouvelle-conversation.js).
+  // En dernier, « Nouveau projet… » : ajouter un dépôt sans quitter la conversation (34-nouveau-projet.js).
   select.innerHTML = `${projects.length ? projects.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("") : `<option value="">Aucun projet</option>`}<option value="${NEW_PROJECT}">Nouveau projet…</option>`;
   if (projects.some((p) => String(p.id) === current)) select.value = current;
   renderComparePairs();
