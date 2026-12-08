@@ -25,6 +25,7 @@ import type { Config } from "../src/config.ts";
 import { executeTask } from "../src/core/agent.ts";
 import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
+import { checkClaudeAuth, CLAUDE_LOGIN_COMMAND, setClaudeAuth, type ClaudeAuth } from "../src/engines/claude-auth.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
 
@@ -94,7 +95,9 @@ export function enregistrer(moteur: typeof query, into: Enregistrement[]): typeo
         } else if (msg.type === "user" && Array.isArray(msg.message.content)) {
           for (const b of msg.message.content) if (b.type === "tool_result") rec.evenements.push({ type: "resultat-outil", id: b.tool_use_id, texte: texteDe(b.content), erreur: b.is_error === true });
         } else if (msg.type === "result") {
-          rec.evenements.push({ type: "fin", texte: msg.subtype === "success" ? msg.result : "", ok: msg.subtype === "success" && !msg.is_error });
+          // Résultat en erreur (is_error) : son texte peut porter le détail brut de l'API, il n'est pas gardé.
+          const ok = msg.subtype === "success" && !msg.is_error;
+          rec.evenements.push({ type: "fin", texte: ok ? msg.result : "", ok });
         }
         yield msg;
       }
@@ -108,6 +111,8 @@ export type Partie = {
   enregistrement: Enregistrement;
   /** La réponse finale de Clark, telle qu'elle arrive dans la conversation. */
   reponse: string;
+  /** Statut de la tâche dans le journal à la fin de la partie : seule une tâche « done » a une réponse affichable. */
+  statut: string;
   store: Store;
   journal: TaskJournal;
   taskId: number;
@@ -147,43 +152,211 @@ function isolerSources(): { coreMemoryDir: string; restaurer: () => void } {
  * `sansLecon` : la leçon n'est pas en mémoire (contre-épreuve : la consigne chargée compte).
  * `memoireCoeur` : contenu de la mémoire cœur isolée (vide par défaut).
  */
-export async function jouerScenario(opts: { etat: EtatGithub; config: Config; moteur?: typeof query; sansLecon?: boolean; memoireCoeur?: string }): Promise<Partie> {
-  const sources = isolerSources();
-  // Pour le test d'isolation : une mémoire cœur fictive, écrite dans le dossier isolé de la partie.
-  if (opts.memoireCoeur !== undefined) writeFileSync(join(sources.coreMemoryDir, "coeur.md"), `${opts.memoireCoeur}\n`);
+export async function jouerScenario(opts: { etat: EtatGithub; config: Config; moteur?: typeof query; sansLecon?: boolean; memoireCoeur?: string; masquerConsole?: boolean }): Promise<Partie> {
+  // Rejeu avec le vrai moteur (scripts/scenario-lecon-57.ts) : les messages internes de Clark (hub, executeTask)
+  // ne s'affichent pas bruts. Les tests peuvent le demander aussi.
+  const console_ = (opts.masquerConsole ?? !opts.moteur) ? masquerConsole() : () => {};
+  let sources: ReturnType<typeof isolerSources> | undefined;
   try {
-    return await jouer(opts, sources.coreMemoryDir);
+    sources = enPhase("préparation", () => isolerSources());
+    const s = sources;
+    // Pour le test d'isolation : une mémoire cœur fictive, écrite dans le dossier isolé de la partie.
+    if (opts.memoireCoeur !== undefined) enPhase("préparation", () => writeFileSync(join(s.coreMemoryDir, "coeur.md"), `${opts.memoireCoeur}\n`));
+    return await jouer(opts, s.coreMemoryDir);
   } finally {
-    sources.restaurer();
+    console_();
+    if (sources) enPhase("nettoyage", sources.restaurer);
   }
 }
 
-async function jouer(opts: { etat: EtatGithub; config: Config; moteur?: typeof query; sansLecon?: boolean }, coreMemoryDir: string): Promise<Partie> {
-  const store = new Store(":memory:");
-  if (!opts.sansLecon) {
-    const r = store.propose({ kind: "lesson", content: LECON_57, source: "relecture de la conversation du 4 décembre", importance: 5 });
-    if (!store.confirm(r.id)) throw new Error("leçon #57 non confirmée");
+// ── Diagnostic sans détail brut ──────────────────────────────────────────
+
+/** La suite simulée qui rejoue le même chemin (hub → executeTask → moteur), sans les réglages de la machine. */
+export const COMMANDE_SIMULEE = "TZ=Europe/Paris node --import ./test-support/clean-env.ts --test test/lecon-57.test.ts";
+/** L'étape suivante, la même pour toute cause qui n'a pas sa propre réparation. */
+export const ETAPE_SUIVANTE = `à la racine du dépôt, lance la suite simulée : ${COMMANDE_SIMULEE}. Si elle échoue, la cause est dans le code (le test en échec la montre) ; si elle passe, elle tient aux réglages de cette machine (.env, data/claude-home), que la suite ignore.`;
+
+export type Phase = "préparation" | "hub" | "executeTask" | "nettoyage";
+/** Catégorie d'une exception, faite seulement de valeurs reconnues : jamais son message. */
+export type Categorie = { type: string; code: string | null };
+
+const TYPES_ERREUR = new Set(["Error", "TypeError", "RangeError", "ReferenceError", "SyntaxError", "URIError", "EvalError", "AggregateError", "SqliteError", "AbortError"]);
+/** Codes système et SQLite (ENOENT, EACCES, ERR_MODULE_NOT_FOUND, SQLITE_BUSY…) : identifiants courts, en majuscules. */
+const CODE_RECONNU = /^(E[A-Z]{2,15}|ERR_[A-Z0-9_]{2,40}|SQLITE_[A-Z_]{2,30})$/;
+
+export function categoriser(err: unknown): Categorie {
+  const type = err instanceof Error && TYPES_ERREUR.has(err.name) ? err.name : err instanceof Error ? "autre exception" : "valeur non-Error";
+  const code = err && typeof err === "object" && "code" in err && typeof err.code === "string" && CODE_RECONNU.test(err.code) ? err.code : null;
+  return { type, code };
+}
+const decrire = (c: Categorie) => `${c.type}${c.code ? `, code ${c.code}` : ""}`;
+
+/** Exception pendant une phase de la partie : seuls la phase et la catégorie sont gardés. */
+export class ErreurPartie extends Error {
+  readonly phase: Phase;
+  readonly categorie: Categorie;
+  constructor(phase: Phase, categorie: Categorie) {
+    super(`exception pendant la phase « ${phase} » (${decrire(categorie)}), détail masqué`);
+    this.phase = phase;
+    this.categorie = categorie;
   }
-  // GitHub fictif, ajouté comme un serveur MCP de Plugins, déclaré en lecture seule.
-  const add = store.mcp.add({ name: "github", transport: "stdio", command: process.execPath, args: [FIXTURE, `--etat=${opts.etat}`], trust: "read" });
-  if (!add.ok) throw new Error(add.error);
-  const journal = new TaskJournal(store.db);
-  const conversation = new Conversation(store.db);
+}
+function enPhase<T>(phase: Phase, fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    throw err instanceof ErreurPartie || err instanceof ArretAvantMoteur ? err : new ErreurPartie(phase, categoriser(err));
+  }
+}
+
+/** Message fixe à la place de ce que Clark écrit sur la console pendant le rejeu. */
+export const CONSOLE_MASQUEE = "  [message interne de Clark masqué pendant le rejeu]";
+
+/**
+ * Le temps de la partie, console.error et console.warn n'affichent qu'un message fixe : le hub
+ * (src/core/hub.ts, échec d'une tâche) et executeTask (interruption) y écrivent l'erreur brute, qui
+ * pourrait contenir une donnée sensible. Rend la fonction qui remet la console d'origine.
+ */
+export function masquerConsole(): () => void {
+  const { error, warn } = console;
+  const fixe = () => error.call(console, CONSOLE_MASQUEE);
+  console.error = fixe;
+  console.warn = fixe;
+  return () => {
+    console.error = error;
+    console.warn = warn;
+  };
+}
+
+/** Le moteur n'a pas été appelé : le message (construit par sansMoteur) ne contient que des textes fixes. */
+export class ArretAvantMoteur extends Error {}
+
+/**
+ * Ce que le script affiche pour une partie qui lève une exception : le diagnostic filtré d'un arrêt avant
+ * le moteur, ou un message fixe pour toute autre exception (préparation, nettoyage…), dont le texte n'est
+ * pas recopié.
+ */
+export function messageEchec(err: unknown): string {
+  if (err instanceof ArretAvantMoteur) return err.message;
+  if (err instanceof ErreurPartie) return `${err.message} : ${ETAPE_SUIVANTE}`;
+  return `exception pendant la partie (${decrire(categoriser(err))}), détail masqué : ${ETAPE_SUIVANTE}`;
+}
+
+const ERREUR_MOTEUR = /^(Je me suis arrêté sur une erreur|Ça a planté de mon côté|Erreur de l'API)/;
+/**
+ * Réponse à afficher, d'après le statut réel de la tâche : seule une tâche réussie (« done ») montre sa
+ * réponse, celle du moteur sur des données fictives. Tout autre statut (échec, vérification, arrêt) donne
+ * un message fixe : la réponse de Clark recopie alors l'erreur brute (executeTask : « Erreur de l'API : … »,
+ * interruption ; hub : plantage). Un préfixe d'erreur connu est masqué même si le statut dit « done ».
+ */
+export function reponseAffichable(reponse: string, statut: string): string {
+  if (statut !== "done") return `[tâche ${STATUTS.has(statut) ? statut : "inconnu"} : réponse de Clark masquée]`;
+  return ERREUR_MOTEUR.test(reponse.trim()) ? "[erreur de Clark pendant le tour, détail masqué]" : reponse;
+}
+
+async function jouer(opts: { etat: EtatGithub; config: Config; moteur?: typeof query; sansLecon?: boolean }, coreMemoryDir: string): Promise<Partie> {
+  const { store, journal, conversation } = enPhase("préparation", () => {
+    const store = new Store(":memory:");
+    if (!opts.sansLecon) {
+      const r = store.propose({ kind: "lesson", content: LECON_57, source: "relecture de la conversation du 4 décembre", importance: 5 });
+      if (!store.confirm(r.id)) throw new Error("leçon #57 non confirmée");
+    }
+    // GitHub fictif, ajouté comme un serveur MCP de Plugins, déclaré en lecture seule.
+    const add = store.mcp.add({ name: "github", transport: "stdio", command: process.execPath, args: [FIXTURE, `--etat=${opts.etat}`], trust: "read" });
+    if (!add.ok) throw new Error(add.error);
+    return { store, journal: new TaskJournal(store.db), conversation: new Conversation(store.db) };
+  });
   const enregistrements: Enregistrement[] = [];
   const moteur = enregistrer(opts.moteur ?? query, enregistrements);
   let taskId = 0;
-  const hub = createHub(
-    { config: opts.config, store, journal, conversation },
-    {
-      // Aucun accord n'est donné pendant le scénario : rien ne sort, rien n'attend un clic.
-      execute: ((deps, id, run) => executeTask({ ...deps, query: moteur, coreMemoryDir }, id, { ...run, approve: async () => false })) as typeof executeTask,
-    },
+  // Une exception levée par executeTask est catégorisée ici (phase, type, code reconnu), puis relancée telle
+  // quelle : le hub la traite comme d'habitude, et le diagnostic peut la décrire sans la recopier.
+  let exception: Categorie | undefined;
+  const hub = enPhase("préparation", () =>
+    createHub(
+      { config: opts.config, store, journal, conversation },
+      {
+        // Aucun accord n'est donné pendant le scénario : rien ne sort, rien n'attend un clic.
+        execute: (async (deps, id, run) => {
+          try {
+            return await executeTask({ ...deps, query: moteur, coreMemoryDir }, id, { ...run, approve: async () => false });
+          } catch (err) {
+            exception = categoriser(err);
+            throw err;
+          }
+        }) as typeof executeTask,
+      },
+    ),
   );
-  await hub.enqueue(OWNER_CHAT, MESSAGE, "chat", "web", { onCreated: (id) => (taskId = id) });
+  try {
+    await hub.enqueue(OWNER_CHAT, MESSAGE, "chat", "web", { onCreated: (id) => (taskId = id) });
+  } catch (err) {
+    throw new ErreurPartie("hub", categoriser(err));
+  }
   const enregistrement = enregistrements[0];
-  if (!enregistrement) throw new Error("le moteur n'a pas été appelé");
+  if (!enregistrement) throw new ArretAvantMoteur(sansMoteur(journal, conversation, taskId, exception));
   const reponse = conversation.recent(OWNER_CHAT).filter((m) => m.task_id === taskId && m.role === "clark").map((m) => m.text).join("\n");
-  return { enregistrement, reponse, store, journal, taskId };
+  return { enregistrement, reponse, statut: journal.get(taskId)?.status ?? "inconnu", store, journal, taskId };
+}
+
+/**
+ * Arrêts connus avant le moteur, reconnus au début du texte de sortie de la tâche (journal ou fil), et
+ * rendus par un message fixe : rien du texte lui-même n'est recopié (il pourrait contenir une donnée sensible).
+ */
+const ARRETS: [RegExp, string][] = [
+  [/^Il me manque un accès à Claude/, "accès à Claude manquant (executeTask, avant le moteur) : clé API absente et accès à l'abonnement non relevé ou non connecté"],
+  [/^Budget du jour atteint/, "budget du jour atteint (executeTask, avant le moteur)"],
+  [/^Plafond du mois atteint/, "plafond du mois atteint, accord refusé (executeTask, avant le moteur)"],
+];
+/** Le hub a attrapé une exception (src/core/hub.ts, schedule) : sa réponse commence ainsi. */
+const PLANTAGE = /^Ça a planté de mon côté/;
+const STATUTS = new Set(["queued", "running", "done", "failed", "needs_check", "abandoned"]);
+const MOTEURS = new Set(["claude", "codex"]);
+
+/**
+ * Le moteur n'a pas été appelé : où le chemin s'est arrêté, d'après la tâche (statut, moteur noté), une
+ * cause reconnue dans sa sortie et, si executeTask a levé une exception, sa catégorie (`exception`). Chaque
+ * message est fixe et finit par une étape faisable ; rien de la sortie ni de l'exception n'est recopié.
+ */
+export function sansMoteur(journal: TaskJournal, conversation: Conversation, taskId: number, exception?: Categorie): string {
+  if (!taskId) return `le moteur n'a pas été appelé : aucune tâche créée par hub.enqueue ; ${ETAPE_SUIVANTE}`;
+  const tache = journal.get(taskId);
+  const fil = conversation.recent(OWNER_CHAT).filter((m) => m.task_id === taskId && m.role !== "user").map((m) => m.text);
+  const sorties = [tache?.result, ...fil].filter((t): t is string => Boolean(t?.trim())).map((t) => t.trim());
+  const connue = ARRETS.find(([motif]) => sorties.some((t) => motif.test(t)))?.[1];
+  const cause = exception
+    ? `exception dans executeTask, avant le moteur (${decrire(exception)}), détail masqué ; ${ETAPE_SUIVANTE}`
+    : connue
+      ? connue
+      : sorties.some((t) => PLANTAGE.test(t))
+        ? `exception dans le hub, avant executeTask (file d'attente), détail masqué ; ${ETAPE_SUIVANTE}`
+        : `${sorties.length ? "sortie non reconnue" : "aucune sortie"}, détail masqué ; ${ETAPE_SUIVANTE}`;
+  const statut = tache && STATUTS.has(tache.status) ? tache.status : "inconnu";
+  const moteur = tache?.engine && MOTEURS.has(tache.engine) ? tache.engine : "aucun";
+  return `le moteur n'a pas été appelé (tâche #${taskId}, statut ${statut}, moteur noté ${moteur}) : ${cause}`;
+}
+
+/**
+ * Accès à Claude pour le rejeu avec le vrai moteur. Le serveur de Clark le relève au démarrage
+ * (src/index.ts : checkClaudeAuth puis setClaudeAuth) ; un script qui joue executeTask hors du serveur
+ * doit le faire aussi, sinon, sans clé API, executeTask s'arrête avant le moteur (« Il me manque un accès
+ * à Claude ») même quand l'abonnement est connecté dans data/claude-home. Rend un diagnostic si l'accès
+ * manque : causes reconnues en messages fixes, rien de la réponse de Claude Code n'est recopié.
+ */
+export function preparerAcces(config: Config, verifier: (hasApiKey: boolean) => ClaudeAuth = checkClaudeAuth): { ok: true; mode: "api" | "subscription" } | { ok: false; diagnostic: string } {
+  const auth = verifier(config.hasApiKey);
+  setClaudeAuth(auth);
+  if (auth.mode !== "none") return { ok: true, mode: auth.mode };
+  const p = auth.problem ?? "";
+  const cause =
+    p === "not_logged_in"
+      ? "abonnement Claude non connecté dans le dossier de Clark"
+      : p.startsWith("Claude Code introuvable")
+        ? "Claude Code introuvable ou injoignable (commande claude)"
+        : p === "réponse illisible de Claude Code"
+          ? "réponse illisible de Claude Code"
+          : "cause non reconnue";
+  return { ok: false, diagnostic: `Pas d'accès à Claude (${cause}). Connecte-le une fois : ${CLAUDE_LOGIN_COMMAND} (ou ANTHROPIC_API_KEY dans .env), puis relance.` };
 }
 
 // ── Lecture d'une réponse, sans figer la formulation ─────────────────────
