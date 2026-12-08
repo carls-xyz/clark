@@ -24,3 +24,4 @@ Le code qui s'exécute au chargement (écouteurs, démarrage) doit venir après 
 - `33-largeur-barre.js` : la largeur de la barre de gauche, réglable en tirant sur son bord droit (souris, doigt, flèches au clavier ; double-clic pour revenir), gardée sur cet appareil.
 - `34-fiche-echec.js` : la fiche d'échec d'une exécution d'automatisation (dernière étape réussie, première erreur bloquante, journal assaini, autres échecs de même cause), ouverte depuis « Dernières exécutions ».
 - `34-nouvelle-conversation.js` : la fenêtre « Nouvelle conversation » du « + » : titre, interlocuteur, dossier, objectif et modèle, tous facultatifs.
+- `40-panneau-tache.js` : le panneau de droite d'une tâche de code (projet, branche, état, agent, modifications, tests, relecture, PR, carnet, journal), avec des liens vers le bon onglet de la fiche ; se cache avec son bouton, gardé sur l'appareil.

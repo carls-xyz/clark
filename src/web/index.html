@@ -199,11 +199,15 @@
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
           </button>
           <h1 class="view-title" tabindex="-1" id="t-detail"></h1>
+          <button type="button" class="icon-btn task-panel-toggle" id="task-panel-toggle" aria-controls="task-panel" aria-pressed="true" title="Contexte de la tâche" aria-label="Contexte de la tâche" hidden><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.4" fill="none" /><path d="M10 2.5v11" stroke="currentColor" stroke-width="1.4" /></svg></button>
           <button type="button" class="icon-btn activity-toggle" data-activity-toggle aria-controls="activity" aria-pressed="false" title="Activité des agents" aria-label="Activité des agents" hidden><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M1.5 8h3l1.5-4 3 8 1.5-4h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg></button>
         </header>
         <!-- Mode design : l'aperçu d'une copie, hors du contenu redessiné (un cadre déplacé se recharge). -->
         <div class="design-host" id="design" hidden></div>
-        <div class="page-body" id="detail"></div>
+        <div class="detail-body">
+          <div class="page-body" id="detail"></div>
+          <aside class="task-panel" id="task-panel" aria-label="Contexte de la tâche" hidden></aside>
+        </div>
       </main>
 
       <main class="view page view-terminal" id="view-terminal" aria-labelledby="t-terminal" hidden>
