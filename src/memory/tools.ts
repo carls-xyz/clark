@@ -5,6 +5,7 @@ import { z } from "zod";
 import { READ_ONLY_REFUSAL } from "../policy/permissions.ts";
 import { isDir, requestResult, resolveCwd } from "../terminal/terminal.ts";
 import { readVaultNote, vaultPath, writeVaultNote } from "../obsidian/vault.ts";
+import { fingerprintOf, readProjectBlock, updateProjectBlock } from "../obsidian/project-block.ts";
 import { searchVaultSmart } from "../obsidian/search.ts";
 import { semanticOf } from "./semantic.ts";
 import type { SemanticSearch } from "./remote-semantic.ts";
@@ -742,7 +743,12 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         const n = readVaultNote(root, a.note);
         if (!n) return `Note introuvable : ${a.note}`;
         const text = n.text.length > 20_000 ? `${n.text.slice(0, 20_000)}\n[… note coupée]` : n.text;
-        return `${VAULT_DATA_NOTE}\nNote : ${n.path}\nLiens : ${n.links.map((l) => `[[${l}]]`).join(", ") || "aucun"}\nCitée par : ${n.backlinks.join(", ") || "aucune"}\n\n${text}`;
+        // Fiche avec un bloc tenu par Clark : son nom et l'empreinte à redonner à vault_update_block.
+        // L'empreinte doit être celle du texte montré : si la note a bougé entre les deux lectures, pas
+        // d'empreinte (une nouvelle lecture en donnera une), sinon Clark écrirait sur une version qu'il n'a pas lue.
+        const block = n.text.includes("<!--") ? readProjectBlock(root, n.path) : null;
+        const blockLine = block && !("error" in block) && block.fingerprint === fingerprintOf(Buffer.from(n.text, "utf8")) ? `\nBloc tenu par Clark : clark:${block.name} (empreinte ${block.fingerprint}, pour vault_update_block)` : "";
+        return `${VAULT_DATA_NOTE}\nNote : ${n.path}\nLiens : ${n.links.map((l) => `[[${l}]]`).join(", ") || "aucun"}\nCitée par : ${n.backlinks.join(", ") || "aucune"}${blockLine}\n\n${text}`;
       },
     },
     vault_write: {
@@ -754,6 +760,22 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         const root = vaultPath();
         if (!root) return "Pas de coffre Obsidian branché (CLARK_OBSIDIAN_VAULT).";
         return writeVaultNote(root, a.note, a.content, a.mode ?? "create");
+      },
+    },
+    vault_update_block: {
+      description:
+        "Met à jour seulement le bloc que tu tiens dans une fiche projet du coffre (entre « <!-- clark:NOM:debut --> » et « <!-- clark:NOM:fin --> », ex. Clark/Projets/Portfolio). Tout le reste de la note, dont les notes personnelles de Charles, reste intact. Lis d'abord la note avec vault_read : elle donne l'empreinte à passer ici. content : le nouveau contenu du bloc, sans les marqueurs. Si la note a changé depuis ta lecture, rien n'est écrit : relis-la et réessaie. Si les marqueurs manquent ou sont ambigus, rien n'est écrit : demande à Charles.",
+      shape: {
+        note: z.string().min(1).max(200),
+        content: z.string().max(50_000),
+        empreinte: z.string().min(1).max(64).describe("L'empreinte donnée par vault_read pour cette note"),
+        block: z.string().max(60).optional().describe("Nom du bloc (clark:NOM), seulement si la note en a plusieurs"),
+      },
+      run(a: { note: string; content: string; empreinte: string; block?: string }) {
+        guard();
+        const root = vaultPath();
+        if (!root) return "Pas de coffre Obsidian branché (CLARK_OBSIDIAN_VAULT).";
+        return updateProjectBlock(root, a.note, a.content, a.empreinte, { block: a.block }).message;
       },
     },
     run_command: {
@@ -982,6 +1004,7 @@ export function memoryServer(store: Store, opts: { taskId?: number; readOnly?: b
       tool("vault_search", t.vault_search.description, t.vault_search.shape, async (a) => text(await t.vault_search.run(a))),
       tool("vault_read", t.vault_read.description, t.vault_read.shape, async (a) => text(await t.vault_read.run(a))),
       tool("vault_write", t.vault_write.description, t.vault_write.shape, async (a) => text(t.vault_write.run(a))),
+      tool("vault_update_block", t.vault_update_block.description, t.vault_update_block.shape, async (a) => text(t.vault_update_block.run(a))),
       tool("run_command", t.run_command.description, t.run_command.shape, async (a) => text(await t.run_command.run(a))),
       tool("send_mail", t.send_mail.description, t.send_mail.shape, async (a) => text(await t.send_mail.run(a))),
       tool("messages_recent", t.messages_recent.description, t.messages_recent.shape, async (a) => text(await t.messages_recent.run(a))),
