@@ -2504,6 +2504,10 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
           new Promise<void>((done) => {
             for (const res of streams) res.end();
             server.close(() => done());
+            // Une connexion restée ouverte (la page, le relais de Tailscale) retenait server.close :
+            // les inactives sont coupées tout de suite, les autres après 2 s.
+            server.closeIdleConnections();
+            setTimeout(() => server.closeAllConnections(), 2_000).unref();
           }),
       }),
     );

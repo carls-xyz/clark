@@ -1,4 +1,5 @@
 import { startCarnet } from "./scheduler/carnet.ts";
+import { runShutdown } from "./core/shutdown.ts";
 import { installLogRedaction } from "./core/redact.ts";
 import { launchAutomation } from "./scheduler/automation-run.ts";
 import { startPrWatch } from "./dev/pr.ts";
@@ -313,24 +314,32 @@ const web = await startWeb(hub, {
   engineLogin: { logins, readyAtStart, restart: canRestart() ? () => void shutdown(RESTART_EXIT_CODE) : null },
 });
 
+let stopping = false;
 const shutdown = async (code = 0) => {
+  if (stopping) return;
+  stopping = true;
   console.log("[clark] arrêt…");
-  stopScheduler();
-  logins.close();
-  codex?.close();
-  clearInterval(terminalWatch);
-  stopJournal();
-  stopTopics();
-  stopEmbedder();
-  terminal.stopAll();
-  await browser.close();
-  await preview.stop();
-  messages.stop();
-  await bot?.stop();
-  await web.close();
-  store.db.close();
+  // Chaque étape est bornée (src/core/shutdown.ts) : une étape bloquée ne laisse plus Clark muet.
   // Code non nul : launchd relance Clark (redémarrage demandé après une connexion).
-  process.exit(code);
+  await runShutdown(
+    [
+      ["planificateur", () => stopScheduler()],
+      ["connexions", () => logins.close()],
+      ["Codex", () => codex?.close()],
+      ["terminal", () => clearInterval(terminalWatch)],
+      ["journal", () => stopJournal()],
+      ["sujets", () => stopTopics()],
+      ["embeddings", () => stopEmbedder()],
+      ["terminaux", () => terminal.stopAll()],
+      ["navigateur", () => browser.close()],
+      ["aperçu", () => preview.stop()],
+      ["messages", () => messages.stop()],
+      ["Telegram", () => bot?.stop()],
+      ["interface web", () => web.close()],
+      ["base", () => store.db.close()],
+    ],
+    { code, exit: (c) => process.exit(c) },
+  );
 };
 process.on("SIGINT", () => void shutdown());
 process.on("SIGTERM", () => void shutdown());
