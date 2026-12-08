@@ -135,6 +135,8 @@
   --ok-tint: #bce0bb; /* color-success-muted */
   --danger-tint: #ffc4be; /* color-error-muted */
   --on-danger-tint: #76000c; /* color-on-error-muted */
+  --on-ok-tint: #00490b; /* color-on-success-muted : le texte posé sur --ok-tint */
+  --on-warn-tint: #4b3900; /* color-on-warning-muted : le texte posé sur --warn-tint */
   --badge-bg: #e2e2e2; /* Badge neutral */
   --badge-text: #1b1b1b;
 
@@ -201,6 +203,8 @@
     --ok-tint: #90ca903d;
     --danger-tint: #ff98903d;
     --on-danger-tint: #ffaea7;
+    --on-ok-tint: #90ca90;
+    --on-warn-tint: #eec448;
     --badge-bg: #303030;
     --badge-text: #d4d4d4;
     --shadow-low: 0 2px 4px rgb(0 0 0 / 0.25), 0 4px 8px rgb(0 0 0 / 0.4), inset 0 0 0 1px rgb(255 255 255 / 0.08);
@@ -238,10 +242,135 @@
   --ok-tint: #90ca903d;
   --danger-tint: #ff98903d;
   --on-danger-tint: #ffaea7;
+  --on-ok-tint: #90ca90;
+  --on-warn-tint: #eec448;
   --badge-bg: #303030;
   --badge-text: #d4d4d4;
   --shadow-low: 0 2px 4px rgb(0 0 0 / 0.25), 0 4px 8px rgb(0 0 0 / 0.4), inset 0 0 0 1px rgb(255 255 255 / 0.08);
   --shadow-med: 0 2px 4px rgb(0 0 0 / 0.35), 0 4px 12px rgb(0 0 0 / 0.5), inset 0 0 0 1px rgb(255 255 255 / 0.12);
+}
+
+/* Autres thèmes d'Astryx, choisis dans Réglages › Général › Apparence (data-palette, posé par theme.js).
+   Valeurs reprises telles quelles du theme.css compilé de chaque paquet (@astryxdesign/theme-stone et
+   @astryxdesign/theme-gothic 0.7.20, Meta, MIT), même correspondance de tokens que le thème neutral ci-dessus.
+   Seules les couleurs sont reprises : la police reste Figtree.
+   --accent-hover suit Astryx : l'accent mêlé à color-tint-hover, à la force de color-overlay-hover (5 %). */
+
+/* Stone, clair : tons pierre et ardoise. */
+:root[data-palette="stone"][data-theme="light"] {
+  --bg: #ffffff; /* color-background-surface */
+  --nav-bg: #f0f0f7; /* color-background-body */
+  --surface: #ffffff; /* color-background-card */
+  --surface-2: #25252a0f; /* color-neutral */
+  --surface-3: #25252a14; /* color-accent-muted */
+  --line: #e2e2e8; /* color-border */
+  --line-strong: #848489; /* color-border-emphasized */
+  --line-control: #848489; /* color-border-control */
+  --text: #25252a; /* color-text-primary */
+  --text-2: #5f5f64; /* color-text-secondary */
+  --text-3: #5f5f64; /* color-text-secondary : color-icon-secondary (#848489) n'atteint pas 4,5:1 en texte */
+
+  --accent: #25252a; /* color-accent */
+  --accent-hover: color-mix(in srgb, #25252a, #000000 5%);
+  --accent-text: #25252a; /* color-text-accent */
+  --accent-tint: #25252a14; /* color-accent-muted */
+  --on-accent: #ffffff; /* color-on-accent */
+  --focus: #25252a;
+  --hover: #25252a0d; /* color-overlay-hover */
+  --pressed: #25252a1a; /* color-overlay-pressed */
+
+  --info-text: #344861; /* color-text-info */
+  --ok-text: #354f31; /* color-text-success */
+  --danger-text: #603c37; /* color-text-error */
+  --warn-text: #524818; /* color-text-warning */
+  --warn-tint: #f4e1b7; /* color-warning-muted */
+  --ok-tint: #d2eccf; /* color-success-muted */
+  --danger-tint: #fbdad4; /* color-error-muted */
+  --on-danger-tint: #603c37; /* color-on-error-muted */
+  --on-ok-tint: #354f31; /* color-on-success-muted */
+  --on-warn-tint: #524818; /* color-on-warning-muted */
+  --badge-bg: #e2e2e8; /* color-background-gray */
+  --badge-text: #46464e; /* color-text-gray */
+  --shadow-low: 0 2px 4px #25252a0d, 0 4px 8px #25252a1a;
+  --shadow-med: 0 2px 4px #25252a0d, 0 4px 12px #25252a1a;
+}
+
+/* Stone, sombre : ardoise. */
+:root[data-palette="stone"][data-theme="dark"] {
+  --bg: #1b1b21;
+  --nav-bg: #101018;
+  --surface: #25252a;
+  --surface-2: #f0f0f91a;
+  --surface-3: #f0f0f920;
+  --line: #f0f0f91a;
+  --line-strong: #5e5e64;
+  --line-control: #77777c;
+  --text: #f0f0f9;
+  --text-2: #ababb3;
+  --text-3: #9d9ea5; /* color-icon-secondary */
+
+  --accent: #f0f0f9;
+  --accent-hover: color-mix(in srgb, #f0f0f9, #ffffff 5%);
+  --accent-text: #f0f0f9;
+  --accent-tint: #f0f0f920;
+  --on-accent: #25252a;
+  --focus: #f0f0f9;
+  --hover: #f0f0f90d;
+  --pressed: #f0f0f91a;
+
+  --info-text: #d5e4f8;
+  --ok-text: #d5e9d2;
+  --danger-text: #f7dbd7;
+  --warn-text: #f1e1b9;
+  --warn-tint: #d9c794;
+  --ok-tint: #b3d0af;
+  --danger-tint: #e0bdb8;
+  --on-danger-tint: #50332e;
+  --on-ok-tint: #2f412c;
+  --on-warn-tint: #433b1b;
+  --badge-bg: #525159;
+  --badge-text: #e2e2e8;
+  --shadow-low: 0 2px 4px #25252a0d, 0 4px 8px #25252a1a;
+  --shadow-med: 0 2px 4px #25252a0d, 0 4px 12px #25252a1a;
+}
+
+/* Gothic : sombre seulement, bleu-gris profond (le plus sombre d'Astryx). */
+:root[data-palette="gothic"] {
+  --bg: #101314;
+  --nav-bg: #101314;
+  --surface: #191d20;
+  --surface-2: #e8f1f61a;
+  --surface-3: #e8f1f620;
+  --line: #e8f1f61a;
+  --line-strong: #495056;
+  --line-control: #687279;
+  --text: #e8f1f6;
+  --text-2: #96a0ab;
+  --text-3: #96a0ab;
+
+  --accent: #e8f1f6;
+  --accent-hover: color-mix(in srgb, #e8f1f6, #ffffff 5%);
+  --accent-text: #e8f1f6;
+  --accent-tint: #e8f1f620;
+  --on-accent: #101314;
+  --focus: #e8f1f6;
+  --hover: #e8f1f60d;
+  --pressed: #e8f1f61a;
+
+  --info-text: #a3b5d6;
+  --ok-text: #b3c79a;
+  --danger-text: #c6a6a2;
+  --warn-text: #d3c490;
+  --warn-tint: #d3c490;
+  --ok-tint: #b3c79a;
+  --danger-tint: #c6a6a2;
+  --on-danger-tint: #4a2520;
+  --on-ok-tint: #244023;
+  --on-warn-tint: #573f0b;
+  --badge-bg: #3e454b;
+  --badge-text: #e8f1f6;
+  --shadow-low: 0 2px 4px #00000033, 0 4px 8px #00000040;
+  --shadow-med: 0 2px 4px #00000033, 0 4px 12px #00000040;
 }
 
 *,
@@ -680,7 +809,7 @@ kbd {
 
 .notice.warn {
   background: var(--warn-tint);
-  color: var(--warn-text);
+  color: var(--on-warn-tint);
 }
 
 .notice.warn strong {
@@ -1175,7 +1304,7 @@ kbd {
 
 .tag.warn {
   background: var(--warn-tint);
-  color: var(--warn-text);
+  color: var(--on-warn-tint);
 }
 
 .card-note {
@@ -1433,7 +1562,7 @@ kbd {
   padding: 8px 12px;
   border-radius: var(--r-control);
   background: var(--warn-tint);
-  color: var(--warn-text);
+  color: var(--on-warn-tint);
   font-size: var(--fs-small);
 }
 
@@ -2858,7 +2987,7 @@ details[open] .hist-title {
 
 .tag.goal-waiting {
   background: var(--warn-tint);
-  color: var(--warn-text);
+  color: var(--on-warn-tint);
 }
 
 .dev-blocked {
@@ -2882,7 +3011,7 @@ details[open] .hist-title {
   padding: 8px 12px;
   border-radius: var(--r-control);
   background: var(--warn-tint);
-  color: var(--warn-text);
+  color: var(--on-warn-tint);
   font-size: var(--fs-small);
 }
 
@@ -3155,7 +3284,7 @@ ui-alert-dialog-close[value="confirm"] > button[data-slot="alert-dialog-close"]:
 
 .tag.dev-review {
   background: var(--warn-tint);
-  color: var(--warn-text);
+  color: var(--on-warn-tint);
 }
 
 .dev-task[data-status="discarded"] .card-title {
@@ -3243,10 +3372,12 @@ ui-alert-dialog-close[value="confirm"] > button[data-slot="alert-dialog-close"]:
 
 .diff .d-add {
   background: var(--ok-tint);
+  color: var(--on-ok-tint); /* color-on-*-muted : lisible sur la teinte dans chaque thème */
 }
 
 .diff .d-del {
   background: var(--danger-tint);
+  color: var(--on-danger-tint); /* color-on-*-muted : lisible sur la teinte dans chaque thème */
 }
 
 .dev-tests[data-ok="false"] summary {
@@ -3260,24 +3391,6 @@ ui-alert-dialog-close[value="confirm"] > button[data-slot="alert-dialog-close"]:
 .dev-path {
   font-size: var(--fs-meta);
   overflow-wrap: anywhere;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .d-add {
-    color: var(--ok-text);
-  }
-
-  :root:not([data-theme="light"]) .d-del {
-    color: var(--danger-text);
-  }
-}
-
-:root[data-theme="dark"] .d-add {
-  color: var(--ok-text);
-}
-
-:root[data-theme="dark"] .d-del {
-  color: var(--danger-text);
 }
 
 /* ── Dev : groupes de sous-tâches et pull requests ────────────────────── */
@@ -4134,6 +4247,14 @@ ui-alert-dialog-close[value="confirm"] > button[data-slot="alert-dialog-close"]:
 
 .diff .dl.d-del {
   background: var(--danger-tint);
+}
+
+/* Sur les teintes pleines (Stone sombre, Gothic), le gris des numéros ne se lit plus : ils prennent l'encre de la ligne. */
+.diff .dl.d-add .dl-no,
+.diff .dl.d-del .dl-no,
+.diff .dl.d-add .dl-add,
+.diff .dl.d-del .dl-add {
+  color: inherit;
 }
 
 .dl.d-hunk {
@@ -6811,7 +6932,7 @@ ui-menu-separator {
 
 .tag.idea-later {
   background: var(--warn-tint);
-  color: var(--warn-text);
+  color: var(--on-warn-tint);
 }
 
 .tag.idea-skip {
@@ -7062,7 +7183,7 @@ ui-menu-separator {
 
 .tag.cal-failed {
   background: var(--warn-tint);
-  color: var(--warn-text);
+  color: var(--on-warn-tint);
 }
 
 /* Téléphone : la grille garde les numéros et un point, le détail est en dessous. */
@@ -9159,7 +9280,7 @@ ui-menu-separator {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--bg); /* Switch d'Astryx : le pouce en color-background-surface, lisible sur l'accent clair des thèmes sombres */
   transition: transform var(--t-fast) var(--ease);
 }
 
