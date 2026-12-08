@@ -11471,36 +11471,7 @@ button[data-slot="alert-dialog-close"] {
 
 .list-head {
   align-items: center;
-}
-
-.list-new-thread {
-  display: inline-flex;
-  flex: 1;
-  align-items: center;
-  justify-content: flex-start;
-  min-width: 0;
-  white-space: nowrap;
-  gap: 8px;
-  height: var(--h-control);
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--r-control);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-small);
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color var(--t-fast) var(--ease);
-}
-
-.list-new-thread:hover {
-  background: var(--surface-2);
-}
-
-.list-new-thread:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  justify-content: flex-end;
 }
 
 .list-head .list-new {
@@ -11609,6 +11580,18 @@ button[data-slot="alert-dialog-close"] {
   font-weight: 400;
 }
 
+.fil-title-lead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fil-title-lead .mascot-svg {
+  flex: none;
+  width: 18px;
+  height: 16px;
+}
+
 .fil-row[aria-current="page"] .conv-title,
 .fil-row.unread .conv-title {
   font-weight: 500;
@@ -11684,8 +11667,11 @@ button[data-slot="alert-dialog-close"] {
 }
 
 .task-panel {
+  /* Collé sous l'en-tête de la vue (collant lui aussi, 56 px) : il ne glisse plus dessous au défilement. */
   position: sticky;
-  top: 12px;
+  top: 56px;
+  max-height: calc(100vh - 56px);
+  overflow-y: auto;
   flex: none;
   width: 300px;
   padding: 24px 16px 12px 0;
@@ -11997,8 +11983,7 @@ a.task-panel-row:focus-visible {
 }
 
 /* Side Nav Item (NavItem/navItemStyles.stylex.ts) : rayon 10, voile au survol, choisie = remplissage neutre et 500. */
-.fil-row,
-.list-new-thread {
+.fil-row {
   border-radius: var(--r-control);
   transition: background-color var(--t-fast) var(--ease);
 }
@@ -12008,26 +11993,18 @@ a.task-panel-row:focus-visible {
 }
 
 @media (hover: hover) {
-  .fil-row:hover,
-  .list-new-thread:hover {
+  .fil-row:hover {
     background: var(--hover);
   }
 }
 
-.fil-row:active,
-.list-new-thread:active {
+.fil-row:active {
   background: var(--pressed);
 }
 
 .fil-row[aria-current="page"],
 .fil-row[aria-current="page"]:hover {
   background: var(--surface-2);
-}
-
-.list-new-thread {
-  height: var(--h-control);
-  padding: 0 8px;
-  font: 500 14px / 20px var(--font);
 }
 
 /* Side Nav Section (SideNavSection.tsx) : titre 600 12/20 en couleur secondaire, 4 px 8 px. */
@@ -12254,4 +12231,20 @@ ui-select-content.model-menu,
 
 .task-panel-live-steps li[data-tone="bad"] {
   color: var(--danger-text);
+}
+
+/* Chemin cliquable dans un message : ouvre le dossier dans le Finder. */
+.path-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.path-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.path-link[data-failed] {
+  text-decoration-style: dashed;
 }

@@ -24,7 +24,8 @@ import { DEV_ASK_CHAT_BASE, DEV_LABEL_PREFIX, DEV_QUESTION_PREFIX, devChat, type
 import { ignoreLink, isIgnored, linkSharedDirs, prepareCopy } from "./project-setup.ts";
 import { dropCheckpoints, restore, snapshot } from "./checkpoints.ts";
 import { projectRule, setProjectSource } from "./wrong-project.ts";
-import { closePreviewFor, designDir, dropDesignShots, openPreviewFor, previewBlocker, previewExpected, previewPublicUrl } from "./preview.ts";
+import { outOfReach, outOfReachMessage } from "./out-of-reach.ts";
+import { closePreviewFor, designDir, dropDesignShots, openPreviewFor, previewBlocker, previewExpected, previewPublicUrl, readPreview } from "./preview.ts";
 import { checkSteps, checksLabel, hasChecks, type StepResult } from "./checks.ts";
 import { resumePreviewCheck } from "./preview-check.ts";
 import { killTree } from "../core/kill-tree.ts";
@@ -600,6 +601,19 @@ export async function collect(hub: Hub, id: number, runId?: number) {
   // (Une limite du bac à sable garde ses reprises : l'agent y est poussé à finir sans.)
   const sameAgain = report.outcome === "blocked" && !isSandboxLimit(report.reason) && fold(report.reason ?? "") !== "" && lastAutoReason.get(id) === fold(report.reason ?? "");
   const technical = report.outcome === "blocked" && isTechnicalBlock(report.reason);
+  // Autre projet, push, capacité absente : ni un accord ni une reprise n'y changent rien.
+  const unreachable =
+    report.outcome === "blocked" ? outOfReach(report.reason, t.project_id, store.dev.projects().map((x) => ({ id: x.id, name: x.name, path: x.path }))) : null;
+  if (run?.status === "done" && unreachable) {
+    lastAutoReason.delete(id);
+    const reason = report.reason?.trim() || "";
+    const text = outOfReachMessage(unreachable, reason, p.name);
+    store.dev.update(id, { status: "failed", error: `l'agent est bloqué : ${short(reason, 200)}`, diff_stat: stat, summary: run.result, blocked_on: null, block_ctx: null });
+    addThread(hub, id, { who: "clark", kind: "message", text });
+    if (t.compare_with) await compareNotice(hub, id);
+    else await announceMission(hub, id, `Tâche dev #${id} (${p.name}) arrêtée : ${text}`);
+    return;
+  }
   if (run?.status === "done" && report.outcome === "blocked" && !deferredTests && !technical && !sameAgain && t.auto_continues < AUTO_CONTINUES) {
     const reason = report.reason?.trim() || "";
     lastAutoReason.set(id, fold(reason));
@@ -864,6 +878,19 @@ export async function messageDevTask(hub: Hub, id: number, text: string, design:
   // « Push », « publie », « ouvre la PR » : c'est Clark qui le fait (accepter, puis pousser ou ouvrir la PR),
   // jamais l'agent, qui n'a ni git distant ni réseau dans son bac à sable.
   if (!design && !duoQuestion && isPublishRequest(msg) && (t.status === "review" || t.status === "accepted")) return publishFromThread(hub, id, shown);
+  // « Push » sur une tâche arrêtée : jamais renvoyé à l'agent, qui ne peut pas pousser depuis sa copie.
+  if (!design && !duoQuestion && isPublishRequest(msg) && t.status === "failed" && t.base_commit) {
+    said();
+    const stop = t.blocked_on ? `l'agent est arrêté sur : ${blockedNeed(t.blocked_on)}` : `l'agent s'est arrêté${t.error ? ` (${short(t.error, 160)})` : ""}`;
+    addThread(hub, id, {
+      who: "clark",
+      kind: "reponse",
+      text: t.pr_url
+        ? `Rien de nouveau à publier : ${stop}. La PR reste ${t.pr_url}.`
+        : `Pas encore publiable : ${stop}, et cette version n'est pas acceptée. Réponds-lui ou reprends-la ; quand elle est à relire, accepte-la puis écris « push » (ou « Ouvrir une pull request » sur sa fiche, dans Dev).`,
+    });
+    return "done";
+  }
   if (t.status === "review" || t.status === "failed") {
     // La question du binôme : le message est la réponse, le code commence.
     if (readDuo(t)?.phase === "question") {
@@ -1052,6 +1079,16 @@ async function publishFromThread(hub: Hub, id: number, shown: string): Promise<D
 
 const DEV_STATUS: Record<string, string> = { waiting: "en attente de son tour", preparing: "copie en préparation", working: "l'agent travaille", review: "à relire", failed: "arrêtée", accepted: "acceptée", discarded: "jetée" };
 
+/** Où est l'aperçu de cette tâche, pour qu'une réponse rapide ne dise plus « je ne sais pas où il est ». */
+export function previewLine(_hub: Hub, t: Pick<DevTask, "preview" | "rounds">): string {
+  const r = readPreview(t);
+  const where = "bouton « Aperçu » sur la fiche de la tâche, dans Dev";
+  if (!r) return `Aperçu : pas encore démarré pour cette tâche (il se lance avec le ${where}).\n`;
+  const fresh = r.ready_round === t.rounds ? "sur la dernière version" : `sur une version précédente (tour ${r.ready_round ?? r.round})`;
+  const state = r.status === "ready" ? `prêt ${fresh}, à l'adresse ${r.url}` : r.status === "failed" ? `en échec${r.error ? ` (${short(r.error, 160)})` : ""}` : "en démarrage";
+  return `Aperçu : ${state} ; il s'ouvre avec le ${where}${previewPublicUrl(r.url) ? ` (depuis le téléphone : ${previewPublicUrl(r.url)})` : ""}.\n`;
+}
+
 /** La réponse immédiate à une question pendant le travail : un agent rapide, en lecture seule, avec les faits de la tâche. */
 function quickAnswer(hub: Hub, id: number, question: string): DevOutcome {
   const { store, journal } = hub.deps;
@@ -1090,7 +1127,7 @@ ${facts.join("\n")}
 
 Question : ${question}
 
-Réponds en deux à quatre phrases, directement, à partir de ces faits. Ne lis un fichier de la copie (${t.worktree}) que si la réponse l'exige vraiment, et ne modifie rien${busy ? " : le travail continue à côté" : ""}. Si Camille veut publier, dis-lui d'écrire « push » dans ce fil : Clark s'en charge. Pas de « BILAN ».`;
+Réponds en deux à quatre phrases, directement, à partir de ces faits. Ne lis un fichier de la copie (${t.worktree}) que si la réponse l'exige vraiment, et ne modifie rien${busy ? " : le travail continue à côté" : ""}. ${previewLine(hub, t)}Si Camille veut publier une version à relire ou acceptée, dis-lui d'écrire « push » dans ce fil : Clark l'accepte et ouvre la PR. Ne promets rien d'autre : ni toi ni Clark ne pouvez, depuis ce fil, joindre un autre agent (Boulon ou un autre) ou faire une action que ces faits ne décrivent pas. Si tu ne sais pas, dis-le et dis où regarder. Pas de « BILAN ».`;
   void hub.enqueue(DEV_ASK_CHAT_BASE + id, prompt, label, label, { access: "read", engine, ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), onCreated: (x) => (taskId = x) }).then(() => {
     const run = taskId ? journal.get(taskId) : undefined;
     const answer = run?.status === "done" && run.result?.trim() ? run.result.trim() : `Pas de réponse${run?.result ? ` : ${short(run.result, 300)}` : ""}.`;

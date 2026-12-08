@@ -4,7 +4,7 @@ import type { Config } from "../src/config.ts";
 import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import type { Transport } from "../src/engines/codex-app-server.ts";
-import { createCodexEngine, permissionProfilesToml, stepOf, unwrapShell } from "../src/engines/codex.ts";
+import { createCodexEngine, memoryStatus, permissionProfilesToml, stepOf, unwrapShell } from "../src/engines/codex.ts";
 import { paths } from "../src/config.ts";
 import { Store } from "../src/memory/store.ts";
 import { planRecovery, TaskJournal } from "../src/tasks/journal.ts";
@@ -515,4 +515,50 @@ test("codex : une seconde demande d'accord pour un appel déjà traité est refu
   await until(() => conversation.recent(OWNER_CHAT).some((m) => m.text === "Fini."));
   assert.deepEqual([answerOf(sent, 0), answerOf(sent, 1)], [ACCEPT, DECLINE]);
   assert.equal(hub.approvals().length, 0);
+});
+
+test("codex : un fil repris sans le serveur de mémoire est abandonné pour un fil neuf", async () => {
+  const OLD = "fil-sans-outils";
+  const status = (threadId: string) => ({ data: [{ name: "memory", runtimeStatus: threadId === OLD ? "failed" : "connected", tools: threadId === OLD ? {} : { recall: {} }, authStatus: "unsupported", resources: [], resourceTemplates: [] }] });
+  const { transport, sent } = fakeCodex((msg, io) => {
+    if (msg.method === "mcpServerStatus/list") return io.reply(status(msg.params.threadId));
+    if (msg.method === "thread/resume") return io.reply({ thread: { id: OLD } });
+    if (msg.method === "turn/start") {
+      io.reply({ turn: { id: "turn-1" } });
+      io.send({ method: "item/completed", params: { threadId: T, turnId: "turn-1", item: { type: "agentMessage", id: "m1", text: "Fait.", phase: "final_answer" } } });
+      io.send({ method: "turn/completed", params: { threadId: T, turn: { id: "turn-1", status: "completed", error: null } } });
+      return;
+    }
+    happyPath(msg, io);
+  });
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const engine = createCodexEngine({ transport: () => transport, checkTools: true });
+  const hub = createHub({ config, store, journal, conversation }, { execute: engine.execute });
+  store.setSession(OWNER_CHAT, `codex:${OLD}`);
+  await hub.enqueue(OWNER_CHAT, "Lis la fiche", "chat", "web");
+  assert.ok(sent.some((m) => m.method === "thread/resume"), "le fil d'avant est d'abord repris");
+  assert.ok(sent.some((m) => m.method === "thread/start"), "puis un fil neuf est ouvert");
+  assert.equal(journal.get(1)!.session_id, `codex:${T}`);
+  assert.equal(journal.get(1)!.status, "done");
+  assert.match(journal.get(1)!.result ?? "", /^\(Mes outils ne répondaient plus/);
+});
+
+test("codex : statut des outils — prêt, absent, en démarrage, inconnu", async () => {
+  const fake = (replies: any[]) => {
+    let i = 0;
+    return { request: async () => {
+      const r = replies[Math.min(i++, replies.length - 1)];
+      if (r instanceof Error) throw r;
+      return r;
+    } };
+  };
+  const mem = (runtimeStatus: string | null, tools: object) => ({ data: [{ name: "memory", runtimeStatus, tools }] });
+  assert.equal(await memoryStatus(fake([mem("connected", { recall: {} })]), "t"), "ok");
+  assert.equal(await memoryStatus(fake([mem("failed", {})]), "t"), "missing");
+  assert.equal(await memoryStatus(fake([{ data: [] }]), "t"), "missing");
+  assert.equal(await memoryStatus(fake([mem("starting", {}), mem("connected", { recall: {} })]), "t"), "ok");
+  assert.equal(await memoryStatus(fake([new Error("méthode inconnue")]), "t"), "unknown");
+  assert.equal(await memoryStatus(fake([mem(null, { recall: {} })]), "t"), "ok");
 });

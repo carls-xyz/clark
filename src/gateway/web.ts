@@ -44,6 +44,7 @@ import { inThread, noteCategory } from "../core/thread.ts";
 import { platformInfo } from "../core/platform.ts";
 import { cachedHealth, type HealthReport } from "../core/health.ts";
 import { paths } from "../config.ts";
+import { reveal, revealTarget } from "./reveal.ts";
 import { CATEGORY_LABEL, DECLINE_KINDS, type DeclineKind } from "../core/initiatives.ts";
 import { verdictOf } from "../core/initiative-loop.ts";
 import { accessRules, cameFromAfar, refusal, tailscaleInfo } from "./access.ts";
@@ -385,7 +386,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
         if (!["working", "review", "failed"].includes(t.status) || t.group_id || t.pr_of || t.existing_branch) return null;
         const asked = hub.questions().filter((q) => journal.get(q.task_id)?.chat_id === devChat(t.id)).map((q) => q.question);
         const said = readThread(t).slice(-4).filter((e) => e.who !== "toi").map((e) => e.text);
-        const hit = wrongProjectIn([t.blocked_on, readDuo(t)?.question ?? null, ...asked, ...said], t.project_id, store.dev.projects().map((p) => ({ id: p.id, name: p.name, path: p.path })));
+        const hit = wrongProjectIn([t.blocked_on, t.error, readDuo(t)?.question ?? null, ...asked, ...said], t.project_id, store.dev.projects().map((p) => ({ id: p.id, name: p.name, path: p.path })));
         return hit ? { id: hit.id, name: hit.name } : null;
       })(),
       model: t.model,
@@ -1659,6 +1660,13 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     }
 
     // Carnet d'évaluation des routines : quelle note, quels jours, quelles automatisations (src/scheduler/carnet.ts).
+    if (path === "/api/reveal") {
+      const t = revealTarget(body.path, [paths.workspace, ...store.dev.projects().map((p) => p.path), vaultPath() ?? ""]);
+      if ("error" in t) throw new HttpError(400, t.error);
+      reveal(t);
+      return json(res, 200, { ok: true });
+    }
+
     if (path === "/api/carnet") {
       if (body.action === "stop") {
         setCarnetConfig(store.db, null);

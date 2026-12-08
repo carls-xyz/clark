@@ -10,10 +10,11 @@ import type { Config } from "../src/config.ts";
 import type { executeTask, RunOptions } from "../src/core/agent.ts";
 import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
-import { messageDevTask, isQuickQuestion, moveDevTask, acceptDevTask, addProject, collect, devPatch, discardDevTask, resumeDevTask, retouchDevTask, retryDevTask, runDevTests, startDevTask, unblockDevTask } from "../src/dev/runner.ts";
+import { messageDevTask, previewLine, isQuickQuestion, moveDevTask, acceptDevTask, addProject, collect, devPatch, discardDevTask, resumeDevTask, retouchDevTask, retryDevTask, runDevTests, startDevTask, unblockDevTask } from "../src/dev/runner.ts";
 import { onStop } from "../src/core/stops.ts";
 import { devChat, DevStore } from "../src/dev/store.ts";
 import { wrongProjectIn } from "../src/dev/wrong-project.ts";
+import { outOfReach } from "../src/dev/out-of-reach.ts";
 import { snapshot } from "../src/gateway/web.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
@@ -1489,6 +1490,85 @@ test("agent bloqué, réglage Accords « tout seul » : Clark donne lui-même l'
   } finally {
     delete process.env.CLARK_AUTO_ACCORDS;
   }
+});
+
+test("blocage qu'aucun accord ne lève (autre agent, push, autre projet) : pas de reprise seule, pas de « Autoriser »", async () => {
+  process.env.CLARK_AUTO_ACCORDS = "tout";
+  try {
+    for (const [name, reason, expect] of [
+      ["joindre", "il faut un moyen de joindre Boulon dans la tâche #43", /Demande-le à Clark dans la conversation/],
+      ["pousser", "le push doit être lancé depuis le Mac", /Ouvrir une pull request/],
+      ["ailleurs", "mauvais projet : autre-depot", /vise le projet « autre-depot »/],
+    ] as const) {
+      const dir = repo(`hors-portee-${name}`);
+      const other = repo(`hors-portee-${name}-b`);
+      const store = new Store(":memory:");
+      const journal = new TaskJournal(store.db);
+      const conversation = new Conversation(store.db);
+      const prompts: string[] = [];
+      const execute = (async (deps: any, taskId: number, opts: RunOptions) => {
+        prompts.push(opts.prompt);
+        const text = `Rien de modifié.\nBILAN : bloqué — ${reason}`;
+        deps.journal.finish(taskId, "done", text, 0);
+        return { text, costUsd: 0, status: "done" };
+      }) as unknown as typeof executeTask;
+      const hub = createHub({ config, store, journal, conversation }, { execute });
+      const p = (await addProject(hub, { name: `ici-${name}`, path: dir })) as any;
+      const b = (await addProject(hub, { name: "autre-depot", path: other })) as any;
+      const t = startDevTask(hub, { projectId: p.id, instruction: "Une consigne" }) as any;
+      await until(() => store.dev.get(t.id)!.status === "failed");
+      await new Promise((r) => setTimeout(r, 50));
+      assert.equal(prompts.length, 1, `${name} : l'agent n'est pas relancé`);
+      const done = store.dev.get(t.id)!;
+      assert.equal(done.blocked_on, null, `${name} : rien à « autoriser »`);
+      const thread = JSON.parse(done.thread ?? "[]");
+      assert.ok(!thread.some((e: any) => /^Repris seul/.test(e.text)), `${name} : pas de reprise seule`);
+      assert.ok(thread.some((e: any) => expect.test(e.text) && /un accord n'y change rien/i.test(e.text)), `${name} : le fil dit quoi faire`);
+      if (name === "ailleurs") assert.deepEqual(snapshot(hub).dev.tasks.find((x: any) => x.id === t.id)?.suggestProject, { id: b.id, name: "autre-depot" });
+    }
+  } finally {
+    delete process.env.CLARK_AUTO_ACCORDS;
+  }
+});
+
+test("« push » sur une tâche arrêtée : Clark répond lui-même, l'agent n'est pas relancé", async () => {
+  const dir = repo("push-arretee");
+  const store = new Store(":memory:");
+  const journal = new TaskJournal(store.db);
+  const conversation = new Conversation(store.db);
+  const prompts: string[] = [];
+  const execute = (async (deps: any, taskId: number, opts: RunOptions) => {
+    prompts.push(opts.prompt);
+    const text = "BILAN : bloqué — l'accord de Camille pour modifier src/utils.ts, hors du plan";
+    deps.journal.finish(taskId, "done", text, 0);
+    return { text, costUsd: 0, status: "done" };
+  }) as unknown as typeof executeTask;
+  const hub = createHub({ config, store, journal, conversation }, { execute });
+  const p = (await addProject(hub, { name: "push-arretee", path: dir })) as any;
+  const t = startDevTask(hub, { projectId: p.id, instruction: "Range les utilitaires" }) as any;
+  await until(() => store.dev.get(t.id)!.status === "failed");
+  assert.equal(await messageDevTask(hub, t.id, "push"), "done");
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(prompts.length, 1, "l'agent n'est pas relancé");
+  const last = JSON.parse(store.dev.get(t.id)!.thread ?? "[]").at(-1);
+  assert.equal(last.who, "clark");
+  assert.match(last.text, /Pas encore publiable : l'agent est arrêté sur : modifier src\/utils\.ts/);
+});
+
+test("aperçu : la réponse rapide sait où il est", () => {
+  assert.match(previewLine(null as any, { preview: null, rounds: 1 }), /pas encore démarré.*bouton « Aperçu »/);
+  const rec = JSON.stringify({ status: "ready", round: 4, ready_round: 4, at: 0, url: "http://127.0.0.1:4320/", error: null, log: "" });
+  assert.match(previewLine(null as any, { preview: rec, rounds: 4 }), /prêt sur la dernière version, à l'adresse http:\/\/127\.0\.0\.1:4320\//);
+  assert.match(previewLine(null as any, { preview: rec, rounds: 6 }), /version précédente \(tour 4\)/);
+});
+
+test("hors de portée : ce qui se lève avec un accord n'est pas pris pour un blocage définitif", () => {
+  assert.equal(outOfReach("l'accord de Camille pour modifier src/utils.ts, hors du plan", 1, []), null);
+  assert.equal(outOfReach("le serveur doit être démarré hors du relais", 1, []), null);
+  assert.equal(outOfReach(null, 1, []), null);
+  assert.deepEqual(outOfReach("push interdit dans ce fil", 1, []), { kind: "push" });
+  assert.deepEqual(outOfReach("Clark doit permettre d’envoyer un message à Boulon", 1, []), { kind: "capability" });
+  assert.deepEqual(outOfReach("mauvais projet : clark", 1, [{ id: 2, name: "clark", path: "/x" }]), { kind: "project", project: { id: 2, name: "clark", path: "/x" } });
 });
 
 test("agent qui commite lui-même : accepter garde son commit (plus de « rien à garder »)", async () => {
