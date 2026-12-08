@@ -11595,3 +11595,262 @@ button[data-slot="alert-dialog-close"] {
 .code-seg button {
   height: calc(var(--h-control) - 6px);
 }
+
+/* ── Liste unique des fils (conversations, tâches de code, objectifs) ───────── */
+/* Trois lignes par fil : qui ou quel projet, avec l'état et l'heure ; le titre ; l'aperçu ou la branche. */
+
+.list-head {
+  align-items: center;
+}
+
+.list-new-thread {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  height: var(--h-control);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease);
+}
+
+.list-new-thread:hover {
+  background: var(--surface-2);
+}
+
+.list-new-thread:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.list-head .list-new {
+  border-color: transparent;
+  background: transparent;
+}
+
+.list-head .list-new:hover {
+  background: var(--surface-2);
+}
+
+.list-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--h-control);
+  margin: 0 2px;
+  padding: 0 4px 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+
+.list-find:focus-within {
+  border-color: var(--focus);
+}
+
+.list-find .list-search {
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.list-find .list-search:focus {
+  outline: none;
+}
+
+.list-find > :has(#conv-folder) {
+  flex: none;
+}
+
+.list-menu {
+  inset: auto;
+  min-width: 220px;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+  position-area: bottom span-left;
+  position-try-fallbacks: flip-block;
+}
+
+.list-menu:popover-open {
+  display: grid;
+  gap: 4px;
+}
+
+.list-menu-label {
+  padding: 6px 8px 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.list-menu .conv-sort {
+  max-width: none;
+}
+
+.list-menu-item {
+  height: var(--h-compact);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-tag);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.list-menu-item:hover,
+.list-menu-item:focus-visible {
+  background: var(--surface-2);
+  outline: none;
+}
+
+.fil-group {
+  justify-content: space-between;
+  margin: 14px 8px 4px;
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+/* La liste défile : ses lignes gardent leur hauteur au lieu de se tasser. */
+.threads > * {
+  flex-shrink: 0;
+}
+
+.fil-row {
+  display: grid;
+  gap: 3px;
+  min-height: 0;
+  padding: 8px;
+  border-radius: var(--r-control);
+}
+
+.fil-row[aria-current="page"] {
+  background: var(--surface-2);
+}
+
+.fil-l1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.fil-who {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+}
+
+.fil-l1 .conv-time {
+  margin-left: 0;
+}
+
+.fil-state {
+  flex: none;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.fil-state[data-s="wait"] {
+  color: var(--warn-text);
+}
+
+.fil-state[data-s="running"] {
+  color: var(--accent-text);
+}
+
+.fil-row .conv-title {
+  font-weight: 400;
+}
+
+.fil-row[aria-current="page"] .conv-title,
+.fil-row.unread .conv-title {
+  font-weight: 500;
+}
+
+.conv-preview.is-branch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.conv-preview.is-branch svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+}
+
+.fil-done {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-meta);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.fil-done:hover {
+  background: var(--surface-2);
+}
+
+.fil-done:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.fil-done .threads-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-3);
+}
+
+.fil-done[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+/* Le ⋯ d'une conversation se pose sur la première ligne, à la place de l'heure. */
+.conv-item .fil-row {
+  padding-right: 8px;
+}
+
+.conv-item:has(.fil-row) .conv-more {
+  top: 6px;
+  margin-top: 0;
+  width: 24px;
+  height: 22px;
+}

@@ -87,16 +87,6 @@ const statusGlyph = {
   discarded: "idle",
 };
 
-function threadItem(href, label, status, meta = "") {
-  const current = location.hash === href || (href === "#conversation" && view === "chat");
-  const s = statusGlyph[status] ?? "idle";
-  return `<a class="thread-item" href="${href}" data-s="${s}" title="${esc(meta ? `${label} · ${meta}` : label)}"${current ? ' aria-current="page"' : ""}>
-    ${s === "running" ? sprite("clark", { walking: true, size: 14 }) : `<span class="dot" data-s="${s}" aria-hidden="true"></span>`}
-    <span class="thread-label">${esc(label)}</span>
-    ${meta ? `<span class="thread-meta">${esc(meta)}</span>` : ""}
-  </a>`;
-}
-
 /** « 14:02 » aujourd'hui, « hier », sinon « 12 nov. ». */
 function convWhen(at) {
   const d = parseDate(at);
@@ -114,16 +104,13 @@ const agentRole = (agent) => agent ?? "clark";
 const EXTRA_CONTACTS = { code: { role: "code", name: "Boulon", badge: "Code" }, groupe: { role: "groupe", name: "Toute l'équipe", badge: "Avis croisés" } };
 const contactOf = (agent) => (state.contacts ?? []).find((c) => c.role === (agent ?? null)) ?? EXTRA_CONTACTS[agent] ?? { role: null, name: "Clark", badge: "Chef d'orchestre" };
 let listQuery = "";
-// Sections repliées (« Épinglées », « Toutes les conversations ») et conversations dont les sous-conversations sont repliées.
-let foldedSections = new Set();
+// Conversations dont les sous-conversations sont repliées.
 let foldedParents = new Set();
 try {
-  foldedSections = new Set(JSON.parse(localStorage.getItem("clark.convSections") || "[]"));
   foldedParents = new Set(JSON.parse(localStorage.getItem("clark.convParents") || "[]"));
 } catch {}
 function saveFolds() {
   try {
-    localStorage.setItem("clark.convSections", JSON.stringify([...foldedSections]));
     localStorage.setItem("clark.convParents", JSON.stringify([...foldedParents]));
   } catch {}
 }
@@ -137,7 +124,6 @@ let convSort = "recent";
 try {
   convSort = localStorage.getItem("clark.convSort") || "recent";
 } catch {}
-const SORTS = { recent: "Activité récente", created: "Date de création", name: "Nom" };
 function sortConvs(list) {
   const by = {
     recent: (a, b) => String(b.at).localeCompare(String(a.at)) || b.id - a.id,
@@ -151,7 +137,31 @@ function sortConvs(list) {
 /** Une conversation travaille-t-elle ? Seulement si une tâche en cours y a été demandée (pas toutes celles du même agent). */
 const convBusy = (convId) => (state.running ?? []).some((t) => t.status === "running" && t.conversationId === convId);
 
-function listRow({ href, agent, title, badge, preview, previewRole, at, unread, current, convId = null, pinned = false, convTitle = title, sub = false }) {
+/** L'état d'un fil, en mots courts, à côté de l'heure : attend ton accord, en cours. */
+const FIL_STATES = {
+  accord: { s: "wait", text: "Ton accord" },
+  review: { s: "wait", text: "À relire" },
+  failed: { s: "wait", text: "Arrêtée" },
+  wait: { s: "wait", text: "T'attend" },
+  run: { s: "running", text: "En cours" },
+  prep: { s: "running", text: "Prépare" },
+};
+function filState(key) {
+  const st = FIL_STATES[key];
+  return st ? `<span class="fil-state" data-s="${st.s}">${st.text}</span>` : "";
+}
+const BRANCH_ICON = `<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.5" /><circle cx="4.5" cy="12.5" r="1.5" /><circle cx="11.5" cy="5.5" r="1.5" /><path d="M4.5 5v6M11.5 7c0 3-7 2-7 4" /></svg>`;
+
+/** Une ligne de la liste des fils : conversation, tâche de code ou objectif, tous de la même forme. */
+function filRow({ href, who, title, meta = "", branch = false, state = "", at = null, unread = 0, current = false }) {
+  return `<a class="conv-row fil-row${unread ? " unread" : ""}" href="${href}"${current ? ' aria-current="page"' : ""}>
+    <span class="fil-l1"><span class="fil-who">${esc(who)}</span>${filState(state)}${at ? `<span class="conv-time">${esc(convWhen(at))}</span>` : ""}</span>
+    <span class="conv-title">${esc(title)}</span>
+    ${meta || unread ? `<span class="conv-bottom"><span class="conv-preview${branch ? " is-branch" : ""}">${branch ? BRANCH_ICON : ""}${esc(meta)}</span>${unread ? `<span class="conv-unread" aria-label="${unread} non lu${unread > 1 ? "s" : ""}">${unread}</span>` : ""}</span>` : ""}
+  </a>`;
+}
+
+function listRow({ href, agent, folder = "", title, preview, previewRole, at, unread, current, convId = null, pinned = false, convTitle = title, sub = false }) {
   const busy = convId !== null ? convBusy(convId) : agentBusy(agent);
   const who = previewRole === "user" ? "Toi : " : "";
   if (convId !== null && renamingId === convId) {
@@ -162,23 +172,67 @@ function listRow({ href, agent, title, badge, preview, previewRole, at, unread, 
       <button type="button" class="btn ghost" data-conv-rename-cancel>Annuler</button>
     </form>`;
   }
-  const row = `<a class="conv-row${unread ? " unread" : ""}" href="${href}"${current ? ' aria-current="page"' : ""}>
-    <span class="conv-avatar" data-agent="${esc(agentRole(agent))}">${sprite(agentRole(agent), { walking: busy, size: 26 })}</span>
-    <span class="conv-main">
-      <span class="conv-top"><span class="conv-title">${esc(title)}</span>${badge ? `<span class="conv-badge">${esc(badge)}</span>` : ""}${at ? `<span class="conv-time">${esc(convWhen(at))}</span>` : ""}</span>
-      <span class="conv-bottom"><span class="conv-preview">${busy ? "écrit…" : preview ? esc(who + preview) : "Pas encore de message"}</span>${unread ? `<span class="conv-unread" aria-label="${unread} non lu${unread > 1 ? "s" : ""}">${unread}</span>` : ""}</span>
-    </span>
-  </a>`;
+  const row = filRow({
+    href,
+    who: folder || contactOf(agent).name,
+    title,
+    meta: busy ? "écrit…" : preview ? who + preview : "Pas encore de message",
+    state: busy ? "run" : "",
+    at,
+    unread,
+    current,
+  });
   if (convId === null) return row;
   // Le menu ⋯ est un bouton à côté du lien (un bouton ne se met pas dans un lien).
-  return `<div class="conv-item${pinned ? " is-pinned" : ""}${sub ? " is-sub" : ""}" data-conv-item="${convId}">${row}<button type="button" class="conv-more" data-conv-menu="${convId}" aria-haspopup="menu" aria-label="Actions pour « ${esc(convTitle)} »" title="Renommer, épingler, supprimer"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="12.5" cy="8" r="1.2" fill="currentColor" /></svg></button></div>`;
+  return `<div class="conv-item${pinned ? " is-pinned" : ""}${sub ? " is-sub" : ""}" data-conv-item="${convId}">${row}<button type="button" class="conv-more" data-conv-menu="${convId}" aria-haspopup="menu" aria-label="Actions pour « ${esc(convTitle)} »" title="Renommer, épingler, ranger, supprimer"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="12.5" cy="8" r="1.2" fill="currentColor" /></svg></button></div>`;
 }
 
 const matchesList = (...texts) => !listQuery.trim() || texts.some((t) => t && matchesQuery(t, listQuery));
 
-/** Les conversations : épinglées, non lues, puis toutes les autres. */
+/**
+ * La liste des fils, une seule pour tout (conversations, tâches de code, objectifs), rangée par état :
+ * ce qui attend ton accord, ce qui tourne, tes épinglées, puis les conversations par jour. Les tâches
+ * de code finies sont repliées tout en bas, dans « Terminés ».
+ */
 let convFolder = "";
 let folderFormOpen = false; // le petit formulaire « Nouveau dossier » est ouvert
+let doneOpen = false; // « Terminés » déplié
+try {
+  doneOpen = localStorage.getItem("clark.doneOpen") === "1";
+} catch {}
+const DEV_RUNNING = ["waiting", "preparing", "working"];
+const DEV_DONE = ["accepted", "discarded", "integrated", "stopped", "done"];
+
+/** Les fils qui ne sont pas des conversations : tâches de code, groupes de tâches, objectifs. */
+function workItems() {
+  const dev = state.dev ?? { tasks: [], groups: [] };
+  const items = [];
+  const devHref = (t) => `#dev/${t.id}`;
+  const isCurrent = (href) => location.hash === href;
+  for (const g of state.goals ?? []) {
+    if (!["active", "waiting", "paused"].includes(g.status)) continue;
+    const href = `#objectif/${g.id}`;
+    const wait = g.status === "waiting";
+    items.push({ group: wait ? "accord" : "run", at: g.updated ?? g.at, text: g.objective, html: filRow({ href, who: "objectif", title: g.objective, meta: wait ? "t'attend" : `${g.turns}/${g.maxTurns} tours`, state: wait ? "wait" : g.running && g.status === "active" ? "run" : "", at: g.updated ?? g.at, current: isCurrent(href) }) });
+  }
+  for (const g of dev.groups ?? []) {
+    if (g.status !== "planning" && g.status !== "running") continue;
+    const href = `#groupe/${g.id}`;
+    const toReview = g.tasks.filter((t) => t.status === "review").length;
+    items.push({ group: toReview ? "accord" : "run", at: g.at, text: g.title, html: filRow({ href, who: "groupe de tâches", title: g.title, meta: toReview ? `${toReview} à relire` : `${g.tasks.length} tâches`, state: toReview ? "review" : "run", at: g.at, current: isCurrent(href) }) });
+  }
+  for (const t of dev.tasks ?? []) {
+    if (t.archived) continue;
+    const group = devNeedsAttention(t) ? "accord" : DEV_RUNNING.includes(t.status) ? "run" : DEV_DONE.includes(t.status) ? "done" : null;
+    if (!group) continue;
+    const href = devHref(t);
+    const state = t.status === "review" ? "review" : t.status === "failed" ? "failed" : t.status === "working" ? "run" : t.status === "preparing" || t.status === "waiting" ? "prep" : "";
+    const meta = t.branch || devStatus[t.status] || t.status;
+    items.push({ group, at: t.at, pinned: t.pinned, text: `${t.title} ${t.project} ${t.branch ?? ""}`, html: filRow({ href, who: t.project, title: t.title, meta, branch: Boolean(t.branch), state, at: t.at, current: isCurrent(href) }) });
+  }
+  return items;
+}
+
 function renderConversationList() {
   const all = state.conversations ?? [];
   const folders = state.folders ?? [...new Set(all.map((c) => c.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
@@ -191,9 +245,8 @@ function renderConversationList() {
       ...extra,
       href: c.id === state.conversationId ? "#conversation" : `#conversation/${c.id}`,
       agent: c.agent,
+      folder: c.folder ?? "",
       title: c.title,
-      // Rangée sous sa conversation de départ, une sous-conversation n'a pas besoin de le dire ; seule, si.
-      badge: [c.agent ? contactOf(c.agent).name : "", c.branch_of && !extra.sub ? "sous-conversation" : "", c.folder].filter(Boolean).join(" · "),
       preview: c.preview,
       previewRole: c.preview_role,
       at: c.at,
@@ -202,9 +255,7 @@ function renderConversationList() {
       convId: c.id,
       pinned: Boolean(c.pinned),
     });
-  // Deux sections repliables : « Épinglées » et « Toutes les conversations » (une épinglée ne s'y répète pas).
-  // Une sous-conversation se range sous sa conversation de départ quand celle-ci est dans la même section.
-  const matching = list.filter((c) => matchesList(c.title, c.preview, contactOf(c.agent).name));
+  // Une sous-conversation se range sous sa conversation de départ quand celle-ci est dans le même groupe.
   const tree = (items) => {
     const ids = new Set(items.map((c) => c.id));
     const kidsOf = new Map();
@@ -214,7 +265,6 @@ function renderConversationList() {
       const kids = sortConvs(kidsOf.get(c.id) ?? []);
       const own = row(c, { sub: depth > 0 });
       if (!kids.length) return own;
-      // Sous la conversation de départ : une ligne discrète pour montrer ou replier ses sous-conversations.
       const open = !foldedParents.has(c.id) && depth < 5;
       const n = `${kids.length} sous-conversation${kids.length > 1 ? "s" : ""}`;
       const toggle = `<button type="button" class="conv-kids-toggle" data-conv-fold="${c.id}" aria-expanded="${open}"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round" /></svg>${n}</button>`;
@@ -222,17 +272,45 @@ function renderConversationList() {
     };
     return sortConvs(items.filter((c) => !nested.has(c.id))).map((c) => draw(c, 0)).join("");
   };
-  const pinned = matching.filter((c) => c.pinned);
-  const others = matching.filter((c) => !c.pinned);
-  const section = (key, label, items, empty = "") => {
-    const open = !foldedSections.has(key);
-    return `<button type="button" class="threads-title threads-section" data-conv-section="${key}" aria-expanded="${open}"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round" /></svg><span>${label}</span><span class="threads-count">${items.length}</span></button>${open ? (items.length ? tree(items) : empty) : ""}`;
-  };
-  const sorter = `<label class="visually-hidden" for="conv-sort">Trier les conversations</label><select class="conv-sort" id="conv-sort">${Object.entries(SORTS)
-    .map(([k, v]) => `<option value="${k}"${k === convSort ? " selected" : ""}>${v}</option>`)
-    .join("")}</select>`;
-  const filter = folders.length ? `<select class="conv-sort" id="conv-folder" aria-label="Dossier de conversations"><option value="">Tous les dossiers</option>${folders.map((name) => `<option value="${esc(name)}"${name === convFolder ? " selected" : ""}>${esc(name)}</option>`).join("")}</select>` : "";
-  const newFolder = `<button type="button" class="conv-new-folder" data-folder-new aria-label="Nouveau dossier" title="Nouveau dossier"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h3l1.4 1.5h5.8c.6 0 1.1.5 1.1 1.1v6.4c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" /><path d="M8 7v4M6 9h4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" /></svg></button>`;
+
+  // Le travail (tâches de code, objectifs) suit le filtre de recherche ; un dossier ne concerne que les conversations.
+  const work = convFolder ? [] : workItems().filter((i) => matchesList(i.text));
+  const matching = list.filter((c) => matchesList(c.title, c.preview, contactOf(c.agent).name, c.folder));
+  const busy = matching.filter((c) => convBusy(c.id));
+  const rest = matching.filter((c) => !convBusy(c.id));
+  const byDate = (a, b) => String(b.at).localeCompare(String(a.at));
+  const workIn = (g) => work.filter((i) => i.group === g).sort(byDate);
+
+  const label = (text, n) => `<p class="threads-title fil-group"><span>${text}</span><span class="threads-count">${n}</span></p>`;
+  const block = (text, html, n) => (n ? `${label(text, n)}${html}` : "");
+  const accord = workIn("accord");
+  const running = workIn("run");
+  const done = workIn("done");
+  const pinned = rest.filter((c) => c.pinned);
+  const others = rest.filter((c) => !c.pinned);
+
+  // Par jour quand la liste suit l'activité récente ; sinon un seul groupe, dans l'ordre choisi.
+  let days = "";
+  if (convSort === "recent") {
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    const dayOf = (c) => (sameDay(parseDate(c.at), today) ? "today" : sameDay(parseDate(c.at), yesterday) ? "yesterday" : "older");
+    const by = { today: [], yesterday: [], older: [] };
+    for (const c of others) by[dayOf(c)].push(c);
+    days = [
+      ["today", "Aujourd'hui"],
+      ["yesterday", "Hier"],
+      ["older", "Plus tôt"],
+    ]
+      .map(([k, text]) => block(text, tree(by[k]), by[k].length))
+      .join("");
+  } else days = block("Conversations", tree(others), others.length);
+
+  const doneBlock = done.length
+    ? `<button type="button" class="fil-done" data-fil-done aria-expanded="${doneOpen}"><span>Terminés</span><span class="threads-count">${done.length}<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m6 4 4 4-4 4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round" /></svg></span></button>${doneOpen ? done.map((i) => i.html).join("") : ""}`
+    : "";
+
   const folderForm = folderFormOpen
     ? `<form class="conv-rename conv-folder-form" data-folder-form>
         <label class="visually-hidden" for="new-folder-name">Nom du nouveau dossier</label>
@@ -245,36 +323,60 @@ function renderConversationList() {
   const folderFoot = convFolder
     ? `${list.length ? "" : `<p class="threads-empty">Dossier vide. Range une conversation ici depuis son menu « … ».</p>`}<p class="threads-empty"><button type="button" class="link" data-folder-delete>Supprimer le dossier « ${esc(convFolder)} »</button></p>`
     : "";
-  return `${all.length ? `<div class="threads-title threads-title-row">${filter || "<span>Conversations</span>"}<span class="threads-tools">${newFolder}${sorter}</span></div>${folderForm}` : ""}
-    ${pinned.length ? section("pinned", "Épinglées", pinned) : ""}
-    ${others.length || !pinned.length ? section("all", "Toutes les conversations", others, listQuery.trim() ? `<p class="threads-empty">Rien ne correspond.</p>` : "") : ""}
-    ${folderFoot}`;
+  const nothing = !accord.length && !running.length && !busy.length && !matching.length && !done.length;
+  return `${folderForm}
+    ${block("Attend ton accord", accord.map((i) => i.html).join(""), accord.length)}
+    ${block("En cours", running.map((i) => i.html).join("") + tree(busy), running.length + busy.length)}
+    ${block("Épinglées", tree(pinned), pinned.length)}
+    ${days}
+    ${nothing ? `<p class="threads-empty">${listQuery.trim() ? "Rien ne correspond." : "Aucun fil pour l'instant."}</p>` : ""}
+    ${folderFoot}
+    ${doneBlock}`;
+}
+
+/** Le filtre (dossier) et les réglages de la liste, dans l'en-tête de la barre. */
+function renderListTools() {
+  const all = state.conversations ?? [];
+  const folders = state.folders ?? [...new Set(all.map((c) => c.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  const filter = $("#conv-folder");
+  const want = `<option value="">Tous les dossiers</option>${folders.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`).join("")}`;
+  if (filter.dataset.opts !== want) {
+    filter.innerHTML = want;
+    filter.dataset.opts = want;
+  }
+  filter.hidden = !folders.length;
+  if (filter.value !== convFolder) filter.value = convFolder;
+  const sort = $("#conv-sort");
+  if (sort.value !== convSort) sort.value = convSort;
 }
 
 // Replier ou montrer une section, ou les sous-conversations d'une conversation : gardé pour la prochaine fois.
 $("#threads").addEventListener("click", (e) => {
-  const sec = e.target.closest("[data-conv-section]");
-  const fold = e.target.closest("[data-conv-fold]");
-  if (!sec && !fold) return;
-  if (sec) {
-    const key = sec.dataset.convSection;
-    foldedSections.has(key) ? foldedSections.delete(key) : foldedSections.add(key);
-  } else {
-    const id = Number(fold.dataset.convFold);
-    foldedParents.has(id) ? foldedParents.delete(id) : foldedParents.add(id);
+  if (e.target.closest("[data-fil-done]")) {
+    doneOpen = !doneOpen;
+    try {
+      localStorage.setItem("clark.doneOpen", doneOpen ? "1" : "0");
+    } catch {}
+    renderThreads();
+    return $("[data-fil-done]")?.focus();
   }
+  const fold = e.target.closest("[data-conv-fold]");
+  if (!fold) return;
+  const id = Number(fold.dataset.convFold);
+  foldedParents.has(id) ? foldedParents.delete(id) : foldedParents.add(id);
   saveFolds();
   renderThreads();
-  $(sec ? `[data-conv-section="${sec.dataset.convSection}"]` : `[data-conv-fold="${fold.dataset.convFold}"]`)?.focus();
+  $(`[data-conv-fold="${fold.dataset.convFold}"]`)?.focus();
 });
 
-// « Nouveau dossier » : un nom, et le dossier existe (vide) ; il est choisi tout de suite pour qu'on le voie.
+// « Nouveau dossier » (dans le menu de la liste) : un nom, et le dossier existe (vide) ; il est choisi tout de suite pour qu'on le voie.
+$("#list-menu [data-folder-new]").addEventListener("click", () => {
+  $("#list-menu").hidePopover?.();
+  folderFormOpen = true;
+  renderThreads();
+  $("#new-folder-name")?.focus();
+});
 $("#threads").addEventListener("click", async (e) => {
-  if (e.target.closest("[data-folder-new]")) {
-    folderFormOpen = true;
-    renderThreads();
-    return $("#new-folder-name")?.focus();
-  }
   if (e.target.closest("[data-folder-cancel]")) {
     folderFormOpen = false;
     return renderThreads();
@@ -319,41 +421,20 @@ $("#threads").addEventListener("keydown", (e) => {
   }
 });
 
-$("#threads").addEventListener("change", (e) => {
-  if (e.target.id !== "conv-folder") return;
+$("#conv-folder").addEventListener("change", (e) => {
   convFolder = e.target.value;
   renderThreads();
-  $("#conv-folder")?.focus();
 });
 
 function renderThreads() {
-  const dev = state.dev ?? { tasks: [], groups: [] };
   const waiting = waitingCount();
-  const live = [];
-  for (const g of state.goals ?? []) {
-    const item = { at: g.updated ?? g.at, html: threadItem(`#objectif/${g.id}`, g.objective, g.running && g.status === "active" ? "running" : g.status, g.status === "waiting" ? "t'attend" : `${g.turns}/${g.maxTurns}`) };
-    if (["active", "waiting", "paused"].includes(g.status)) live.push(item);
-  }
-  for (const g of dev.groups ?? []) {
-    const open = g.status === "planning" || g.status === "running";
-    const toReview = g.tasks.filter((t) => t.status === "review").length;
-    if (open) live.push({ at: g.at, html: threadItem(`#groupe/${g.id}`, g.title, g.status === "running" && toReview ? "review" : g.status, toReview ? `${toReview} à relire` : "groupe") });
-  }
-  for (const t of dev.tasks) {
-    const open = ["preparing", "working", "review", "failed"].includes(t.status);
-    const who = ENGINE_NAMES[t.engine ?? state.clark.engine.name] ?? "";
-    const meta = t.compareWith ? `${who}${t.effort ? ` ${EFFORT_LABELS[t.effort] ?? t.effort}` : ""}` : t.status === "review" ? "à relire" : t.project;
-    if (open) live.push({ at: t.at, html: threadItem(`#dev/${t.id}`, t.title, t.status, meta) });
-  }
-  const byDate = (a, b) => String(b.at).localeCompare(String(a.at));
-  // Activité est dans la colonne d'icônes : son compteur y est affiché.
+  // À traiter est dans la colonne d'icônes : son compteur y est affiché.
   const count = $("#rail-count");
   count.hidden = !waiting;
   count.textContent = waiting ? String(waiting) : "";
   count.setAttribute("aria-label", `${waiting} t'attendent`);
-  const html = `
-    ${live.length ? `<p class="threads-title">En cours</p>${live.sort(byDate).map((i) => i.html).join("")}` : ""}
-    ${renderConversationList()}`;
+  renderListTools();
+  const html = renderConversationList();
   const nav = $("#threads");
   // Un nom en cours de frappe n'est pas effacé par une mise à jour.
   if (renamingId !== null && nav.contains(document.activeElement) && document.activeElement.closest("[data-conv-rename]")) return;
