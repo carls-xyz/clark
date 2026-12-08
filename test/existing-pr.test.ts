@@ -217,6 +217,31 @@ test("correction demandée sur la PR ouverte : le travail se fait sur sa branche
   assert.equal(Object.keys(ghState().prs).length, 1, "aucune nouvelle PR");
 });
 
+test("suivi d'une PR fusionnée pendant le travail : rien n'est poussé sur l'ancienne branche, le commit part sur une branche neuve avec sa PR", async () => {
+  const { store, hub, id, branch, dir, conversation } = await acceptedTask();
+  setPrs({ 4: { head: branch, title: "Projets : dossiers corrigés" } });
+  assert.equal(await messageDevTask(hub, id, "Corrige aussi la couleur du titre sur la PR #4"), "done");
+  await until(() => store.dev.get(id)!.status === "review");
+  // Pendant ce temps, Charles fusionne la PR #4 (main avance jusqu'à sa branche).
+  const merged = originSha(branch)!;
+  sh(dir, "--git-dir", origin(), "update-ref", "refs/heads/main", merged);
+  const st = ghState();
+  st.prs[4].merged = true;
+  writeFileSync(process.env.FAKE_GH_STATE!, JSON.stringify(st));
+
+  assert.equal(await acceptDevTask(hub, id), "done");
+  assert.equal(originSha(branch), merged, "l'ancienne branche, déjà fusionnée, ne reçoit rien");
+  const t = store.dev.get(id)!;
+  assert.equal(t.branch, `${branch}-suite`);
+  assert.equal(t.existing_branch, 0);
+  assert.equal(t.pr_of, null);
+  assert.equal(t.pr_url, "https://github.com/demo/site-demo/pull/7", "une nouvelle PR");
+  const head = originSha(t.branch)!;
+  assert.equal(sh(dir, "--git-dir", origin(), "merge-base", "--is-ancestor", merged, head), "", "partie de main à jour");
+  assert.match(sh(dir, "--git-dir", origin(), "show", `${head}:suite.txt`), /couleur du titre/, "le changement est bien dans la nouvelle branche");
+  assert.ok(conversation.recent(OWNER_CHAT, 50).map((m: any) => m.text).some((x) => /fusionnée pendant le travail.*nouvelle PR https:\/\/github\.com\/demo\/site-demo\/pull\/7/.test(x)));
+});
+
 test("conversation : une correction qui vise une PR ouverte part sur sa branche", async () => {
   const { store, journal, hub, project, branch } = await acceptedTask();
   setPrs({ 4: { head: branch, title: "Projets : dossiers corrigés" } });
