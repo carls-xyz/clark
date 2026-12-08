@@ -131,11 +131,11 @@ function filState(key) {
 const BRANCH_ICON = `<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.5" /><circle cx="4.5" cy="12.5" r="1.5" /><circle cx="11.5" cy="5.5" r="1.5" /><path d="M4.5 5v6M11.5 7c0 3-7 2-7 4" /></svg>`;
 
 /** Une ligne de la liste : la conversation, une tâche de code ou un objectif, tous de la même forme. */
-function filRow({ href, who, title, meta = "", branch = false, state = "", at = null, unread = 0, current = false }) {
+function filRow({ href, who, title, meta = "", branch = false, live = false, state = "", at = null, unread = 0, current = false }) {
   return `<a class="conv-row fil-row${unread ? " unread" : ""}" href="${href}"${current ? ' aria-current="page"' : ""}>
     <span class="fil-l1"><span class="fil-who">${esc(who)}</span>${filState(state)}${at ? `<span class="conv-time">${esc(convWhen(at))}</span>` : ""}</span>
     <span class="conv-title">${esc(title)}</span>
-    ${meta || unread ? `<span class="conv-bottom"><span class="conv-preview${branch ? " is-branch" : ""}">${branch ? BRANCH_ICON : ""}${esc(meta)}</span>${unread ? `<span class="conv-unread" aria-label="${unread} non lu${unread > 1 ? "s" : ""}">${unread}</span>` : ""}</span>` : ""}
+    ${meta || unread ? `<span class="conv-bottom"><span class="conv-preview${branch ? " is-branch" : ""}${live ? " is-live" : ""}">${branch ? BRANCH_ICON : ""}${esc(meta)}</span>${unread ? `<span class="conv-unread" aria-label="${unread} non lu${unread > 1 ? "s" : ""}">${unread}</span>` : ""}</span>` : ""}
   </a>`;
 }
 
@@ -151,6 +151,19 @@ try {
 } catch {}
 const DEV_RUNNING = ["waiting", "preparing", "working"];
 const DEV_DONE = ["accepted", "discarded", "integrated", "stopped", "done"];
+
+/**
+ * Ce que fait une tâche de code en ce moment, en une ligne (comme les résumés en direct des sous-agents de Hublot) :
+ * son dernier point d'étape s'il en a donné un, sinon sa dernière étape. null quand elle ne travaille pas.
+ */
+function devLive(t) {
+  if (t.status !== "working" || t.waiting) return null;
+  if (t.duo?.playing) return `${t.duo.playing} a la main${t.duo.label ? ` · ${t.duo.label}` : ""}`;
+  const step = (t.steps ?? []).at(-1);
+  const text = t.checkpoint?.trim() || step?.text?.trim();
+  if (!text) return null;
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 /** Les fils qui ne sont pas des conversations : tâches de code, groupes de tâches, objectifs. */
 function workItems() {
@@ -176,8 +189,10 @@ function workItems() {
     if (!group) continue;
     const href = devHref(t);
     const state = t.status === "review" ? "review" : t.status === "failed" ? "failed" : t.status === "working" ? "run" : t.status === "preparing" || t.status === "waiting" ? "prep" : "";
-    const meta = t.branch || devStatus[t.status] || t.status;
-    items.push({ group, at: t.at, pinned: t.pinned, text: `${t.title} ${t.project} ${t.branch ?? ""}`, html: filRow({ href, who: t.project, title: t.title, meta, branch: Boolean(t.branch), state, at: t.at, current: isCurrent(href) }) });
+    // En cours : ce qu'elle fait en ce moment remplace la branche (qui reste dans le panneau de droite).
+    const live = devLive(t);
+    const meta = live || t.branch || devStatus[t.status] || t.status;
+    items.push({ group, at: t.at, pinned: t.pinned, text: `${t.title} ${t.project} ${t.branch ?? ""}`, html: filRow({ href, who: t.project, title: t.title, meta, branch: !live && Boolean(t.branch), live: Boolean(live), state, at: t.at, current: isCurrent(href) }) });
   }
   return items;
 }
