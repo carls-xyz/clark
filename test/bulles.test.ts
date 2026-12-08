@@ -15,8 +15,8 @@ test("Bulles : chaque teinte, à chaque opacité permise, garde un texte lisible
   const b = bubbles(null);
   // Fonds de page et teintes dépendant du thème, tels que dans app.css.
   const themes = {
-    clair: { page: "#f6f5f2", accent: "#2448c4", neutre: ["#eeece7", "#fdfcfa"] },
-    sombre: { page: "#141412", accent: "#3a5fe0", neutre: ["#24231f", "#1b1a18"] },
+    clair: { page: "#f1f1f1", accent: "#1b1b1b", neutre: ["#e2e2e2", "#ffffff"] },
+    sombre: { page: "#1b1b1b", accent: "#f1f1f1", neutre: ["#323232", "#262626"] },
   };
   for (const [name, t] of Object.entries(themes)) {
     const colors = [t.accent, ...t.neutre, ...Object.values(b.BUBBLE_HEX), "#808080", "#767676", "#ffff00", "#000000", "#ffffff"];
@@ -31,8 +31,8 @@ test("Bulles : chaque teinte, à chaque opacité permise, garde un texte lisible
 });
 
 test("Bulles : une valeur abîmée ou hors bornes retombe sur celle de départ", () => {
-  assert.deepEqual(bubbles(null).readBubbles(), { toi: { color: "accent", alpha: 100 }, clark: { color: "neutre", alpha: 100 }, radius: 12, gap: 20 });
-  assert.deepEqual(bubbles("pas du json").readBubbles().toi, { color: "accent", alpha: 100 });
+  assert.deepEqual(bubbles(null).readBubbles(), { toi: { color: "neutre", alpha: 100 }, clark: { color: "neutre", alpha: 100 }, radius: 28, gap: 20 });
+  assert.deepEqual(bubbles("pas du json").readBubbles().toi, { color: "neutre", alpha: 100 });
   const odd = bubbles(JSON.stringify({ toi: { color: "url(x)", alpha: 5 }, clark: { color: "#A1B2C3", alpha: 250 }, radius: -4, gap: "beaucoup" })).readBubbles();
-  assert.deepEqual(odd, { toi: { color: "accent", alpha: 40 }, clark: { color: "#a1b2c3", alpha: 100 }, radius: 0, gap: 20 });
+  assert.deepEqual(odd, { toi: { color: "neutre", alpha: 40 }, clark: { color: "#a1b2c3", alpha: 100 }, radius: 0, gap: 20 });
 });

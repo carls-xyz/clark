@@ -226,6 +226,15 @@ const STATIC: Record<string, [file: string, type: string]> = {
   "/theme.js": ["theme.js", "text/javascript; charset=utf-8"],
   "/favicon.svg": ["favicon.svg", "image/svg+xml"],
   "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"],
+  // Figtree (thème « neutral » d'Astryx), servie ici : la CSP reste 'self'.
+  "/fonts/figtree-latin-400-normal.woff2": ["fonts/figtree-latin-400-normal.woff2", "font/woff2"],
+  "/fonts/figtree-latin-500-normal.woff2": ["fonts/figtree-latin-500-normal.woff2", "font/woff2"],
+  "/fonts/figtree-latin-600-normal.woff2": ["fonts/figtree-latin-600-normal.woff2", "font/woff2"],
+  "/fonts/figtree-latin-700-normal.woff2": ["fonts/figtree-latin-700-normal.woff2", "font/woff2"],
+  "/fonts/figtree-latin-ext-400-normal.woff2": ["fonts/figtree-latin-ext-400-normal.woff2", "font/woff2"],
+  "/fonts/figtree-latin-ext-500-normal.woff2": ["fonts/figtree-latin-ext-500-normal.woff2", "font/woff2"],
+  "/fonts/figtree-latin-ext-600-normal.woff2": ["fonts/figtree-latin-ext-600-normal.woff2", "font/woff2"],
+  "/fonts/figtree-latin-ext-700-normal.woff2": ["fonts/figtree-latin-ext-700-normal.woff2", "font/woff2"],
 };
 const BODY_LIMIT = 64 * 1024;
 

@@ -19,9 +19,10 @@ const BUBBLE_COLORS = [
 const BUBBLE_HEX = { ambre: "#d08a2c", corail: "#d9694f", mousse: "#6f9a52", sarcelle: "#2f9a95", cobalt: "#4a72d6", lilas: "#9a7bd1" };
 // Bornes : en dessous de 40 % le fond de la page traverse trop la bulle pour lire confortablement.
 const BUBBLE_ALPHA = [40, 100];
-const BUBBLE_RADIUS = [0, 24];
+const BUBBLE_RADIUS = [0, 28];
 const BUBBLE_GAP = [8, 40];
-const BUBBLE_DEFAULTS = { toi: { color: "accent", alpha: 100 }, clark: { color: "neutre", alpha: 100 }, radius: 12, gap: 20 };
+// Par défaut, les bulles d'Astryx : les deux sur le remplissage neutre, arrondi « chat » de 28 px.
+const BUBBLE_DEFAULTS = { toi: { color: "neutre", alpha: 100 }, clark: { color: "neutre", alpha: 100 }, radius: 28, gap: 20 };
 
 const clampNum = (v, [lo, hi], fallback) => {
   const n = Math.round(Number(v));
@@ -93,7 +94,7 @@ function applyBubbles(b = readBubbles()) {
   const token = (name) => parseColor(css.getPropertyValue(name)) ?? [128, 128, 128];
   const page = token("--bg");
   const set = (prop, value) => (value === null ? root.style.removeProperty(prop) : root.style.setProperty(prop, value));
-  for (const [side, base] of [["toi", "--surface-2"], ["clark", "--surface"]]) {
+  for (const [side, base] of [["toi", "--surface-2"], ["clark", "--surface-2"]]) {
     const { color, alpha } = b[side];
     if (sameBubbleSide(b[side], BUBBLE_DEFAULTS[side])) {
       for (const p of ["bg", "text", "link", "code"]) set(`--bulle-${side}-${p}`, null);
