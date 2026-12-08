@@ -69,10 +69,12 @@
       </div>
         <div class="list-pane">
           <div class="list-head">
-            <label class="visually-hidden" for="conv-search">Rechercher une conversation</label>
-            <input id="conv-search" class="list-search" type="search" placeholder="Rechercher" autocomplete="off" />
-            <button type="button" class="list-new" id="new-conversation" title="Nouvelle conversation" aria-label="Nouvelle conversation">
-              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg>
+            <button type="button" class="list-new-thread" id="new-conversation">
+              <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg>
+              Nouveau fil
+            </button>
+            <button type="button" class="list-new" id="list-menu-open" popovertarget="list-menu" aria-haspopup="menu" aria-label="Trier et ranger" title="Trier et ranger">
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="12.5" cy="8" r="1.2" fill="currentColor" /></svg>
             </button>
             <!-- Réduire (les icônes seules) ou fermer la barre ; sur téléphone, Fermer referme le tiroir. -->
             <button type="button" class="list-new nav-fold" data-nav-set="rail" title="Réduire la barre" aria-label="Réduire la barre">
@@ -81,6 +83,22 @@
             <button type="button" class="list-new" data-nav-set="closed" title="Fermer la barre" aria-label="Fermer la barre">
               <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg>
             </button>
+          </div>
+          <div class="list-find">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.3" stroke="currentColor" stroke-width="1.4" fill="none" /><path d="m10.2 10.2 3.3 3.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
+            <label class="visually-hidden" for="conv-search">Rechercher un fil</label>
+            <input id="conv-search" class="list-search" type="search" placeholder="Rechercher" autocomplete="off" />
+            <label class="visually-hidden" for="conv-folder">Dossier de conversations</label>
+            <select class="conv-sort" id="conv-folder" hidden></select>
+          </div>
+          <div class="list-menu" id="list-menu" popover role="menu" aria-label="Trier et ranger">
+            <label class="list-menu-label" for="conv-sort">Ordre des conversations</label>
+            <select class="conv-sort" id="conv-sort">
+              <option value="recent">Activité récente, par jour</option>
+              <option value="created">Date de création</option>
+              <option value="name">Nom</option>
+            </select>
+            <button type="button" class="list-menu-item" role="menuitem" data-folder-new>Nouveau dossier</button>
           </div>
           <nav class="threads" id="threads" aria-label="Conversations et fils"></nav>
           <div class="sidebar-foot">

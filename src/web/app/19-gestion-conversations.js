@@ -174,14 +174,12 @@ $("#threads").addEventListener("keydown", (e) => {
   }
 });
 
-$("#threads").addEventListener("change", (e) => {
-  if (e.target.id !== "conv-sort") return;
+$("#conv-sort").addEventListener("change", (e) => {
   convSort = e.target.value;
   try {
     localStorage.setItem("clark.convSort", convSort);
   } catch {}
   renderThreads();
-  $("#conv-sort")?.focus();
 });
 
 // « Ranger » : le dossier choisi (un nom nouveau le crée).
