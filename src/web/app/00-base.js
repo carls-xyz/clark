@@ -69,18 +69,6 @@ function md(src) {
   return out.join("").replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[Number(i)]);
 }
 
-document.addEventListener("click", async (e) => {
-  const link = e.target.closest?.("[data-reveal]");
-  if (!link) return;
-  e.preventDefault();
-  try {
-    await post("/api/reveal", { path: link.dataset.reveal });
-  } catch (err) {
-    link.title = `Ouverture impossible : ${err.message}`;
-    link.dataset.failed = "";
-  }
-});
-
 // Confirmations : la fenêtre d'alerte de ui-sdk (vraie fenêtre modale, focus sur Annuler,
 // Échap pour annuler) ; celle du navigateur si le composant n'a pas pu se charger.
 let uiConfirm = null;
@@ -98,4 +86,17 @@ async function post(path, body) {
   if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
   return data;
 }
+
+// Un chemin cliqué dans un message (voir md) : ouvert dans le Finder du Mac.
+document.addEventListener("click", async (e) => {
+  const link = e.target.closest?.("[data-reveal]");
+  if (!link) return;
+  e.preventDefault();
+  try {
+    await post("/api/reveal", { path: link.dataset.reveal });
+  } catch (err) {
+    link.title = `Ouverture impossible : ${err.message}`;
+    link.dataset.failed = "";
+  }
+});
 
