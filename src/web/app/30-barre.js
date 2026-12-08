@@ -1,4 +1,4 @@
-// ── Barre de gauche : 4 sections en haut, le reste derrière « Plus » (menu sur place, et ⌘K) ──
+// ── Barre de gauche : Fils et À traiter en haut, le reste derrière « Plus » (menu sur place, et ⌘K) ──
 
 const plusMenu = $("#plus-menu");
 const plusOpen = $("#plus-open");
@@ -39,7 +39,7 @@ function markPlus() {
   const plusMenu = document.getElementById("plus-menu");
   if (!plusOpen || !plusMenu) return;
   const journal = view === "inbox" && inboxMode === "journal";
-  const inMenu = ["agents", "ideas", "calendar", "terminal", "health"].includes(view) || journal;
+  const inMenu = ["code", "dashboard", "agents", "ideas", "calendar", "terminal", "health"].includes(view) || journal;
   if (inMenu) plusOpen.setAttribute("aria-current", "page");
   else plusOpen.removeAttribute("aria-current");
   // Le Journal est dans « Plus » : À traiter n'est pas la section ouverte.
@@ -51,7 +51,7 @@ function markPlus() {
   }
 }
 
-/** Sur « Plus » : le total des nombres des sections cachées (idées, veilles, terminal, santé). */
+/** Sur « Plus » : le total des nombres des sections cachées (code en cours, idées, veilles, terminal, santé). */
 function renderPlusCount() {
   const plusOpen = document.getElementById("plus-open");
   const plusMenu = document.getElementById("plus-menu");

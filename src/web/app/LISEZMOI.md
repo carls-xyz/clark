@@ -16,9 +16,9 @@ Le code qui s'exécute au chargement (écouteurs, démarrage) doit venir après 
 - `25-ordinateur.js` : le mode vision du navigateur, en lecture seule (la dernière capture vue par l'agent, l'état actif/disponible, le journal des actions).
 - `26-tableau.js` : le Tableau de bord (ton activité avec Clark et en dehors, jour par jour, et tes objectifs), lu à la demande par `/api/tableau`.
 - `27-fonds.js` : les fonds ASCII (Réglages › Apparence) : montagnes, code, océan, ciel étoilé ou ton image, dessinés en caractères derrière les pages, sans animation.
-- `28-code.js` : la page Code (les tâches de code en cours avec leurs dernières actions, à relire, terminées), et le nombre en cours sur l'icône.
+- `28-code.js` : la page Code (les tâches de code en cours avec leurs dernières actions, à relire, terminées), et le nombre en cours à côté de Code dans « Plus ».
 - `29-agents.js` : la page Agents (tes agents perso : créer, modifier, supprimer, discuter ; puis l'équipe de Clark).
-- `30-barre.js` : la barre de gauche : le menu « Plus » (Agents, Journal, Idées, Calendrier, Terminal, Santé), sa place, la section active, et le total des nombres sur « Plus ».
+- `30-barre.js` : la barre de gauche : Fils et À traiter en haut, le menu « Plus » (Code, Tableau de bord, Agents, Journal, Idées, Calendrier, Terminal, Santé), sa place, la section active, et le total des nombres sur « Plus ».
 - `31-bulles.js` : les bulles de la conversation (Réglages › Toi et Clark) : couleur et opacité des tiennes et de celles de Clark, arrondi, espace entre les messages ; gardées sur l'appareil, l'encre du texte calculée pour rester lisible.
 - `32-menus.js` : tous les menus déroulants dessinés par Clark : chaque `<select>` reçoit le menu de Clark posé par-dessus, le natif reste invisible et garde sa valeur et ses événements.
 - `33-largeur-barre.js` : la largeur de la barre de gauche, réglable en tirant sur son bord droit (souris, doigt, flèches au clavier ; double-clic pour revenir), gardée sur cet appareil.
