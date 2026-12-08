@@ -242,8 +242,7 @@ function shortModels(engine, chosen) {
   return picked && !top.includes(picked) ? [...top, picked] : top;
 }
 
-function renderEngine(e, { compact = false, idp = "", bare = false } = {}) {
-  if (bare) compact = true;
+function renderEngine(e, { compact = false, idp = "" } = {}) {
   const title = ENGINE_NAMES[e.name];
   const plan = e.quota?.plan ? (planNames[e.quota.plan] ?? claudePlans[e.quota.plan] ?? e.quota.plan) : e.account;
   const head = compact
@@ -293,7 +292,6 @@ function renderEngine(e, { compact = false, idp = "", bare = false } = {}) {
   const effortSelect = models.length ? `${about}${effortSlider(e, current, idp, compact)}` : "";
 
   // Compact : réglages d'abord (ce qu'on change), quota ensuite (ce qu'on surveille).
-  if (bare) return models.length ? `<div class="engine compact bare" data-engine="${e.name}"><div class="engine-fields">${modelSelect}${effortSelect}</div></div>` : "";
   return compact
     ? `<div class="engine compact" data-engine="${e.name}">${head}${problem}<div class="engine-fields">${modelSelect}${effortSelect}</div>${quota}</div>`
     : `<div class="engine" data-engine="${e.name}">${head}${problem}${quota}<div class="engine-fields">${modelSelect}${effortSelect}</div></div>`;
@@ -356,7 +354,7 @@ async function saveEngineChoice(box, select, chosen) {
       box.dataset.busy = "1";
       picked.disabled = true;
       try {
-        await post("/api/engines/main", { engine: engineName, model: modelId || null, from: box.closest("#engine-side") ? "barre latérale" : "fenêtre du moteur" });
+        await post("/api/engines/main", { engine: engineName, model: modelId || null, from: "fenêtre du moteur" });
       } catch (err) {
         picked.value = `${name}|${engine?.choice.model ?? ""}`;
         box.insertAdjacentHTML("beforeend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
@@ -374,7 +372,7 @@ async function saveEngineChoice(box, select, chosen) {
   if (select.matches("[data-effort-auto]")) effort = null;
   // Nouveau modèle : c'est le serveur qui remet ton niveau choisi s'il existe pour ce modèle (sinon Auto, sans l'oublier).
   const modelChange = select.matches("[data-engine-model]");
-  const from = box.closest("#engine-side") ? "barre latérale" : box.closest("#engine-pop") ? "fenêtre du moteur" : "Plugins › Moteurs";
+  const from = box.closest("#engine-pop") ? "fenêtre du moteur" : "Plugins › Moteurs";
   if (!model) effort = null;
   box.querySelector(".inline-error")?.remove();
   box.dataset.busy = "1";
