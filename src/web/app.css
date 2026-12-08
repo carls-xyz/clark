@@ -12079,3 +12079,48 @@ ui-select-content.model-menu,
   border-radius: var(--r-card);
   background: var(--surface);
 }
+
+/* ── Résumé en direct d'une tâche de code (liste et panneau de droite) ─────── */
+
+.conv-preview.is-live {
+  color: var(--text-2);
+}
+
+.task-panel-live {
+  display: grid;
+  gap: 4px;
+  padding: 6px 14px 4px;
+}
+
+.task-panel-live-title {
+  margin: 0;
+  font: 600 12px / 20px var(--font);
+  color: var(--text-2);
+}
+
+.task-panel-live-now {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.task-panel-live-steps {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-meta);
+  color: var(--text-3);
+}
+
+.task-panel-live-steps li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-panel-live-steps li[data-tone="bad"] {
+  color: var(--danger-text);
+}

@@ -64,7 +64,21 @@ function taskPanelHtml(t) {
       : ["après acceptation", ""];
   const working = ["preparing", "working", "waiting"].includes(t.status);
   const stateTone = t.status === "review" || t.status === "failed" ? "wait" : working ? "run" : "";
+  // En ce moment : le dernier point d'étape de l'agent, puis ses trois dernières étapes.
+  const steps = t.status === "working" && !t.waiting ? (t.steps ?? []).slice(-3).reverse() : [];
+  const now = devLive(t);
+  const liveBlock = now
+    ? `<div class="task-panel-live"><p class="task-panel-live-title">En ce moment</p><p class="task-panel-live-now">${esc(now)}</p>${
+        steps.length > (t.checkpoint ? 0 : 1)
+          ? `<ul class="task-panel-live-steps">${steps
+              .slice(t.checkpoint ? 0 : 1)
+              .map((s) => `<li${s.status === "error" || s.status === "denied" ? ' data-tone="bad"' : ""}>${esc(s.text)}</li>`)
+              .join("")}</ul>`
+          : ""
+      }</div><div class="task-panel-sep"></div>`
+    : "";
   const rows = [
+    liveBlock,
     panelRow("folder", esc(t.project), project?.base ? `depuis ${esc(project.base)}` : ""),
     t.branch ? panelRow("branch", `<span class="mono">${esc(t.branch)}</span>`) : "",
     panelRow("state", "État", `${esc(devStatus[t.status] ?? t.status)}${t.autopilot ? " · pilote auto" : ""}`, { tone: stateTone }),
