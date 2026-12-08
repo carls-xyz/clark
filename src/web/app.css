@@ -106,8 +106,9 @@
 :root {
   /* Thème « neutral » d'Astryx (Meta, MIT, github.com/meta/astryx), clair : packages/themes/neutral/src/neutralTheme.ts.
      Rien d'inventé : chaque valeur vient d'un token d'Astryx (nommé en commentaire). */
-  --bg: #f1f1f1; /* color-background-body */
-  --surface: #ffffff; /* color-background-surface */
+  --bg: #ffffff; /* color-background-surface : la zone principale (App Shell « elevated ») */
+  --nav-bg: #f1f1f1; /* color-background-body : la barre de gauche */
+  --surface: #ffffff; /* color-background-card / popover : cartes, menus, zone d'écriture */
   --surface-2: #0000000f; /* color-neutral : remplissage translucide (bouton secondaire, ligne choisie) */
   --surface-3: #d4d4d4; /* color-accent-muted : élément sélectionné */
   --line: #00000014; /* color-border */
@@ -133,6 +134,9 @@
   --warn-tint: #fae19e; /* color-warning-muted */
   --ok-tint: #bce0bb; /* color-success-muted */
   --danger-tint: #ffc4be; /* color-error-muted */
+  --on-danger-tint: #76000c; /* color-on-error-muted */
+  --badge-bg: #e2e2e2; /* Badge neutral */
+  --badge-text: #1b1b1b;
 
   --font: Figtree, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
@@ -168,8 +172,9 @@
 /* Sombre : celui du système, sauf si tu as choisi clair ; ou choisi à la main (Réglages › Général). Valeurs sombres d'Astryx. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #1b1b1b;
-    --surface: #262626;
+    --bg: #262626;
+    --nav-bg: #1b1b1b;
+    --surface: #1b1b1b;
     --surface-2: #ffffff1a;
     --surface-3: #474747;
     --line: #ffffff1a;
@@ -195,14 +200,18 @@
     --warn-tint: #e2b6233d;
     --ok-tint: #90ca903d;
     --danger-tint: #ff98903d;
+    --on-danger-tint: #ffaea7;
+    --badge-bg: #303030;
+    --badge-text: #d4d4d4;
     --shadow-low: 0 2px 4px rgb(0 0 0 / 0.25), 0 4px 8px rgb(0 0 0 / 0.4), inset 0 0 0 1px rgb(255 255 255 / 0.08);
     --shadow-med: 0 2px 4px rgb(0 0 0 / 0.35), 0 4px 12px rgb(0 0 0 / 0.5), inset 0 0 0 1px rgb(255 255 255 / 0.12);
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #1b1b1b;
-  --surface: #262626;
+  --bg: #262626;
+  --nav-bg: #1b1b1b;
+  --surface: #1b1b1b;
   --surface-2: #ffffff1a;
   --surface-3: #474747;
   --line: #ffffff1a;
@@ -228,6 +237,9 @@
   --warn-tint: #e2b6233d;
   --ok-tint: #90ca903d;
   --danger-tint: #ff98903d;
+  --on-danger-tint: #ffaea7;
+  --badge-bg: #303030;
+  --badge-text: #d4d4d4;
   --shadow-low: 0 2px 4px rgb(0 0 0 / 0.25), 0 4px 8px rgb(0 0 0 / 0.4), inset 0 0 0 1px rgb(255 255 255 / 0.08);
   --shadow-med: 0 2px 4px rgb(0 0 0 / 0.35), 0 4px 12px rgb(0 0 0 / 0.5), inset 0 0 0 1px rgb(255 255 255 / 0.12);
 }
@@ -12133,4 +12145,344 @@ a.task-panel-row:focus-visible {
   color: var(--text-2);
   font-size: 11px;
   font-weight: 400;
+}
+
+/* ══ Composants d'Astryx (thème « neutral ») ═════════════════════════════════════════════════════
+   Chaque règle reprend la spec du composant d'Astryx nommé en titre (packages/core/src/…), avec les
+   tokens du haut de ce fichier. Ce bloc vient en dernier : il l'emporte sur les styles plus anciens. */
+
+/* App Shell « elevated » : la barre de gauche sur le fond (body), la zone principale sur la surface. */
+.sidebar,
+.rail {
+  background: var(--nav-bg);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+/* Button (Button/Button.tsx) : 32 px, 0 12 px, rayon 10, 500 14/20 ; survol et appui en voile, appui à 0,98. */
+.btn {
+  gap: 8px;
+  height: var(--h-control);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-control);
+  font: 500 14px / 20px var(--font);
+  transition:
+    background-image var(--t-fast) var(--ease),
+    background-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease),
+    opacity var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease);
+}
+
+@media (hover: hover) {
+  .btn:hover:not(:disabled) {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+}
+
+.btn:active:not(:disabled) {
+  background-image: linear-gradient(var(--pressed), var(--pressed));
+  transform: scale(0.98);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+}
+
+.btn.primary,
+.btn.primary:hover:not(:disabled) {
+  background-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn.secondary,
+.btn.secondary:hover:not(:disabled) {
+  border: 0;
+  background-color: var(--surface-2);
+  color: var(--text);
+}
+
+.btn.ghost,
+.btn.ghost:hover:not(:disabled) {
+  border: 0;
+  background-color: transparent;
+  color: var(--text);
+}
+
+/* Variante destructive du thème neutral : fond pâle d'erreur, anneau d'erreur. */
+.btn.danger,
+.btn.danger:hover:not(:disabled) {
+  border: 0;
+  background-color: var(--danger-tint);
+  color: var(--on-danger-tint);
+}
+
+.btn.danger:focus-visible {
+  outline-color: var(--danger-text);
+}
+
+/* Icon Button (IconButton/IconButton.tsx) : carré de 32, variante ghost. */
+.icon-btn,
+.list-new {
+  width: var(--h-control);
+  height: var(--h-control);
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text);
+  transition:
+    background-color var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease);
+}
+
+@media (hover: hover) {
+  .icon-btn:hover,
+  .list-new:hover {
+    background: var(--hover);
+  }
+}
+
+.icon-btn:active,
+.list-new:active {
+  background: var(--pressed);
+  transform: scale(0.98);
+}
+
+/* Toggle Button (ToggleButton/ToggleButton.tsx) : appuyé = voile d'appui. */
+.icon-btn[aria-pressed="true"] {
+  background: var(--pressed);
+}
+
+/* Side Nav, rail replié (SideNav/SideNav.tsx) : lignes carrées de 32, icône 16 en couleur secondaire. */
+.rail-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-control);
+  color: var(--text-3);
+  transition: background-color var(--t-fast) var(--ease);
+}
+
+@media (hover: hover) {
+  .rail-btn:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+}
+
+.rail-btn[aria-current="page"] {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* Side Nav Item (NavItem/navItemStyles.stylex.ts) : rayon 10, voile au survol, choisie = remplissage neutre et 500. */
+.fil-row,
+.list-new-thread {
+  border-radius: var(--r-control);
+  transition: background-color var(--t-fast) var(--ease);
+}
+
+.fil-row {
+  padding: 6px 8px;
+}
+
+@media (hover: hover) {
+  .fil-row:hover,
+  .list-new-thread:hover {
+    background: var(--hover);
+  }
+}
+
+.fil-row:active,
+.list-new-thread:active {
+  background: var(--pressed);
+}
+
+.fil-row[aria-current="page"],
+.fil-row[aria-current="page"]:hover {
+  background: var(--surface-2);
+}
+
+.list-new-thread {
+  height: var(--h-control);
+  padding: 0 8px;
+  font: 500 14px / 20px var(--font);
+}
+
+/* Side Nav Section (SideNavSection.tsx) : titre 600 12/20 en couleur secondaire, 4 px 8 px. */
+.fil-group,
+.fil-done {
+  margin: 8px 0 0;
+  padding: 4px 8px;
+  font: 600 12px / 20px var(--font);
+  color: var(--text-2);
+}
+
+.fil-done {
+  border-radius: var(--r-control);
+}
+
+/* Badge (Badge/Badge.tsx, variante neutral) : 20 px, 0 8 px, pilule, 500 12/20. Pour les nombres. */
+.threads-count,
+.rail-count,
+.conv-unread,
+.plus-count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  background: var(--badge-bg);
+  color: var(--badge-text);
+  font: 500 12px / 20px var(--font);
+  text-align: center;
+}
+
+.fil-done .threads-count {
+  padding: 0 4px 0 8px;
+}
+
+/* Sur le rail, la pastille reste petite, posée sur l'icône. */
+.rail-count {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+/* Text Input (TextInput/TextInput.tsx) : bord de contrôle 1 px, rayon 10, fond surface ;
+   survol = anneau intérieur discret ; focus = bord accent + anneau intérieur accent atténué. */
+.list-find,
+.skin-trigger:not(.chip-select, .conv-sort),
+:is(.question-free, .auto-form, .fix, .command-run, .settings-search, .term-form, .conv-rename, .remote-url, .remote-type, .dash-step-add, .dash-form, .code-filter, .code-rename, .agent-form, .set-control, .env-field, .activity-filter, .dev-retry-form)
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), textarea) {
+  border: 1px solid var(--line-control);
+  border-radius: var(--r-control);
+  background: var(--bg);
+  color: var(--text);
+  transition:
+    border-color var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease);
+}
+
+@media (hover: hover) {
+  .list-find:hover:not(:focus-within),
+  .skin-trigger:not(.chip-select, .conv-sort):hover,
+  :is(.question-free, .auto-form, .fix, .command-run, .settings-search, .term-form, .conv-rename, .remote-url, .remote-type, .dash-step-add, .dash-form, .code-filter, .code-rename, .agent-form, .set-control, .env-field, .activity-filter, .dev-retry-form)
+    :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), textarea):hover:not(:focus) {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--line-control) 30%, transparent);
+  }
+}
+
+.list-find:focus-within,
+.skin-trigger:not(.chip-select, .conv-sort):focus-visible,
+:is(.question-free, .auto-form, .fix, .command-run, .settings-search, .term-form, .conv-rename, .remote-url, .remote-type, .dash-step-add, .dash-form, .code-filter, .code-rename, .agent-form, .set-control, .env-field, .activity-filter, .dev-retry-form)
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), textarea):focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent-tint);
+}
+
+.list-find {
+  padding: 0 8px;
+  color: var(--text-3);
+}
+
+/* Chat Composer (Chat/ChatComposer.tsx) : surface « popover », rayon 28, 12 px de marge, ombre basse
+   qui monte d'un cran au survol ou au focus ; boutons dedans au rayon 16 ; envoi rond, primaire. */
+.composer-box {
+  padding: 12px;
+  border: 0;
+  border-radius: var(--r-chat);
+  background: var(--surface);
+  box-shadow: var(--shadow-low);
+  cursor: text;
+  transition: box-shadow var(--t-fast) var(--ease);
+}
+
+.composer-box:hover,
+.composer-box:focus-within {
+  box-shadow: var(--shadow-med);
+}
+
+.composer textarea {
+  min-height: 22px;
+  padding: 0 4px;
+  font: 400 14px / 22px var(--font);
+  caret-color: var(--accent);
+}
+
+.composer-bar {
+  gap: 8px;
+  min-height: 32px;
+  padding: 8px 0 0;
+}
+
+.composer-bar .chip,
+.composer-bar .chip-select,
+.composer-bar .icon-btn {
+  border-radius: 16px;
+}
+
+.send {
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Dropdown Menu (DropdownMenu/*.tsx) : surface popover, rayon 12, ombre basse, 4 px de marge, lignes de 32
+   (6 px 8 px) au rayon 8, voile au survol ; titres de groupe 12/20 secondaires. */
+ui-select-content.model-menu,
+.plus-menu,
+.engine-pop,
+.list-menu {
+  padding: 4px;
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-low);
+}
+
+.model-menu ui-select-item,
+.plus-item,
+.list-menu-item {
+  min-height: 32px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font: 400 14px / 20px var(--font);
+}
+
+.model-menu ui-select-item[data-highlighted],
+.plus-item:hover,
+.plus-item:focus-visible,
+.list-menu-item:hover {
+  background: var(--hover);
+}
+
+.model-menu ui-select-item[data-selected] {
+  font-weight: 500;
+}
+
+.model-menu ui-select-item-indicator {
+  color: var(--text);
+}
+
+.model-menu ui-select-group-label,
+.list-menu-label {
+  padding: 4px 8px;
+  font: 400 12px / 20px var(--font);
+  color: var(--text-2);
+}
+
+/* Card (Card/Card.tsx) : rayon 12, bord subtil, 12 px de marge dans le thème neutral. */
+.card {
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--surface);
 }
