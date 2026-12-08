@@ -131,10 +131,10 @@ function filState(key) {
 const BRANCH_ICON = `<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.5" /><circle cx="4.5" cy="12.5" r="1.5" /><circle cx="11.5" cy="5.5" r="1.5" /><path d="M4.5 5v6M11.5 7c0 3-7 2-7 4" /></svg>`;
 
 /** Une ligne de la liste : la conversation, une tâche de code ou un objectif, tous de la même forme. */
-function filRow({ href, who, title, meta = "", branch = false, live = false, state = "", at = null, unread = 0, current = false }) {
+function filRow({ href, who, title, meta = "", branch = false, live = false, state = "", at = null, unread = 0, current = false, lead = "" }) {
   return `<a class="conv-row fil-row${unread ? " unread" : ""}" href="${href}"${current ? ' aria-current="page"' : ""}>
     <span class="fil-l1"><span class="fil-who">${esc(who)}</span>${filState(state)}${at ? `<span class="conv-time">${esc(convWhen(at))}</span>` : ""}</span>
-    <span class="conv-title">${esc(title)}</span>
+    <span class="conv-title${lead ? " fil-title-lead" : ""}">${lead}${esc(title)}</span>
     ${meta || unread ? `<span class="conv-bottom"><span class="conv-preview${branch ? " is-branch" : ""}${live ? " is-live" : ""}">${branch ? BRANCH_ICON : ""}${esc(meta)}</span>${unread ? `<span class="conv-unread" aria-label="${unread} non lu${unread > 1 ? "s" : ""}">${unread}</span>` : ""}</span>` : ""}
   </a>`;
 }
@@ -207,6 +207,8 @@ function clarkRow() {
     href: "#conversation",
     who: "conversation",
     title: "Clark",
+    // Le petit bonhomme de Clark (la mascotte) : il marche quand Clark écrit.
+    lead: mascotSvg(busy ? "working" : "idle"),
     meta: busy ? "écrit…" : c?.preview ? who + c.preview : "Écris-lui ce que tu veux faire",
     state: busy ? "run" : "",
     at: c?.at ?? null,
@@ -233,7 +235,7 @@ function renderConversationList() {
   return `${searching ? "" : clarkRow()}
     ${block("Attend ton accord", accord)}
     ${block("En cours", running)}
-    ${empty ? `<p class="threads-empty">${searching ? "Aucune tâche ne correspond." : "Aucune tâche de code pour l'instant. Demande-en une à Clark, ou « Nouvelle tâche de code »."}</p>` : ""}
+    ${empty ? `<p class="threads-empty">${searching ? "Aucune tâche ne correspond." : "Aucune tâche de code pour l'instant : demande-en une à Clark."}</p>` : ""}
     ${doneBlock}`;
 }
 

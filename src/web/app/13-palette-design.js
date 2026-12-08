@@ -110,7 +110,7 @@ async function runPalette(kind, arg) {
     }, 50);
     return;
   }
-  if (arg === "new") return void $("#new-code-task-side").click();
+  if (arg === "new") return void document.querySelector("[data-new-code-task]")?.click();
   if (arg === "shortcuts") return void $("#shortcuts").showModal();
   if (arg === "heartbeat") {
     try {
