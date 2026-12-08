@@ -12036,8 +12036,7 @@ a.task-panel-row:focus-visible {
    (6 px 8 px) au rayon 8, voile au survol ; titres de groupe 12/20 secondaires. */
 ui-select-content.model-menu,
 .plus-menu,
-.engine-pop,
-.list-menu {
+.engine-pop {
   padding: 4px;
   border: 0;
   border-radius: var(--r-card);
@@ -12047,8 +12046,7 @@ ui-select-content.model-menu,
 }
 
 .model-menu ui-select-item,
-.plus-item,
-.list-menu-item {
+.plus-item {
   min-height: 32px;
   padding: 6px 8px;
   border-radius: 8px;
@@ -12057,8 +12055,7 @@ ui-select-content.model-menu,
 
 .model-menu ui-select-item[data-highlighted],
 .plus-item:hover,
-.plus-item:focus-visible,
-.list-menu-item:hover {
+.plus-item:focus-visible {
   background: var(--hover);
 }
 
@@ -12070,8 +12067,7 @@ ui-select-content.model-menu,
   color: var(--text);
 }
 
-.model-menu ui-select-group-label,
-.list-menu-label {
+.model-menu ui-select-group-label {
   padding: 4px 8px;
   font: 400 12px / 20px var(--font);
   color: var(--text-2);
