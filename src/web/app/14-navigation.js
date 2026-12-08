@@ -8,6 +8,7 @@ function renderDetailView() {
   const dev = state.dev ?? { tasks: [], groups: [] };
   let title = "";
   let html = "";
+  let panelTask = null;
   if (detail?.kind === "goal") {
     const g = (state.goals ?? []).find((x) => x.id === detail.id);
     title = g ? `Objectif #${g.id}` : "Objectif introuvable";
@@ -23,12 +24,15 @@ function renderDetailView() {
     }
     // Une tâche à trancher place la comparaison sous sa carte de décision.
     html = t ? (t.compareWith && !["review", "failed"].includes(t.status) ? renderCompare(t) : "") + renderDevTask(t) : `<p class="quiet">Cette tâche n'existe plus.</p>`;
+    panelTask = t ?? null;
   } else if (detail?.kind === "group") {
     const g = (dev.groups ?? []).find((x) => x.id === detail.id);
     title = g ? g.title : "Groupe introuvable";
     html = g ? renderDevGroup(g) : `<p class="quiet">Ce groupe n'existe plus.</p>`;
   }
   $("#t-detail").textContent = title;
+  // À droite : projet, branche, modifications, tests, PR (40-panneau-tache.js).
+  renderTaskPanel(panelTask);
   for (const form of root.querySelectorAll("[data-pr-form]")) {
     const f = prForms.get(form.dataset.prForm);
     if (f) Object.assign(f, { title: form.elements.title.value, body: form.elements.body.value });
