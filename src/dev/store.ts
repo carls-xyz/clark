@@ -304,6 +304,10 @@ export type DevTask = {
   pr_status: string | null;
   /** « Laisse la PR ouverte pour ma relecture » (src/dev/pr-hold.ts) : la phrase de Camille, « off » (levée) ou null. */
   pr_hold: string | null;
+  /** Preuve de revue (JSON, src/dev/review-link.ts) : le SHA du commit accepté, noté à l'acceptation ; null : inconnu. */
+  review_proof: string | null;
+  /** PR rattachée à la main et ses vérifications GitHub en lecture seule (JSON, src/dev/review-link.ts). */
+  review_link: string | null;
   /** Préparation de la copie (fichiers copiés, commande du projet) : résultat (JSON). */
   setup_log: string | null;
   /** Tour dont la copie a l'état (« Revenir à ce tour ») ; null : le dernier. */
@@ -521,6 +525,9 @@ export class DevStore {
       ["archived", "INTEGER NOT NULL DEFAULT 0"],
       // « Laisse la PR ouverte pour ma relecture » : prime sur la fusion automatique (src/dev/pr-hold.ts).
       ["pr_hold", "TEXT"],
+      // Reprise des relectures (src/dev/review-link.ts) : commit accepté (preuve de revue), PR rattachée à la main.
+      ["review_proof", "TEXT"],
+      ["review_link", "TEXT"],
     ]) {
       const cols = db.prepare("PRAGMA table_info(dev_tasks)").all() as { name: string }[];
       if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE dev_tasks ADD COLUMN ${col} ${def}`);
@@ -837,7 +844,7 @@ export class DevStore {
         | "status" | "error" | "summary" | "diff_stat" | "commit" | "tests" | "base_commit" | "rounds" | "pr_url" | "instruction" | "branch" | "worktree" | "project_id"
         | "engine" | "model" | "effort" | "attempts" | "depends_on" | "existing_branch" | "pr_of" | "issue_number" | "issue_url" | "pr_status" | "setup_log" | "at_round" | "agent_note" | "compare_with" | "pending_turn" | "merge_branch"
         | "reviewer" | "review_rounds" | "review_state" | "review_notes" | "auto_continues" | "test_fixes" | "autopilot" | "blocked_on" | "arbiter" | "arbiter_retouches" | "duo" | "thread" | "block_ctx" | "preview"
-        | "title" | "title_auto" | "pinned" | "archived" | "pr_hold"
+        | "title" | "title_auto" | "pinned" | "archived" | "pr_hold" | "review_proof" | "review_link"
       >
     >,
   ) {

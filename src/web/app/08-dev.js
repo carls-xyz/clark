@@ -922,6 +922,7 @@ function renderDevOpen(t, { files, tests, project, testBlock }) {
       ${devPanel?.id === t.id ? renderDevPanel(t) : ""}
     </section>
     ${files.length || (t.previewChecks ?? []).length ? missionPreview(t) : ""}
+    ${renderReviewLink(t)}
     ${renderDevThread(t)}
     ${t.compareWith ? renderCompare(t) : ""}
     <div class="dev-tabs" role="tablist" aria-label="Détail de la tâche">${tabs
@@ -1014,6 +1015,7 @@ function renderDevTask(t, nested = false) {
     ${testBlock}
     ${t.status === "accepted" ? `<p class="card-note">${t.commit ? `Commit <code>${esc(t.commit.slice(0, 7))}</code> sur <code>${esc(t.branch)}</code>.` : "Acceptée, sans changement."}</p>` : ""}
     ${t.status === "accepted" && t.commit && !nested && !t.prOf ? renderPr("tasks", t.id, t.pr, t.prStatus, t.followUps) : ""}
+    ${nested ? "" : renderReviewLink(t)}
     ${nested ? "" : renderDevThread(t)}
   </div>`;
 }

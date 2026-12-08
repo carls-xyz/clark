@@ -397,3 +397,87 @@ side.addEventListener("submit", async (e) => {
   }
 });
 
+
+// ── Reprise des relectures : PR rattachée, commit relu, vérification GitHub (lecture seule) ──
+// Côté serveur : src/dev/review-link.ts. Le commit relu vient de l'acceptation de la tâche, jamais de la tête de la PR.
+
+const reviewLinkState = { OPEN: "ouverte", CLOSED: "fermée", MERGED: "fusionnée" };
+const reviewLinkBy = { toi: "acceptée par toi dans Dev", pilote: "acceptée par le pilote automatique", arbitre: "acceptée par l'arbitre du binôme" };
+const reviewLinkWhen = (iso) => new Date(iso).toLocaleString("fr-FR", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const reviewLinkSha = (sha, url) => `<a href="${esc(url)}" target="_blank" rel="noreferrer noopener"><code>${esc(sha.slice(0, 7))}</code></a>`;
+
+function reviewLinkForm(t, linked) {
+  return `<form class="command-run review-link-form" data-review-link-form novalidate>
+    <label class="visually-hidden" for="review-link-${t.id}">URL de la PR GitHub</label>
+    <input id="review-link-${t.id}" name="url" type="url" inputmode="url" autocomplete="off" maxlength="500" placeholder="${esc(t.pr ?? "https://github.com/propriétaire/dépôt/pull/12")}" />
+    <button type="submit" class="btn secondary">${linked ? "Remplacer" : "Rattacher"}</button>
+  </form>`;
+}
+
+/** Dans la fiche d'une tâche : la PR rattachée, le commit relu, la tête GitHub et l'heure de la dernière vérification. */
+function renderReviewLink(t) {
+  const v = t.reviewLink;
+  if (!v)
+    return `<section class="card review-link" data-review-link="${t.id}" aria-label="Relecture et PR GitHub">
+      <p class="card-title">Reprise de la relecture</p>
+      <p class="quiet">Rattache la PR GitHub de ce travail pour vérifier si le commit relu est toujours sa tête. Lecture seule : rien n'est écrit sur GitHub.</p>
+      ${reviewLinkForm(t, false)}
+    </section>`;
+  const gh = v.github;
+  const reviewed = v.reviewed
+    ? `<p>Commit relu : ${reviewLinkSha(v.reviewed.sha, v.reviewed.url)} <span class="quiet">· ${esc(reviewLinkBy[v.reviewed.by] ?? "acceptée")} le ${esc(reviewLinkWhen(v.reviewed.at))}</span></p>`
+    : `<p><strong>Commit relu inconnu</strong> <span class="quiet">· aucune preuve de revue pour cette tâche (acceptée avant ce suivi, ou pas encore acceptée)</span></p>`;
+  const head = gh
+    ? `<p>Sur GitHub : <strong>${esc(reviewLinkState[gh.state] ?? gh.state)}</strong>${gh.draft ? " · brouillon" : ""} · tête ${reviewLinkSha(gh.head, gh.headUrl)}${v.reviewed && !v.gap ? " · c'est le commit relu" : ""}</p>
+      ${v.gap ? `<p class="pr-ci bad" role="status"><strong>Écart</strong> : la tête de la PR est ${reviewLinkSha(gh.head, gh.headUrl)}, le commit relu reste ${reviewLinkSha(v.reviewed.sha, v.reviewed.url)}. Ce qui a été poussé depuis n'a pas été relu ici.</p>` : ""}
+      <p class="quiet">Dernière vérification réussie : ${esc(reviewLinkWhen(gh.checkedAt))}</p>`
+    : `<p class="quiet">Pas encore vérifiée sur GitHub.</p>`;
+  const failure = v.failure
+    ? `<p class="pr-ci bad" role="status">Vérification du ${esc(reviewLinkWhen(v.failure.at))} en échec : ${esc(v.failure.error)}.${gh ? " L'état ci-dessus est celui de la dernière vérification réussie." : ""}</p>`
+    : "";
+  return `<section class="card review-link" data-review-link="${t.id}" aria-label="Relecture et PR GitHub">
+    <p class="card-title">Reprise de la relecture</p>
+    <p>PR <a href="${esc(v.pr.url)}" target="_blank" rel="noreferrer noopener">${esc(v.pr.repo)}#${v.pr.number}</a></p>
+    ${reviewed}
+    ${head}
+    ${failure}
+    <div class="card-actions"><button type="button" class="btn secondary" data-review-verify>Vérifier sur GitHub</button><span class="quiet">lecture seule</span></div>
+    <details class="goal-log"><summary>Rattacher une autre PR</summary>${reviewLinkForm(t, true)}</details>
+  </section>`;
+}
+
+side.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-review-verify]");
+  if (!b) return;
+  const box = b.closest("[data-review-link]");
+  b.disabled = true;
+  box.querySelector(".inline-error")?.remove();
+  try {
+    // Un échec de lecture GitHub est enregistré sur la tâche : la fiche le montre au prochain rendu.
+    await post(`/api/dev/tasks/${box.dataset.reviewLink}`, { action: "review-verify" });
+  } catch (err) {
+    box.insertAdjacentHTML("beforeend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
+  } finally {
+    b.disabled = false;
+  }
+});
+
+side.addEventListener("submit", async (e) => {
+  const form = e.target.closest("[data-review-link-form]");
+  if (!form) return;
+  e.preventDefault();
+  const box = form.closest("[data-review-link]");
+  const button = form.querySelector("button");
+  box.querySelector(".inline-error")?.remove();
+  button.disabled = true;
+  try {
+    await post(`/api/dev/tasks/${box.dataset.reviewLink}`, { action: "review-link", url: form.elements.url.value });
+    // Plus de saisie en cours : le prochain rendu remplace le formulaire par la PR rattachée.
+    form.elements.url.value = "";
+    document.activeElement?.blur?.();
+  } catch (err) {
+    form.insertAdjacentHTML("afterend", `<p class="inline-error" role="alert">${esc(err.message)}</p>`);
+  } finally {
+    button.disabled = false;
+  }
+});
