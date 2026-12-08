@@ -256,7 +256,7 @@ export function healthReport(hub: Hub, src: HealthSources) {
   const since = new Date(now.getTime() - 24 * HOUR).toISOString().slice(0, 19).replace("T", " ");
   const failures = (
     store.db
-      .prepare("SELECT id, label, prompt, status, result, updated_at FROM tasks WHERE parent_id IS NULL AND status IN ('failed', 'needs_check', 'abandoned') AND updated_at >= ? ORDER BY id DESC LIMIT 40")
+      .prepare("SELECT id, label, prompt, status, result, updated_at FROM tasks WHERE parent_id IS NULL AND status IN ('failed', 'needs_check', 'abandoned') AND failure_seen_at IS NULL AND updated_at >= ? ORDER BY id DESC LIMIT 40")
       .all(since) as { id: number; label: string; prompt: string; status: string; result: string | null; updated_at: string }[]
   )
     .filter((f) => !userStopped(f.result))

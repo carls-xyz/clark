@@ -81,6 +81,15 @@ test("rapport : tout va bien, puis chaque point à regarder", () => {
   assert.match(texts, /3 tâches en échec/);
   assert.match(texts, /Peu de place sur le disque : 1 Go/);
   assert.equal(bad.failures.length, 3);
+
+  // « Vu » sur un échec : il ne compte plus, et l'avertissement tombe sous le seuil.
+  const firstFailed = bad.failures[0].id;
+  assert.equal(journal.markFailureSeen(firstFailed), true);
+  assert.equal(journal.markFailureSeen(firstFailed), false, "déjà vu");
+  const seen = healthReport(hub, { ...base, git: (a: string[]) => (a[0] === "rev-parse" ? "abcdef1234567" : null), freeBytes: () => 1e9 });
+  assert.equal(seen.failures.length, 2);
+  assert.ok(!seen.failures.some((f) => f.id === firstFailed));
+  assert.doesNotMatch(seen.problems.map((p) => p.text).join("\n"), /tâches en échec/);
 });
 
 test("échecs en série : un moteur dont les tâches échouent toutes pareil part en alerte ; une réussite ou un arrêt voulu, non", () => {

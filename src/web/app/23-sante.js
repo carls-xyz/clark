@@ -109,7 +109,7 @@ function renderHealth() {
 
   const failures = h.failures.length
     ? `<ul class="health-list">${h.failures
-        .map((f) => `<li><span class="quiet">${shortDate(f.at)} ${time(parseDate(f.at))}</span><span>${esc(f.title || f.label)}</span><span class="tag">${FAILED_STATUS[f.status] ?? esc(f.status)}</span></li>`)
+        .map((f) => `<li><span class="quiet">${shortDate(f.at)} ${time(parseDate(f.at))}</span><span>${esc(f.title || f.label)}</span><span class="tag">${FAILED_STATUS[f.status] ?? esc(f.status)}</span><button type="button" class="link health-seen" data-failure-seen="${f.id}" title="Ne plus le compter dans l'avertissement">Vu</button></li>`)
         .join("")}</ul>`
     : `<p class="quiet">Aucune.</p>`;
   const errors = h.errors.length
@@ -138,5 +138,19 @@ $("#view-health").addEventListener("click", async (e) => {
     }
   } finally {
     btn.disabled = false;
+  }
+});
+
+// « Vu » : l'échec a été regardé, il ne compte plus dans l'avertissement des dernières 24 h.
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest?.("[data-failure-seen]");
+  if (!b) return;
+  b.disabled = true;
+  try {
+    await post(`/api/tasks/${b.dataset.failureSeen}/seen`, {});
+    b.closest("li")?.remove();
+  } catch (err) {
+    b.disabled = false;
+    b.title = err.message;
   }
 });
