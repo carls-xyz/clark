@@ -1,3 +1,5 @@
+import { runControlChecks } from "./control-checks.ts";
+import { enabled as semanticEnabled, semanticOf } from "./semantic.ts";
 import type { Hub } from "../core/hub.ts";
 import { OWNER_CHAT } from "../core/hub.ts";
 import { decisionsOf } from "../core/autonomy.ts";
@@ -117,28 +119,45 @@ export async function maintainMemory(hub: Hub, today = new Date().toLocaleDateSt
 }
 
 /** Une fois par semaine, de jour (9 h – 21 h à Paris), quand rien ne presse. */
+/** Un passage des requêtes de contrôle (control-checks.ts), avec la recherche par le sens si elle est active. */
+export async function checkMemory(hub: Hub) {
+  const store = hub.deps.store;
+  const run = await runControlChecks(store, semanticEnabled() ? (q, o) => semanticOf(store).search(q, o) : null);
+  const lost = run.checks.reduce((n, c) => n + c.lost.length, 0);
+  console.log(run.ok ? `[clark] contrôles de la mémoire : ${run.checks.length}/${run.checks.length} stables${run.partial ? " (sans la recherche par le sens)" : ""}` : `[clark] contrôles de la mémoire : ${lost} souvenir(s) valide(s) ne ressortent plus`);
+  hub.touch();
+  return run;
+}
+
 export function startMemoryMaintenance(hub: Hub, now: () => Date = () => new Date()): () => void {
   const decisions = decisionsOf(hub.deps.store.db);
   let busy = false;
-  const tick = async () => {
+  /** L'entretien s'il est dû ; renvoie vrai s'il a tourné (les contrôles passent alors avec lui). */
+  const tick = async (): Promise<boolean> => {
     const at = now();
     const hour = parisParts(at).hour;
-    if (busy || hour < 9 || hour >= 21) return;
+    if (busy || hour < 9 || hour >= 21) return false;
     const last = decisions.meta(META);
-    if (last && at.getTime() - Date.parse(last) < MAINTENANCE_EVERY_DAYS * 86400000) return;
+    if (last && at.getTime() - Date.parse(last) < MAINTENANCE_EVERY_DAYS * 86400000) return false;
     busy = true;
     decisions.setMeta(META, at.toISOString());
     try {
       await maintainMemory(hub);
+      // Après l'entretien : les requêtes de contrôle vérifient que rien de valide n'est devenu introuvable.
+      await checkMemory(hub);
     } catch (err) {
       console.warn("[clark] entretien de la mémoire :", err instanceof Error ? err.message : err);
     } finally {
       busy = false;
     }
+    return true;
   };
   const timer = setInterval(() => void tick(), 60 * 60_000);
   timer.unref();
-  const first = setTimeout(() => void tick(), 5 * 60_000);
+  // Cinq minutes après le démarrage (embeddings prêts) : l'entretien s'il est dû, sinon un passage des contrôles.
+  const first = setTimeout(() => {
+    void tick().then((ran) => (ran ? undefined : checkMemory(hub).catch((err) => console.warn("[clark] contrôles de la mémoire :", err instanceof Error ? err.message : err))));
+  }, 5 * 60_000);
   first.unref();
   return () => {
     clearInterval(timer);
