@@ -42,15 +42,21 @@ side.addEventListener(
 // L'agent de la conversation affichée (null : Clark) : avatar et nom des réponses, en-tête, champ.
 let threadAgent = null;
 
-/** En-tête de la conversation : à qui tu parles, son rôle, et le sujet. */
+/** Fil d'Ariane de l'en-tête : d'où vient le fil (dossier, projet, interlocuteur), puis son titre. */
+function crumbHtml(from, title, { tip = title, extra = "" } = {}) {
+  const head = `<span class="head-title" title="${esc(tip)}">${esc(title)}</span>`;
+  return `<span class="crumb">${from ? `<span class="crumb-from">${esc(from)}</span><span class="crumb-sep" aria-hidden="true">/</span>` : ""}${head}${extra}</span>`;
+}
+
+/** En-tête de la conversation : « dossier ou interlocuteur / sujet », et le modèle propre à la conversation s'il y en a un. */
 function renderChatHead(agent, title, conv = null) {
   const who = contactOf(agent);
   // Un modèle propre à la conversation (choisi en l'ouvrant) : dit dans l'en-tête, le sélecteur de la barre ne vaut pas pour elle.
   const own = conv?.engine ? `${ENGINE_NAMES[conv.engine] ?? conv.engine}${conv.model ? ` · ${(state.engines ?? []).find((e) => e.name === conv.engine)?.models?.find((m) => m.id === conv.model)?.name ?? conv.model}` : ""}` : "";
-  // Une conversation qui a un titre : il passe en premier ; à qui tu parles (et son modèle) en dessous.
+  const model = own ? `<span class="crumb-model" title="Modèle de cette conversation">${esc(own)}</span>` : "";
   $("#t-chat").innerHTML = title
-    ? `${sprite(agentRole(agent), { size: 22 })}<span class="head-titles"><span class="head-title"${conv?.goal ? ` title="Objectif : ${esc(conv.goal)}"` : ` title="${esc(title)}"`}>${esc(title)}</span><span class="head-meta">${esc([who.name, who.badge, own].filter(Boolean).join(" · "))}</span></span>`
-    : `${sprite(agentRole(agent), { size: 22 })}<span class="head-name">${esc(who.name)}</span>${who.badge ? `<span class="conv-badge">${esc(who.badge)}</span>` : ""}${own ? `<span class="conv-badge" title="Modèle de cette conversation">${esc(own)}</span>` : ""}`;
+    ? crumbHtml(conv?.folder || who.name, title, { tip: conv?.goal ? `Objectif : ${conv.goal}` : title, extra: model })
+    : crumbHtml("", who.name, { extra: model });
   const btn = $("#head-new");
   btn.hidden = !agent;
   btn.dataset.agent = agent ?? "";
