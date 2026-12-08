@@ -6,6 +6,7 @@ import { NEAR_LIMIT_PERCENT, tightest } from "../engines/quota.ts";
 import { parisParts } from "./automations.ts";
 import { isAutonomous } from "../core/autonomy.ts";
 import { learningForPrompt } from "../core/initiative-loop.ts";
+import { fingerprintOf, gateSignals, lastSkip, recordRun, recordSkip, shouldSkip } from "./heartbeat-gate.ts";
 
 /**
  * Heartbeat : le tour de veille de Clark. À intervalle régulier, pendant la journée, il
@@ -82,6 +83,9 @@ export function heartbeatDecision(s: HeartbeatState, now = new Date()): { run: b
 export function heartbeatStatus(hub: Hub, now = new Date()) {
   const { journal, store, config } = hub.deps;
   const last = journal.lastCreated(HEARTBEAT_LABEL);
+  // Un tour sauté par la porte (rien de neuf) compte comme un tour pour l'intervalle.
+  const ran = last ? Date.parse(`${last.replace(" ", "T")}Z`) : null;
+  const skipped = lastSkip(store.db);
   return heartbeatDecision(
     {
       minutes: config.heartbeatMinutes,
@@ -89,18 +93,33 @@ export function heartbeatStatus(hub: Hub, now = new Date()) {
       busy: journal.unfinished().length > 0,
       pending: store.initiatives.pending().length,
       quotaPercent: tightest(hub.quota())?.usedPercent ?? null,
-      lastRun: last ? Date.parse(`${last.replace(" ", "T")}Z`) : null,
+      lastRun: ran === null && skipped === null ? null : Math.max(ran ?? 0, skipped ?? 0),
     },
     now,
   );
 }
 
-/** Lance un tour de veille (en lecture seule, hors de ta conversation). */
-export function runHeartbeat(hub: Hub) {
+/** Lance un tour de veille (en lecture seule, hors de ta conversation). L'empreinte du moment, si on l'a, est notée avec lui. */
+export function runHeartbeat(hub: Hub, fingerprint: string | null = null) {
   const { store } = hub.deps;
   const auto = { veille: isAutonomous("veille"), lancer: isAutonomous("lancer") };
   const kept = store.ideas.byStatus("kept").slice(0, 5).map((i) => i.title);
-  return hub.enqueue(HEARTBEAT_CHAT, heartbeatPrompt(store.initiatives.pending(), store.initiatives.recentDecisions(), new Date(), auto, kept, learningForPrompt(hub)), HEARTBEAT_LABEL, "clark", { access: "read" });
+  return hub.enqueue(HEARTBEAT_CHAT, heartbeatPrompt(store.initiatives.pending(), store.initiatives.recentDecisions(), new Date(), auto, kept, learningForPrompt(hub)), HEARTBEAT_LABEL, "clark", {
+    access: "read",
+    ...(fingerprint ? { onCreated: (taskId: number) => recordRun(store.db, fingerprint, taskId) } : {}),
+  });
+}
+
+/** Tour planifié : la porte sans IA d'abord (heartbeat-gate.ts) ; rien de neuf depuis un tour sans résultat, il est sauté. */
+export async function gatedHeartbeat(hub: Hub): Promise<"ran" | "skipped"> {
+  const fp = fingerprintOf(await gateSignals(hub));
+  if (shouldSkip(hub.deps.store.db, fp)) {
+    recordSkip(hub.deps.store.db, fp);
+    hub.touch();
+    return "skipped";
+  }
+  void runHeartbeat(hub, fp);
+  return "ran";
 }
 
 /**
@@ -118,8 +137,13 @@ export function runHeartbeatNow(hub: Hub): { ok: true } | { ok: false; why: stri
 
 /** Vérifie chaque minute s'il est temps de faire un tour de veille. */
 export function startHeartbeat(hub: Hub): () => void {
+  let checking = false; // la porte lit Google : un seul relevé à la fois
   const tick = () => {
-    if (heartbeatStatus(hub).run) void runHeartbeat(hub);
+    if (checking || !heartbeatStatus(hub).run) return;
+    checking = true;
+    void gatedHeartbeat(hub)
+      .catch((err) => console.warn("[clark] porte du tour de veille :", err instanceof Error ? err.message : err))
+      .finally(() => (checking = false));
   };
   const timer = setInterval(tick, 60_000);
   timer.unref();
