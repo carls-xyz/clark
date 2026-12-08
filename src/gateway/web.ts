@@ -23,7 +23,7 @@ import { disconnectGoogle, finishLogin, googleStatus, startLogin } from "../goog
 import { envView, setEnvVars } from "../core/env-file.ts";
 import { listEvents } from "../google/calendar.ts";
 import { NEW_CONVERSATION_NOTE } from "../core/conversation.ts";
-import { allContacts, isConversationAgent } from "../core/contacts.ts";
+import { allContacts } from "../core/contacts.ts";
 import { CustomAgents, customAgents } from "../core/custom-agents.ts";
 import { canActAlone, decisionsOf, isAutonomous, maxPerDay, parisDayStart, undoDecision } from "../core/autonomy.ts";
 import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, readdirSync } from "node:fs";
@@ -418,7 +418,6 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
     conversationAgent: conversation.conversation(conversation.current(OWNER_CHAT))?.agent ?? null,
     conversations: conversation.list(OWNER_CHAT, 50).map((c) => ({ ...c, preview: c.preview ? short(plainPreview(c.preview), 120) : null })),
     // Dossiers de conversations, même vides (créés depuis la liste).
-    folders: conversation.folders(OWNER_CHAT),
     obsidian: opts.obsidian?.status() ?? { vault: null, lastSync: null, error: null, notes: 0 },
     // Terminal (Mac seulement) : le dossier, s'il tourne, et les commandes que Clark propose.
     terminal: opts.terminal
@@ -2417,15 +2416,6 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       return json(res, 200, { ok: true });
     }
 
-    const agentOpen = path.match(/^\/api\/agents\/([a-z0-9-]+)\/open$/);
-    if (agentOpen) {
-      const role = agentOpen[1] === "clark" ? null : agentOpen[1];
-      if (role !== null && !isConversationAgent(role)) throw new HttpError(404, "Agent inconnu");
-      const r = hub.openAgent(role);
-      // Occupé : on peut quand même relire sa dernière conversation, pas en changer.
-      return json(res, r.result === "ok" ? 200 : 409, r.result === "ok" ? { ok: true, id: r.id } : { error: "Clark est en train de répondre : attends qu'il ait fini pour changer de conversation.", id: r.id });
-    }
-
     const undo = path.match(/^\/api\/decisions\/(\d+)\/undo$/);
     if (undo) {
       const r = undoDecision(hub, Number(undo[1]));
@@ -2437,46 +2427,6 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     if (seen) {
       hub.markSeen(Number(seen[1]));
       return json(res, 200, { ok: true });
-    }
-
-    const edit = path.match(/^\/api\/conversations\/(\d+)$/);
-    if (edit) {
-      const action = String(body.action ?? "");
-      if (!["rename", "pin", "unpin", "delete", "move"].includes(action)) throw new HttpError(400, "Action inconnue");
-      if (action === "move" && typeof body.title !== "string") throw new HttpError(400, "Nom de dossier attendu.");
-      const r = hub.editConversation(Number(edit[1]), action as "rename" | "pin" | "unpin" | "delete" | "move", typeof body.title === "string" ? body.title : "");
-      if (r === "unknown") throw new HttpError(404, "Conversation introuvable");
-      if (r === "invalid") throw new HttpError(400, "Donne un nom (80 caractères au plus).");
-      if (r === "busy") throw new HttpError(409, "Clark est en train de répondre dans cette conversation : attends qu'il ait fini pour la supprimer.");
-      return json(res, 200, { ok: true });
-    }
-
-    // Dossiers de conversations : en créer un (vide), ou en supprimer un (ses conversations en sortent).
-    if (path === "/api/conversation-folders") {
-      const name = typeof body.name === "string" ? body.name : "";
-      if (body.action === "create") {
-        const folder = hub.deps.conversation.addFolder(OWNER_CHAT, name);
-        if (!folder) throw new HttpError(400, "Donne un nom au dossier.");
-        hub.touch();
-        return json(res, 200, { ok: true, name: folder });
-      }
-      if (body.action === "delete") {
-        hub.deps.conversation.removeFolder(OWNER_CHAT, name);
-        hub.touch();
-        return json(res, 200, { ok: true });
-      }
-      throw new HttpError(400, "Action attendue : create ou delete");
-    }
-
-    // Sous-conversation depuis un message : ouverte tout de suite, avec le message d'origine en contexte.
-    // Depuis la liste (« … › Nouvelle sous-conversation ») : elle part du dernier message de la conversation.
-    if (path === "/api/conversations/branch") {
-      const from = body.conversationId !== undefined ? hub.deps.conversation.lastMessageId(Number(body.conversationId)) : Number(body.messageId);
-      if (from === null) throw new HttpError(409, "Cette conversation n'a pas encore de message d'où partir.");
-      const r = hub.branchConversation(from);
-      if (r.result === "unknown") throw new HttpError(404, "Message introuvable");
-      if (r.result === "busy") throw new HttpError(409, "Clark est en train de répondre ici : attends qu'il ait fini pour ouvrir une sous-conversation.");
-      return json(res, 200, { ok: true, id: r.id });
     }
 
     const reopen = path.match(/^\/api\/conversations\/(\d+)\/open$/);

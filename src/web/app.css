@@ -491,9 +491,6 @@ kbd {
 }
 
 /* Conversations : titre seul, la date à droite ; l'ouverte en tête quand elle est la plus récente. */
-.conv-item .thread-meta {
-  font-size: 11px;
-}
 
 /* En-tête d'une conversation passée, relue avant d'être reprise. */
 .past-banner {
@@ -1696,7 +1693,6 @@ kbd {
   overflow-wrap: anywhere;
 }
 
-
 /* Moteurs : un bloc par moteur, quota puis réglages. */
 .engine + .engine {
   margin-top: 16px;
@@ -2436,7 +2432,6 @@ details[open] .hist-title {
   }
 }
 
-
 /* ── Restauré : correction d'un souvenir, bandeau de commande ─────────── */
 
 .steps li[data-status="unknown"] .s {
@@ -3127,7 +3122,6 @@ ui-alert-dialog-close[value="confirm"] > button[data-slot="alert-dialog-close"]:
   color: var(--text-3);
 }
 
-
 /* ── Dev : tâches dans leurs copies, relecture du diff ────────────────── */
 
 .dev-task + .dev-task {
@@ -3786,7 +3780,6 @@ ui-alert-dialog-close[value="confirm"] > button[data-slot="alert-dialog-close"]:
 .log-group[open] .log {
   margin: 8px 0 0 12px;
 }
-
 
 /* ── Voix : dictée, écoute, réglages ─────────────────────────────────── */
 
@@ -5273,7 +5266,6 @@ ui-dialog-content.palette:not([hidden]) {
   color: var(--text-3);
 }
 
-
 /* ── Version simple : une barre légère, le fil au centre, le reste rangé ── */
 
 .brand {
@@ -5671,7 +5663,6 @@ ui-menu-separator {
   }
 }
 
-
 /* ── Façon messagerie (19/11, inspiré d'OpenBot, rien de copié) ────────
    Colonne d'icônes + liste : l'équipe comme contacts, les conversations avec aperçu et
    non-lus ; en-tête de conversation avec l'agent ; réponses en bulles avec son avatar. */
@@ -5854,30 +5845,11 @@ ui-menu-separator {
   outline-offset: -2px;
 }
 
-.conv-avatar {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--r-card);
-  background: var(--surface-2);
-}
-
-.conv-avatar .sprite,
 .msg-avatar .sprite,
 .chat-title .sprite {
   margin: 0;
 }
 
-.conv-main {
-  display: grid;
-  flex: 1;
-  gap: 2px;
-  min-width: 0;
-}
-
-.conv-top,
 .conv-bottom {
   display: flex;
   align-items: center;
@@ -5893,16 +5865,6 @@ ui-menu-separator {
   white-space: nowrap;
   font-size: var(--fs-small);
   font-weight: 500;
-}
-
-.conv-badge {
-  flex: none;
-  padding: 1px 8px;
-  border-radius: var(--r-tag);
-  background: var(--surface-3);
-  color: var(--text-2);
-  font: 400 11px / 1.4 var(--font);
-  white-space: nowrap;
 }
 
 .conv-time {
@@ -5979,14 +5941,6 @@ ui-menu-separator {
   white-space: nowrap;
   font-weight: 400;
   color: var(--text-3);
-}
-
-.head-new {
-  margin-left: auto;
-}
-
-.head-new[hidden] {
-  display: none;
 }
 
 /* Réponses : avatar à gauche, nom et heure, texte dans une bulle. */
@@ -6299,150 +6253,14 @@ ui-menu-separator {
 
 /* ── Gérer les conversations : menu ⋯, renommer, trier ─────────────────── */
 
-.conv-item {
-  position: relative;
-}
-
-.conv-item .conv-row {
-  padding-right: 34px;
-}
-
-.conv-more {
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  margin-top: -13px;
-  border: 0;
-  border-radius: var(--r-tag);
-  background: transparent;
-  color: var(--text-3);
-  cursor: pointer;
-  opacity: 0;
-}
-
-.conv-item:hover .conv-more,
-.conv-item:focus-within .conv-more,
-.conv-more[aria-expanded="true"] {
-  opacity: 1;
-}
-
 /* Écran tactile : pas de survol, le bouton reste visible. */
-@media (hover: none) {
-  .conv-more {
-    opacity: 1;
-  }
-}
-
-.conv-more:hover {
-  background: var(--surface-3);
-  color: var(--text);
-}
-
-.conv-more:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 0;
-  opacity: 1;
-}
 
 /* Sur la ligne, l'heure laisse la place au bouton. */
-.conv-item:hover .conv-time,
-.conv-item:focus-within .conv-time {
-  visibility: hidden;
-}
-
-.conv-menu {
-  position: fixed;
-  inset: auto;
-  min-width: 190px;
-  max-width: 260px;
-  margin: 0;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-card);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 8px 28px rgb(0 0 0 / 0.14);
-}
-
-.conv-menu-item {
-  display: block;
-  width: 100%;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: var(--r-tag);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-small);
-  text-align: left;
-  cursor: pointer;
-}
-
-.conv-menu-item:hover,
-.conv-menu-item:focus-visible {
-  background: var(--surface-2);
-  outline: none;
-}
-
-.conv-menu-item.is-danger {
-  color: var(--warn-text);
-}
-
-.conv-menu-note {
-  margin: 4px 8px 8px;
-  font-size: var(--fs-small);
-  color: var(--text-2);
-}
-
-.conv-menu-actions {
-  display: flex;
-  gap: 8px;
-  padding: 0 4px 4px;
-}
 
 .btn.danger {
   border-color: transparent;
   background: var(--warn-text);
   color: var(--bg);
-}
-
-.conv-rename {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 8px;
-}
-
-.conv-rename input {
-  flex: 1 1 100%;
-  padding: 8px 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-control);
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-small);
-}
-
-.conv-rename input:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-
-.conv-rename .inline-error {
-  flex-basis: 100%;
-  margin: 0;
-}
-
-.threads-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
 }
 
 .conv-sort {
@@ -9649,18 +9467,6 @@ ui-menu-separator {
 }
 
 /* Sous-conversation : le bouton sur chaque message (au survol, comme « Écouter »), et son point de départ. */
-.msg.user:hover .msg-branch,
-.msg-branch:focus-visible {
-  opacity: 1;
-}
-
-.msg.user .meta .msg-branch {
-  margin-left: 8px;
-}
-
-.msg.clark .meta .listen + .msg-branch {
-  margin-left: 8px;
-}
 
 .branch-origin blockquote {
   margin: 4px 0 0;
@@ -9671,49 +9477,12 @@ ui-menu-separator {
   overflow-wrap: anywhere;
 }
 
-.msg.clark .meta .msg-branch {
-  margin-left: auto;
-}
-
-.conv-move {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 4px;
-}
-
-.conv-move input {
-  padding: 8px 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-control);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-small);
-}
-
 /* Une puce masquée reste masquée (« Arrêter la réponse » n'apparaît que pendant une réponse). */
 .chip[hidden] {
   display: none;
 }
 
 /* Un badge long (agent, sous-conversation, dossier) ne mange plus le titre : il se coupe le premier. */
-.conv-top .conv-badge {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 45%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.conv-top .conv-title {
-  min-width: 4em;
-}
-
-.conv-move .conv-menu-actions {
-  flex-wrap: wrap;
-}
 
 /* Liste des conversations : « Nouveau dossier » à côté du tri. */
 .threads-tools {
@@ -9721,28 +9490,6 @@ ui-menu-separator {
   align-items: center;
   gap: 4px;
   margin-left: auto;
-}
-
-.conv-new-folder {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: var(--r-tag);
-  background: none;
-  color: var(--text-3);
-  cursor: pointer;
-  transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
-}
-
-.conv-new-folder:hover {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.conv-folder-form {
-  margin: 0 8px 8px;
 }
 
 /* Binôme en relais : le carnet (qui a fait quoi) et le plan commun. */
@@ -10228,24 +9975,6 @@ ui-select-content.skin-menu {
   overflow-y: auto;
 }
 
-.conv-folder-pick .conv-menu-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-item);
-}
-
-.conv-folder-pick .conv-menu-item[hidden] {
-  display: none;
-}
-
-.conv-folder-pick .conv-menu-item span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .conv-folder-pick svg {
   flex: none;
   width: 14px;
@@ -10283,75 +10012,12 @@ ui-select-content.skin-menu {
 }
 
 /* Liste des conversations : sections repliables « Épinglées » et « Toutes les conversations ». */
-.threads-section {
-  width: calc(100% - 16px);
-  padding: 4px;
-  border: 0;
-  border-radius: var(--r-tag);
-  background: transparent;
-  font: inherit;
-  font-size: var(--fs-meta);
-  color: var(--text-2);
-  text-align: left;
-  cursor: pointer;
-}
-
-.threads-section:hover,
-.threads-section:focus-visible {
-  background: var(--surface-2);
-  color: var(--text);
-  outline: none;
-}
-
-.threads-section svg,
-.conv-kids-toggle svg {
-  flex: none;
-}
 
 [data-motion="full"] :is(.threads-section, .conv-kids-toggle) svg {
   transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.threads-section[aria-expanded="true"] svg,
-.conv-kids-toggle[aria-expanded="true"] svg {
-  transform: rotate(90deg);
-}
-
-.threads-section .threads-count {
-  margin-left: auto;
-  color: var(--text-3);
-}
-
 /* Sous-conversations : sous leur conversation de départ, en retrait, reliées par un filet. */
-.conv-kids {
-  margin-left: 20px;
-  padding-left: 4px;
-  border-left: 1px solid var(--line);
-}
-
-.conv-kids-toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-tight);
-  width: 100%;
-  min-height: 24px;
-  padding: 2px 8px;
-  border: 0;
-  border-radius: var(--r-tag);
-  background: transparent;
-  font: inherit;
-  font-size: var(--fs-meta);
-  color: var(--text-3);
-  text-align: left;
-  cursor: pointer;
-}
-
-.conv-kids-toggle:hover,
-.conv-kids-toggle:focus-visible {
-  background: var(--surface-2);
-  color: var(--text);
-  outline: none;
-}
 
 /* ── Barre de gauche : largeur réglable en tirant sur son bord droit ───── */
 
@@ -10629,7 +10295,6 @@ ui-select-content.skin-menu {
 .dev-thread-who svg {
   vertical-align: -2px;
 }
-
 
 /* Un chemin ou une erreur longue passe à la ligne au lieu de sortir de la carte. */
 .health-tile-detail {
@@ -11236,10 +10901,6 @@ ui-select-content.skin-menu {
   margin-left: auto;
 }
 
-.view-head .head-new:not([hidden]) + .activity-toggle {
-  margin-left: 0;
-}
-
 /* Panneau ouvert : la mascotte est au-dessus du panneau, l'en-tête de la conversation va jusqu'à son bord. */
 @media (min-width: 901px) {
   #app[data-activity="open"] .view-head {
@@ -11657,21 +11318,13 @@ button[data-slot="alert-dialog-close"] {
 .chip,
 .chip-select,
 .skin-trigger.chip-select,
-.code-act,
-.conv-more,
-.conv-new-folder {
+.code-act {
   height: var(--h-compact);
   border-radius: var(--r-tag);
 }
 
-.code-act,
-.conv-more,
-.conv-new-folder {
+.code-act {
   width: var(--h-compact);
-}
-
-.conv-more {
-  margin-top: calc(var(--h-compact) / -2);
 }
 
 /* Contrôle segmenté : 2 px de marge et 1 px de bord autour, l'ensemble fait la hauteur d'un bouton. */
@@ -11756,55 +11409,6 @@ button[data-slot="alert-dialog-close"] {
 
 .list-find > :has(#conv-folder) {
   flex: none;
-}
-
-.list-menu {
-  inset: auto;
-  min-width: 220px;
-  margin: 0;
-  padding: 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-card);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
-  position-area: bottom span-left;
-  position-try-fallbacks: flip-block;
-}
-
-.list-menu:popover-open {
-  display: grid;
-  gap: 4px;
-}
-
-.list-menu-label {
-  padding: 6px 8px 2px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-3);
-}
-
-.list-menu .conv-sort {
-  max-width: none;
-}
-
-.list-menu-item {
-  height: var(--h-compact);
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--r-tag);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-small);
-  text-align: left;
-  cursor: pointer;
-}
-
-.list-menu-item:hover,
-.list-menu-item:focus-visible {
-  background: var(--surface-2);
-  outline: none;
 }
 
 .fil-group {
@@ -11931,16 +11535,6 @@ button[data-slot="alert-dialog-close"] {
 }
 
 /* Le ⋯ d'une conversation se pose sur la première ligne, à la place de l'heure. */
-.conv-item .fil-row {
-  padding-right: 8px;
-}
-
-.conv-item:has(.fil-row) .conv-more {
-  top: 6px;
-  margin-top: 0;
-  width: 24px;
-  height: 22px;
-}
 
 /* ── Panneau de contexte d'une tâche de code (40-panneau-tache.js) ─────────── */
 
