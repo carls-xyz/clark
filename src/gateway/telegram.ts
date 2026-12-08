@@ -254,7 +254,7 @@ export function createTelegram(hub: Hub, opts: { token: string; ownerId: number;
     }
   });
 
-  bot.command("nouveau", () => hub.newConversation());
+  bot.command("nouveau", () => hub.freshContext());
 
   // /stop n'arrête rien tout seul : il montre chaque tâche en cours avec son bouton « Arrêter ».
   bot.command("stop", async (ctx) => {

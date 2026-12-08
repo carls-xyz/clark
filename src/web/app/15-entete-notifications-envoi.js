@@ -306,27 +306,10 @@ thread.addEventListener("click", async (e) => {
   }
 });
 
-// Dans une conversation avec un agent : en commencer une autre avec lui.
-$("#head-new").addEventListener("click", async (e) => {
-  const agent = e.currentTarget.dataset.agent || null;
-  try {
-    if (pastId) location.hash = "#conversation";
-    await post("/api/conversation/new", { agent });
-    location.hash = "#conversation";
-    input.focus();
-  } catch (err) {
-    sendError.textContent = `Nouvelle conversation impossible : ${err.message}`;
-    sendError.hidden = false;
-  }
-});
-
 $("#conv-search").addEventListener("input", (e) => {
   listQuery = e.target.value;
   if (state) renderThreads();
 });
-
-// « + » : la fenêtre « Nouvelle conversation » (34-nouvelle-conversation.js).
-$("#new-conversation").addEventListener("click", () => openNewConversation());
 
 /** Le projet nommé dans une consigne, quand ce n'est pas celui choisi (et que celui-ci n'y est pas nommé). */
 function projectNamedIn(text, chosenId) {
@@ -517,10 +500,7 @@ document.addEventListener("click", async (e) => {
   if (!b) return;
   b.disabled = true;
   try {
-    if (pastId || (state?.messages ?? []).length) {
-      if (pastId) location.hash = "#conversation";
-      await post("/api/conversation/new", {});
-    }
+    // Une seule conversation avec Clark : la tâche s'y demande, et part dans la liste de gauche une fois lancée.
     location.hash = "#conversation";
     setMode("dev");
     // Le changement de vue se fait au hashchange, juste après : le focus va au champ une fois la vue affichée.

@@ -64,12 +64,9 @@
       </div>
         <div class="list-pane">
           <div class="list-head">
-            <button type="button" class="list-new-thread" id="new-conversation">
+            <button type="button" class="list-new-thread" id="new-code-task-side" data-new-code-task>
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg>
-              Nouveau fil
-            </button>
-            <button type="button" class="list-new" id="list-menu-open" popovertarget="list-menu" aria-haspopup="menu" aria-label="Trier et ranger" title="Trier et ranger">
-              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2" fill="currentColor" /><circle cx="8" cy="8" r="1.2" fill="currentColor" /><circle cx="12.5" cy="8" r="1.2" fill="currentColor" /></svg>
+              Nouvelle tâche de code
             </button>
             <!-- Réduire (les icônes seules) ou fermer la barre ; sur téléphone, Fermer referme le tiroir. -->
             <button type="button" class="list-new nav-fold" data-nav-set="rail" title="Réduire la barre" aria-label="Réduire la barre">
@@ -81,21 +78,10 @@
           </div>
           <div class="list-find">
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.3" stroke="currentColor" stroke-width="1.4" fill="none" /><path d="m10.2 10.2 3.3 3.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
-            <label class="visually-hidden" for="conv-search">Rechercher un fil</label>
-            <input id="conv-search" class="list-search" type="search" placeholder="Rechercher" autocomplete="off" />
-            <label class="visually-hidden" for="conv-folder">Dossier de conversations</label>
-            <select class="conv-sort" id="conv-folder" hidden></select>
+            <label class="visually-hidden" for="conv-search">Rechercher une tâche</label>
+            <input id="conv-search" class="list-search" type="search" placeholder="Rechercher une tâche" autocomplete="off" />
           </div>
-          <div class="list-menu" id="list-menu" popover role="menu" aria-label="Trier et ranger">
-            <label class="list-menu-label" for="conv-sort">Ordre des conversations</label>
-            <select class="conv-sort" id="conv-sort">
-              <option value="recent">Activité récente, par jour</option>
-              <option value="created">Date de création</option>
-              <option value="name">Nom</option>
-            </select>
-            <button type="button" class="list-menu-item" role="menuitem" data-folder-new>Nouveau dossier</button>
-          </div>
-          <nav class="threads" id="threads" aria-label="Conversations et fils"></nav>
+          <nav class="threads" id="threads" aria-label="Clark et tes tâches de code"></nav>
         </div>
         <!-- Bord droit de la barre : tirer pour l'élargir ou la rétrécir (flèches au clavier, double-clic pour revenir). -->
         <div class="nav-resize" id="nav-resize" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="sidebar" aria-label="Largeur de la barre de gauche" title="Tirer pour régler la largeur, double-clic pour revenir"></div>
@@ -108,9 +94,6 @@
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
           </button>
           <h1 class="view-title chat-title" tabindex="-1" id="t-chat">Conversation</h1>
-          <button type="button" class="head-new icon-btn" id="head-new" hidden>
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg>
-          </button>
           <button type="button" class="icon-btn activity-toggle" data-activity-toggle aria-controls="activity" aria-pressed="false" title="Activité des agents" aria-label="Activité des agents" hidden><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M1.5 8h3l1.5-4 3 8 1.5-4h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg></button>
         </header>
         <div class="notices" id="notices"></div>
@@ -185,7 +168,6 @@
         </form>
         <div class="empty-chips" id="empty-chips" hidden></div>
         <div class="engine-pop" id="engine-pop" popover aria-label="Moteur, modèle et effort"></div>
-        <div class="conv-menu" id="conv-menu" popover role="menu" aria-label="Actions de la conversation"></div>
       </main>
 
       <main class="view page" id="view-detail" aria-labelledby="t-detail" hidden>
@@ -470,34 +452,6 @@
         <dt><kbd>?</kbd></dt><dd>Cette liste</dd>
       </dl>
       <button type="button" class="btn secondary" data-shortcuts-close>Fermer</button>
-    </dialog>
-    <dialog class="shortcuts new-conv" id="new-conv" aria-labelledby="new-conv-title">
-      <form class="auto-form" id="new-conv-form" novalidate>
-        <h2 id="new-conv-title">Nouvelle conversation</h2>
-        <p class="quiet new-conv-hint">Tout est facultatif : Entrée ouvre une conversation vide.</p>
-        <label for="nc-title">Titre</label>
-        <input id="nc-title" name="title" type="text" maxlength="80" autocomplete="off" placeholder="Clark le trouvera après ton premier message" />
-        <div class="new-conv-row">
-          <div>
-            <label for="nc-agent">Avec</label>
-            <select id="nc-agent" name="agent"></select>
-          </div>
-          <div>
-            <label for="nc-folder">Dossier</label>
-            <select id="nc-folder" name="folder"></select>
-          </div>
-        </div>
-        <input id="nc-folder-new" name="folderNew" type="text" maxlength="60" autocomplete="off" placeholder="Nom du nouveau dossier" aria-label="Nom du nouveau dossier" hidden />
-        <label for="nc-goal">Objectif</label>
-        <textarea id="nc-goal" name="goal" rows="3" maxlength="2000" placeholder="Ce que tu veux obtenir : Clark le reçoit avec ton premier message et le garde en tête"></textarea>
-        <label for="nc-model">Modèle</label>
-        <select id="nc-model" name="model"></select>
-        <p class="inline-error" id="nc-error" role="alert" hidden></p>
-        <div class="card-actions">
-          <button type="submit" class="btn primary">Ouvrir</button>
-          <button type="button" class="btn ghost" data-new-conv-close>Annuler</button>
-        </div>
-      </form>
     </dialog>
     <dialog class="shortcuts new-conv" id="new-project" aria-labelledby="new-project-title">
       <form class="auto-form" id="new-project-form" novalidate>
