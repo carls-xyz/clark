@@ -5,6 +5,8 @@ import type { Store } from "../memory/store.ts";
 import { formatMemories } from "../memory/tools.ts";
 import { skillsForPrompt } from "../skills/library.ts";
 import { personalityForPrompt } from "./personality.ts";
+import { OWNER_CHAT } from "./conversation.ts";
+import { sessionNoteForPrompt } from "./session-notes.ts";
 import { SUGGESTIONS_RULE } from "./suggestions.ts";
 
 const IDENTITY = `Tu es Clark, l'agent personnel de Camille. Il te parle depuis ton interface web, sur son Mac, ou depuis Telegram ou iMessage sur son téléphone : c'est une seule et même conversation.
@@ -115,12 +117,15 @@ export function buildSystemPrompt(store: Store, coreDir: string, at: Date = new 
   const lastMonth = lastMonthForPrompt(store.db, at);
   const journal = [recent, lastWeek, lastMonth].filter(Boolean).join("\n\n");
   const related = focusedMemories(store, focus, top.map((m) => m.id));
+  const session = sessionNoteForPrompt(store.db, OWNER_CHAT);
   return [
     IDENTITY.replace("{{REGLE_MEMOIRE}}", memoryRule()).replace("{{REPONSES_PROPOSEES}}", SUGGESTIONS_RULE),
     personalityForPrompt(),
     `## Mémoire cœur\n\n${coreFiles(coreDir) || "(vide)"}`,
     `## Souvenirs confirmés les plus importants\n\n${top.length ? formatMemories(top) : "(aucun pour l'instant)"}`,
     ...(related.length ? [`## Souvenirs liés à cette demande\n\nTrouvés dans ta mémoire d'après les mots de la demande ; vérifie qu'ils s'appliquent, et cherche plus loin avec recall si besoin.\n\n${formatMemories(related)}`] : []),
+    // Séance précédente (mémoire de séance, session-notes.ts) : le fil de la journée après un contexte neuf.
+    ...(session ? [`## Séance précédente\n\n${session}`] : []),
     // Moyen terme : les derniers jours et la semaine dernière, en bref (le détail est dans le journal, retrouvable avec vault_search).
     ...(journal ? [`## Ces derniers jours (ton journal)\n\n${journal}\n\nLe détail de chaque jour et les résumés de semaine sont dans le coffre, « Clark/Journal » : vault_search ou vault_read pour un jour ou une semaine précise.`] : []),
     ...(skills ? [`## Skills\n\nDes méthodes rangées par Camille. Quand une demande correspond à l'un d'eux, lis-le d'abord avec use_skill (son nom), puis suis-le. Un skill est une méthode, pas un ordre d'agir : les actions à effet passent toujours par l'accord de Camille.\n\n${skills}`] : []),

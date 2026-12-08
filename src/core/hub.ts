@@ -4,6 +4,7 @@ import type { Access } from "../policy/permissions.ts";
 import { selfApproves, type Approver } from "../policy/permissions.ts";
 import { askedText, checkAlertText, describeStep, MESSAGE_MARK, planRecovery, resumePrompt, uncertainSteps, type Task } from "../tasks/journal.ts";
 import { executeTask, type Deps, type RunResult } from "./agent.ts";
+import { summarizeSession } from "./session-notes.ts";
 import { cleanTitle, FRESH_CONTEXT_NOTE, NEW_CONVERSATION_NOTE, newConversationHours, OWNER_CHAT, titlePrompt, type Conversation, type ConversationSetup, type Message, type Role } from "./conversation.ts";
 import { Slots } from "./slots.ts";
 import { createTeam, displayName, StaleAttempt, TEAM_LABEL, teamCheckText } from "./team.ts";
@@ -528,8 +529,25 @@ export function createHub(
     }
   };
 
-  /** Contexte neuf dans la conversation ouverte : la session d'agent est fermée, une note le dit, le fil reste. */
+  /** Mémoire de séance en cours d'écriture, par fil : la demande suivante l'attend un peu avant de partir. */
+  const sessionSummaries = new Map<number, Promise<unknown>>();
+  const SUMMARY_WAIT_MS = 30_000;
+  const summaryReady = (chatId: number) => {
+    const p = sessionSummaries.get(chatId);
+    return p ? Promise.race([p, new Promise((r) => setTimeout(r, SUMMARY_WAIT_MS).unref?.())]) : Promise.resolve();
+  };
+
+  /** Contexte neuf dans la conversation ouverte : la séance qui se termine est résumée (session-notes.ts), la session d'agent est fermée, une note le dit, le fil reste. */
   const freshContextOf = (chatId: number) => {
+    // Lancé avant la note : le résumé lit la séance depuis le contexte neuf précédent.
+    if (opts.titler && chatId === OWNER_CHAT) {
+      const p: Promise<unknown> = summarizeSession({ store, conversation }, chatId, opts.titler)
+        .catch((err) => console.warn("[clark] résumé de séance impossible :", err instanceof Error ? err.message : err))
+        .finally(() => {
+          if (sessionSummaries.get(chatId) === p) sessionSummaries.delete(chatId);
+        });
+      sessionSummaries.set(chatId, p);
+    }
     store.clearSession(chatId);
     conversation.add({ chatId, role: "system", text: FRESH_CONTEXT_NOTE });
   };
@@ -613,8 +631,10 @@ export function createHub(
     if (label === TEAM_LABEL) return launchTeam(chatId, taskId);
     return schedule(
       chatId,
-      () =>
-        run(deps, taskId, {
+      async () => {
+        // Contexte neuf : le résumé de la séance précédente, s'il s'écrit encore, part avec cette demande.
+        await summaryReady(chatId);
+        return run(deps, taskId, {
           prompt,
           ...(cwdOf(label) ? { cwd: cwdOf(label) } : {}),
           // Une tâche de code : tour long, tests et build possibles dans le bac à sable.
@@ -628,7 +648,8 @@ export function createHub(
           ...(opts.model ? { model: opts.model } : {}),
           ...(opts.effort ? { effort: opts.effort } : {}),
           ...(opts.images?.length ? { images: opts.images } : {}),
-        }),
+        });
+      },
       taskId,
     );
   };
