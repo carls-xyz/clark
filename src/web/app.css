@@ -12262,3 +12262,8 @@ ui-select-content.model-menu,
 .path-link[data-failed] {
   text-decoration-style: dashed;
 }
+
+/* « Vu » sur un échec de la page Santé : à droite de la ligne. */
+.health-list .health-seen {
+  margin-left: auto;
+}

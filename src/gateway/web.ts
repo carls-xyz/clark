@@ -2237,6 +2237,15 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     const devGate = path.match(/^\/api\/dev\/gates\/(\d+)$/);
     if (devGate) return devReply(resolveGate(hub, Number(devGate[1]), String(body.resolution ?? "")));
     // Arrêter un agent silencieux (n'importe quelle tâche).
+    // « Vu » sur un échec, depuis Santé : il ne compte plus dans l'avertissement des dernières 24 h.
+    const failureSeen = path.match(/^\/api\/tasks\/(\d+)\/seen$/);
+    if (failureSeen) {
+      if (!hub.deps.journal.markFailureSeen(Number(failureSeen[1]))) throw new HttpError(409, "Pas un échec à marquer, ou déjà vu.");
+      health(true);
+      hub.touch();
+      return json(res, 200, { ok: true });
+    }
+
     const stopTask = path.match(/^\/api\/tasks\/(\d+)\/stop$/);
     if (stopTask) {
       if (hub.stopTask(Number(stopTask[1])) !== "stopped") throw new HttpError(409, "L'agent ne tourne pas.");
