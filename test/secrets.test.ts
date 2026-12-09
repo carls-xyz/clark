@@ -73,12 +73,13 @@ test("moteur Codex : le processus reçoit la liste blanche et les variables des 
   store.mcp.add({ name: "notion", transport: "stdio", command: "npx", args: ["-y", "x"], envVars: ["NOTION_TOKEN"] });
   assert.deepEqual(mcpEnvNames(db), ["NOTION_TOKEN"]);
   const env = codexProcessEnv(mcpEnvNames(db), { PATH: "/bin", HOME: "/h", ...SECRETS });
-  assert.deepEqual(env, { PATH: "/bin", HOME: "/h", NOTION_TOKEN: "ntn" });
+  // La clé OpenRouter va au processus Codex, qui en a besoin pour joindre OpenRouter ; aucun autre secret.
+  assert.deepEqual(env, { PATH: "/bin", HOME: "/h", NOTION_TOKEN: "ntn", OPENROUTER_API_KEY: SECRETS.OPENROUTER_API_KEY });
 
   const home = join(dir, "codex-home");
   writeCodexConfig(home, db);
   const toml = readFileSync(join(home, "config.toml"), "utf8");
-  assert.match(toml, /\[shell_environment_policy\]\ninherit = "core"/, "les commandes de Codex n'héritent pas de NOTION_TOKEN");
+  assert.match(toml, /\[shell_environment_policy\]\ninherit = "core"/, "les commandes de Codex n'héritent ni de NOTION_TOKEN ni de la clé OpenRouter");
 });
 
 test("commande lancée par Clark (pré-vérification d'automatisation) : pas les secrets de .env", async () => {

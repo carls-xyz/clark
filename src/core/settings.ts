@@ -16,7 +16,7 @@ export type SettingDef = {
   label: string;
   hint: string;
   section: "Toi" | "Conversations" | "Veille et brief" | "Dev" | "Moteurs" | "Dépense" | "Sécurité" | "Autonomie";
-  type: "int" | "number" | "bool" | "hour" | "select" | "roles" | "domains" | "name" | "tz" | "path";
+  type: "int" | "number" | "bool" | "hour" | "select" | "roles" | "domains" | "models" | "name" | "tz" | "path";
   min?: number;
   max?: number;
   options?: [string, string][];
@@ -57,6 +57,7 @@ export const SETTINGS: SettingDef[] = [
   { key: "turnsMission", env: "CLARK_MAX_TURNS_PER_MISSION", label: "Tours par mission", hint: "Actions d'un agent (commande, lecture, outil) pour une délégation ou une tâche de code, relances comprises. Au-delà, l'agent se met en pause et te demande dans À traiter s'il continue. 0 : pas de limite.", section: "Moteurs", type: "int", min: 0, max: 5000, fallback: "500", apply: "now" },
   { key: "agentModels", env: "CLARK_AGENT_MODELS", label: "Modèle des agents choisi par Clark", hint: "En déléguant, Clark donne un niveau à la mission (rapide, standard, approfondi) : l'agent prend le modèle qui va avec, et un niveau plus bas quand le quota dépasse 80 %. Coupé : chaque agent prend le modèle choisi pour son moteur.", section: "Moteurs", type: "bool", fallback: "on", apply: "now" },
   { key: "backup", env: "CLARK_BACKUP_ENGINE", label: "Moteur de secours", hint: "Quota d'un moteur atteint : l'autre prend le relais. Coupé : Claude et Codex ne servent qu'à ce que tu leur confies (relecture croisée, rôles).", section: "Moteurs", type: "bool", fallback: "off", apply: "now" },
+  { key: "openrouterModels", env: "CLARK_OPENROUTER_MODELS", label: "Modèles OpenRouter", hint: "Avec une clé OpenRouter (OPENROUTER_API_KEY dans .env) : les modèles à proposer dans le sélecteur de Codex, par leur identifiant OpenRouter, séparés par des virgules (ex. google/gemini-3-pro, mistralai/mistral-large). Seuls ceux qui savent appeler des outils apparaissent. Facturés à l'usage par OpenRouter.", section: "Moteurs", type: "models", fallback: "", apply: "now" },
   { key: "roles", env: "CLARK_ROLE_ENGINES", label: "Moteur par rôle", hint: "Pour un regard croisé : par exemple Codex rédige, Claude relit.", section: "Moteurs", type: "roles", fallback: "", apply: "now" },
   { key: "usdDay", env: "CLARK_MAX_USD_PER_DAY", label: "Dépense par jour ($)", hint: "Avec une clé API seulement (l'abonnement ne facture pas à l'appel).", section: "Dépense", type: "number", min: 0, max: 1000, fallback: "5", apply: "now" },
   { key: "usdMonth", env: "CLARK_MAX_USD_PER_MONTH", label: "Dépense par mois ($)", hint: "Avec une clé API seulement. Atteint : chaque nouvelle tâche attend ton accord dans À traiter avant de partir. 0 : pas de plafond.", section: "Dépense", type: "number", min: 0, max: 10000, fallback: "100", apply: "now" },
@@ -218,6 +219,8 @@ export function validate(d: SettingDef, v: string): string | null {
       return v === "on" || v === "off" ? null : "on ou off";
     case "select":
       return d.options!.some(([k]) => k === v) ? null : "Choix inconnu";
+    case "models":
+      return v === "" || v.split(",").every((x) => /^[a-z0-9][\w.~-]*\/[\w.:~-]+$/i.test(x.trim())) ? null : `${d.label} : des identifiants OpenRouter (ex. google/gemini-3-pro), séparés par des virgules.`;
     case "domains":
       return v === "" ? "Au moins un domaine (ou « Revenir à la valeur de départ »)." : invalidDomains(v);
     case "roles":
