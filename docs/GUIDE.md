@@ -154,7 +154,7 @@ Clark a son propre Chrome (ton Google Chrome, avec un profil à part dans `data/
   - pas d'exécution de script, seulement des pages http(s), une tâche à la fois ;
   - **jamais de site sensible** : banque et paiement, crypto, gestionnaires de mots de passe, identité et authentification, comptes Apple, Google et Microsoft (environ 95 domaines par défaut, plus ceux de `CLARK_BROWSER_BLOCK`, séparés par des virgules). Un domaine couvre ses sous-domaines : bloquer `banque.fr` bloque `connexion.banque.fr`, pas `fausse-banque.fr`. L'adresse est vérifiée avant chaque action (ouvrir, cliquer un lien), puis l'adresse finale de chaque onglet après : une redirection, un nouvel onglet ou un retour arrière vers un site sensible est fermé avant d'être lu. Le mode vision suit les mêmes règles : pas de capture d'une page sensible ni pendant le verrou, onglet sensible fermé après un clic, une touche ou un défilement, et l'agent (jeton interne) ne reçoit que sa propre capture vision, jamais celle de ta vue distante. Une seule demande d'accord vision à la fois : une seconde, même de la même tâche, est refusée tant que la première attend.
 - **Toi sur un site sensible** : la vue distante (ou la fenêtre) y va librement. Pendant et après, l'agent n'a pas la main tant que tu n'as pas quitté le site ou fermé la page (bouton **Quitter le site sensible**, page Navigateur ou Réglages › Connexions). Rien de ces pages n'entre dans ce que lit l'agent, ni dans le journal ; la capture ne sert qu'à ta vue distante, pendant qu'elle est ouverte.
-- **Journal du navigateur** (page Navigateur, section Sécurité) : lu dans les étapes des tâches. Chaque action avec sa page en « origine + chemin » (sans paramètres ni fragment), l'adresse finale après redirection, et l'accord : demandé, donné, refusé, expiré, agent arrêté, site sensible bloqué. Jamais le contenu des pages : il est retiré des étapes dès leur écriture (et des anciennes étapes au démarrage) ; cookies, autorisations, codes, emails, cartes et IBAN sont masqués. De la vue distante, seulement « contrôle repris par Charles » et « contrôle rendu ». La même section liste les sites bloqués, par catégorie, avec leur provenance (défaut Clark ou `CLARK_BROWSER_BLOCK`).
+- **Journal du navigateur** (page Navigateur, section Sécurité) : lu dans les étapes des tâches. Chaque action avec sa page en « origine + chemin » (sans paramètres ni fragment), l'adresse finale après redirection, et l'accord : demandé, donné, refusé, expiré, agent arrêté, site sensible bloqué. Jamais le contenu des pages : il est retiré des étapes dès leur écriture (et des anciennes étapes au démarrage) ; cookies, autorisations, codes, emails, cartes et IBAN sont masqués. De la vue distante, seulement « contrôle repris par toi » et « contrôle rendu ». La même section liste les sites bloqués, par catégorie, avec leur provenance (défaut Clark ou `CLARK_BROWSER_BLOCK`).
 - **Arrêter l'agent** : chaque demande d'accord du navigateur sur Telegram a un bouton « Arrêter l'agent ». `/stop` montre les agents en cours, un bouton par tâche ; rien ne s'arrête sans ce clic. L'arrêt annule aussitôt les accords encore en attente pour la tâche (et ses agents d'équipe).
 - **Liste de confiance** : préparée, pas activée. Ce ne sera jamais une permission générale, seulement « site + type d'action + limite » (par exemple des brouillons sur un site précis).
 - **Si la page change pendant que tu décides** (rechargée, champs modifiés), rien n'est envoyé : Clark relit et redemande. Afficher ou masquer la fenêtre relance Chrome et recharge la page ; ce qu'il avait rempli est perdu, et il est prévenu.
@@ -251,13 +251,21 @@ Côté Codex, les serveurs sont passés à chaque fil, sans redémarrer Codex, e
 
 ## Démarrer (MVP, sur le Mac)
 
-Il faut Node 24 ou plus récent : le TypeScript tourne directement, sans étape de build.
+Le plus simple, avec [Homebrew](https://brew.sh), depuis le dépôt cloné :
 
 ```bash
-npm install
+scripts/install-mac.sh            # --dictee : modèle de dictée ; --app : l'app Mac
 ```
 
-Crée un fichier `.env` à la racine avec ces lignes, et remplis-le toi-même :
+Le script vérifie Homebrew (et dit comment l'installer s'il manque), installe Node 26 ou plus, git, gh, ffmpeg, restic, whisper-cpp, les outils de Claude Code et de Codex, lance `npm ci`, crée `.env` depuis `.env.example` (en `chmod 600`) et installe le service. Il se relance sans risque. Ouvre ensuite **http://localhost:4310** : l'accueil te guide (ton prénom et ton fuseau horaire dans **Réglages › Toi et Clark**, puis un moteur, puis les connexions facultatives).
+
+À la main, il faut Node 26 ou plus récent (le TypeScript tourne directement, sans étape de build) :
+
+```bash
+npm ci
+```
+
+Crée un fichier `.env` à la racine (ou copie `.env.example`), et remplis-le toi-même ; la plupart de ces valeurs se règlent aussi depuis l'interface :
 
 ```
 CLARK_ENGINE=                 # codex ou claude ; vide = claude si une clé API est là, sinon codex
@@ -270,13 +278,17 @@ CLARK_WEB_PORT=4310           # port de l'interface
 CLARK_MODEL=claude-opus-5-5
 CLARK_MAX_USD_PER_TASK=1      # plafond par tâche
 CLARK_MAX_USD_PER_DAY=5       # plafond par jour
-CLARK_BRIEF_HOUR=8            # vide = pas de brief du matin
+CLARK_BRIEF_HOUR=9            # vide = pas de brief du matin
+CLARK_OWNER_NAME=             # facultatif : ton prénom (sinon Clark parle de « l'utilisateur »)
+CLARK_TZ=                     # facultatif : ton fuseau, ex. America/New_York (vide = celui du Mac)
+CLARK_PROJECTS_DIR=           # facultatif : le dossier de tes projets (vide = ~/Developer s'il existe)
+SLACK_USER_TOKEN=             # facultatif : jeton Slack xoxp-… (voir Réglages › Connexions › Slack)
 CLARK_HEARTBEAT_MINUTES=120   # tour de veille ; 0 = coupé
 GOOGLE_CLIENT_ID=             # facultatif : Gmail + Google Agenda (voir « Mail et agenda »)
 GOOGLE_CLIENT_SECRET=
 ```
 
-**Connecter ton compte Claude**, une seule fois. Clark a son propre dossier Claude (`data/claude-home`), séparé de ton `~/.claude` : ni tes réglages, ni tes hooks, ni tes plugins ne sont chargés.
+**Connecter ton compte Claude**, une seule fois (ou mets une clé `ANTHROPIC_API_KEY` dans `.env`). Clark a son propre dossier Claude (`data/claude-home`), séparé de ton `~/.claude` : ni tes réglages, ni tes hooks, ni tes plugins ne sont chargés.
 
 ```bash
 CLAUDE_CONFIG_DIR="$PWD/data/claude-home" claude auth login

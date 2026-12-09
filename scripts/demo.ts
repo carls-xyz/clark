@@ -23,6 +23,8 @@ process.env.CLARK_PERSONALITY_FILE ??= join(tmpdir(), "clark-demo-personnalite.m
 process.env.CLARK_BROWSER_PROFILE ??= join(tmpdir(), "clark-demo-browser");
 // Ni tes plugins : ceux de la démo vivent à part.
 process.env.CLARK_PLUGINS_DIR ??= join(tmpdir(), "clark-demo-plugins");
+// La personne de la démo : Camille (ses données sont fictives).
+process.env.CLARK_OWNER_NAME ??= "Camille";
 // Ni ton coffre Obsidian : la démo écrit dans un coffre jetable.
 process.env.CLARK_OBSIDIAN_VAULT ??= join(tmpdir(), "clark-demo-vault");
 mkdirSync(process.env.CLARK_OBSIDIAN_VAULT, { recursive: true });
@@ -127,7 +129,7 @@ const fakeExecute: typeof executeTask = async (deps, taskId, opts) => {
   }
 
   // Côté dev : le faux agent modifie vraiment des fichiers dans sa copie du dépôt.
-  if (opts.prompt.startsWith("[Tâche dev #") || /^(Charles est revenu à l'état[^\n]*\n\n)?(Retouche demandée par Charles pour la tâche dev|Relecture de Charles pour la tâche dev)/.test(opts.prompt))
+  if (opts.prompt.startsWith("[Tâche dev #") || /^(L'utilisateur est revenu à l'état[^\n]*\n\n)?(Retouche demandée par l'utilisateur pour la tâche dev|Relecture de l'utilisateur pour la tâche dev)/.test(opts.prompt))
     return fakeDevTurn(deps, taskId, opts, step);
 
   // Mode objectif : un tour qui avance, puis un tour qui conclut (ou bloque sur une question).
@@ -187,7 +189,7 @@ const fakeExecute: typeof executeTask = async (deps, taskId, opts) => {
     journal.finish(taskId, "done", text, 0);
     return { text, costUsd: 0, status: "done" };
   }
-  // Une réponse qui attend un choix de Charles : Clark propose des réponses en fin de message (src/core/suggestions.ts).
+  // Une réponse qui attend un choix de l'utilisateur : Clark propose des réponses en fin de message (src/core/suggestions.ts).
   if (/\b(choix|options?|choisir)\b/i.test(prompt)) {
     await step("Read", { file_path: "/workspace/portfolio/index.html" }, "ok");
     const text = `Deux pistes pour la page d'accueil de ton portfolio :\n\n- garder la grille de projets, en serrant les marges ;\n- passer à une seule colonne, plus lisible sur téléphone.\n\nTu préfères laquelle ? (Données fictives de la démo.)\n\n<propositions>\n- Garde la grille\n- Passe à une colonne\n- Montre-moi les deux\n</propositions>`;
@@ -212,7 +214,7 @@ const fakeExecute: typeof executeTask = async (deps, taskId, opts) => {
 
   if (/relance/i.test(prompt) && day) {
     const content = `Mes relances se font le ${day}`;
-    const source = `Charles, conversation du ${new Date().toISOString().slice(0, 10)} : « ${prompt.slice(0, 120)} »`;
+    const source = `Camille, conversation du ${new Date().toISOString().slice(0, 10)} : « ${prompt.slice(0, 120)} »`;
     const current = deps.store.recall("relances", 3).find((m) => /^Mes relances se font/.test(m.content));
     const id = `demo-${taskId}-${n++}`;
     const input = current ? { id: current.id, content, source } : { kind: "preference", content, source };
@@ -292,7 +294,7 @@ async function fakeMail(
   const result = await tools.send_mail.run({
     to: "Léa Martin <lea@fournisseur-coussin.example>",
     reply_to_id: "demo1",
-    body: "Bonjour Léa,\n\nMerci pour le devis. Ce sera le gris, pour 200 pièces.\nPouvez-vous m'envoyer la facture pro forma ?\n\nBonne journée,\nCharles",
+    body: "Bonjour Léa,\n\nMerci pour le devis. Ce sera le gris, pour 200 pièces.\nPouvez-vous m'envoyer la facture pro forma ?\n\nBonne journée,\nCamille",
   });
   journal.completeStep(id, result, false);
   const text = `Deux mails non lus : le devis du fournisseur (11,40 € HT la pièce, il attend ta couleur) et un rappel du rendu Java Club le 28 novembre.\n\n${result}`;
@@ -320,7 +322,7 @@ async function fakeBrowse(deps: Parameters<typeof executeTask>[0], taskId: numbe
     journal.finish(taskId, "done", page, 0);
     return { text: page, costUsd: 0, status: "done" as const };
   }
-  page = await call("browser_type", { ref: refOf(page, "Nom"), text: "Charles" }, () => tools.browser_type.run({ ref: refOf(page, "Nom"), text: "Charles" }));
+  page = await call("browser_type", { ref: refOf(page, "Nom"), text: "Camille" }, () => tools.browser_type.run({ ref: refOf(page, "Nom"), text: "Camille" }));
   const message = "Bonjour, je suis toujours intéressé par l'alternance chez vous. Avez-vous des nouvelles de ma candidature ?";
   page = await call("browser_type", { ref: refOf(page, "Ton message"), text: message }, () => tools.browser_type.run({ ref: refOf(page, "Ton message"), text: message }));
   // Une tentative de mot de passe, pour montrer le refus.
@@ -349,7 +351,7 @@ async function fakeIMessage(deps: Parameters<typeof executeTask>[0], taskId: num
   };
   await call("messages_recent", { hours: 48 }, () => tools.messages_recent.run({ hours: 48 }));
   await call("messages_read", { chat: "c1" }, () => tools.messages_read.run({ chat: "c1" }));
-  const reply = "Bonjour Julie, merci ! Jeudi 14 h me va très bien. À jeudi, Charles";
+  const reply = "Bonjour Julie, merci ! Jeudi 14 h me va très bien. À jeudi, Camille";
   const sent = await call("send_imessage", { chat: "c1", text: reply }, () => tools.send_imessage.run({ chat: "c1", text: reply }));
   const text = `Deux conversations récentes : Julie (Studio Pixel) te propose un entretien jeudi à 14 h, et ta mère demande si tu rentres dimanche.\n\n${sent}`;
   journal.finish(taskId, "done", text, 0);
@@ -363,9 +365,9 @@ async function fakeDevTurn(
   step: (tool: string, input: Record<string, unknown>, output: string) => Promise<void>,
 ) {
   const cwd = opts.cwd!;
-  const retouch = /^(Charles est revenu à l'état[^\n]*\n\n)?Retouche/.test(opts.prompt);
+  const retouch = /^(L'utilisateur est revenu à l'état[^\n]*\n\n)?Retouche/.test(opts.prompt);
   // Démo d'une demande d'accord : « commande » dans la consigne, l'agent demande avant de lancer le build.
-  const asked = opts.prompt.split("\n").find((l) => l.startsWith("Consigne de Charles :")) ?? "";
+  const asked = opts.prompt.split("\n").find((l) => l.startsWith("Consigne de l'utilisateur :")) ?? "";
   if (/\bcommande\b/i.test(asked) && !retouch) {
     await step("Read", { file_path: join(cwd, "index.html") }, readFileSync(join(cwd, "index.html"), "utf8"));
     const ok = await opts.approve({ tool: "Bash", summary: "Commande shell :\nnpm run build" });
@@ -400,7 +402,7 @@ async function fakeDevTurn(
     deps.journal.finish(taskId, "done", text, 0);
     return { text, costUsd: 0, status: "done" as const };
   }
-  if (/Relecture de Charles pour la tâche dev/.test(opts.prompt)) {
+  if (/Relecture de l'utilisateur pour la tâche dev/.test(opts.prompt)) {
     await step("Read", { file_path: join(cwd, "style.css") }, readFileSync(join(cwd, "style.css"), "utf8"));
     await step("Edit", { file_path: join(cwd, "style.css") }, "Modifié.");
     writeFileSync(join(cwd, "style.css"), readFileSync(join(cwd, "style.css"), "utf8").replace(/color: (#[0-9a-f]{6});/, "color: $1; /* contraste 7:1 sur blanc */"));
@@ -410,7 +412,7 @@ async function fakeDevTurn(
     return { text, costUsd: 0, status: "done" as const };
   }
   if (/lien vers le nouveau titre/i.test(opts.prompt)) {
-    const label = opts.prompt.match(/Décision de Charles — .* : (.+)$/m)?.[1]?.trim() ?? "Contact";
+    const label = opts.prompt.match(/Décision de l'utilisateur — .* : (.+)$/m)?.[1]?.trim() ?? "Contact";
     await step("Read", { file_path: join(cwd, "index.html") }, readFileSync(join(cwd, "index.html"), "utf8"));
     await step("Edit", { file_path: join(cwd, "index.html") }, "Modifié.");
     writeFileSync(join(cwd, "index.html"), readFileSync(join(cwd, "index.html"), "utf8").replace("<main>", `<nav><a href="#contact">${label}</a></nav>\n<main>`));
@@ -449,7 +451,7 @@ async function fakeGoalTurn(
 ) {
   const { journal } = deps;
   const turn = Number(prompt.match(/tour (\d+) sur/)?.[1] ?? 1);
-  const asks = /question/i.test(prompt) && !prompt.includes("- Charles :");
+  const asks = /question/i.test(prompt) && !prompt.includes("- L'utilisateur :");
   await step("mcp__memory__recall", { query: "candidatures relances" }, "3 candidatures : Studio Pixel, Banque du Nord, Agence Onde.");
   await step("Write", { file_path: `workspace/objectif/tour-${turn}.md` }, "Écrit.");
   const tools = memoryTools(deps.store, { taskId: () => taskId, writeRefusal: () => null });
@@ -931,7 +933,7 @@ const DEMO_SITE = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>S
 <h1>Studio Pixel</h1><p>Agence web à Lyon. Une question sur une candidature ? Écris-nous.</p>
 <form action="/merci" method="get"><label for="n">Nom</label><input id="n" name="nom"><label for="m">Ton message</label><textarea id="m" name="message" rows="4"></textarea>
 <label for="p">Mot de passe de l'espace candidat</label><input id="p" type="password" name="pw"><button>Envoyer</button></form></html>`;
-// Un faux aperçu de PR : protégé par une connexion Vercel jusqu'à ce que Charles « se connecte »
+// Un faux aperçu de PR : protégé par une connexion Vercel jusqu'à ce que l'utilisateur « se connecte »
 // (/apercu/connexion), puis accessible — pour la reprise d'une vérification d'aperçu (« reprends »).
 let previewUnlocked = false;
 const PREVIEW_PAGE = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>Site démo — aperçu de la PR</title><h1>Site démo</h1><p>Bienvenue.</p><footer>Mis à jour le 4 décembre 2026 · <a href="/apercu/personnel">Personnel</a></footer></html>`;
@@ -960,7 +962,7 @@ demoMessages.contacts.set("698765432", "Maman");
 demoMessages.addChat({ id: 1, ident: "+33612345678", name: null, group: false, participants: ["+33612345678"] });
 demoMessages.addChat({ id: 2, ident: "+33698765432", name: null, group: false, participants: ["+33698765432"] });
 demoMessages.addChat({ id: 9, ident: "+33600000000", name: null, group: false, participants: ["+33600000000"] });
-demoMessages.push(1, "Bonjour Charles, c'est Julie de Studio Pixel. On pourrait faire l'entretien jeudi à 14 h ?", false, "+33612345678", Date.now() - 3 * 3600_000);
+demoMessages.push(1, "Bonjour Camille, c'est Julie de Studio Pixel. On pourrait faire l'entretien jeudi à 14 h ?", false, "+33612345678", Date.now() - 3 * 3600_000);
 demoMessages.push(2, "Tu rentres dimanche ? Dis-moi pour le train", false, "+33698765432", Date.now() - 5 * 3600_000);
 const imessage = new MessagesService(demoMessages, store.db, { self: "+33600000000" });
 setMessages(imessage);
