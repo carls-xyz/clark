@@ -133,7 +133,7 @@ export function learningForPrompt(hub: Hub, now = new Date()): string {
     .map((i) => `- « ${i.title} » : ${i.feedback === "inutile" ? "jugée pas utile" : i.outcome === "partiel" ? "critère en partie atteint" : "ratée"}${i.outcome_note ? ` (${i.outcome_note})` : ""}`);
   if (!lines.length) return "";
   return `Bilan de tes propositions sur 30 jours (respecte les conclusions « à éviter ») :
-${lines.join("\n")}${refusals.length ? `\n\nDerniers refus de Camille, et pourquoi :\n${refusals.join("\n")}` : ""}${misses.length ? `\n\nCe qui n'a pas marché (fais mieux, ou ne le repropose pas) :\n${misses.join("\n")}` : ""}`;
+${lines.join("\n")}${refusals.length ? `\n\nDerniers refus de l'utilisateur, et pourquoi :\n${refusals.join("\n")}` : ""}${misses.length ? `\n\nCe qui n'a pas marché (fais mieux, ou ne le repropose pas) :\n${misses.join("\n")}` : ""}`;
 }
 
 /** Le bilan de la semaine, pour le Calendrier. */

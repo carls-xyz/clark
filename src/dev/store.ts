@@ -162,7 +162,7 @@ export type DevGroup = {
   mode: string | null;
   /** La critique du plan par le second moteur (binôme). */
   plan_note: string | null;
-  /** « Laisse la PR ouverte pour ma relecture » (src/dev/pr-hold.ts) : la phrase de Camille, « off » (levée) ou null. */
+  /** « Laisse la PR ouverte pour ma relecture » (src/dev/pr-hold.ts) : la phrase de l'utilisateur, « off » (levée) ou null. */
   pr_hold: string | null;
   /** Pilote automatique : sous-tâches acceptées seules, réunion et PR ouvertes par Clark (1). */
   autopilot: number;
@@ -271,7 +271,7 @@ export type DevTask = {
   blocked_on: string | null;
   /** Désaccord du binôme : l'avis de Clark (JSON : résumé, recommandation, retouche proposée). Effacé à la retouche. */
   arbiter: string | null;
-  /** Retouches lancées par l'arbitre lui-même depuis la dernière consigne de Camille (une au plus). */
+  /** Retouches lancées par l'arbitre lui-même depuis la dernière consigne de l'utilisateur (une au plus). */
   arbiter_retouches: number;
   /** JSON : un élément par tour de relecture { round, reviewer, approve, issues, summary }. */
   review_notes: string | null;
@@ -289,7 +289,7 @@ export type DevTask = {
   block_ctx: string | null;
   /** État de l'aperçu (JSON, voir PreviewRecord dans src/dev/preview.ts). */
   preview: string | null;
-  /** Titre : 0 provisoire (début de la consigne), 1 écrit par Clark, 2 renommé par Camille (jamais réécrit). */
+  /** Titre : 0 provisoire (début de la consigne), 1 écrit par Clark, 2 renommé par l'utilisateur (jamais réécrit). */
   title_auto: number;
   /** Épinglée en haut de sa partie, dans la vue Code. */
   pinned: number;
@@ -302,7 +302,7 @@ export type DevTask = {
   issue_url: string | null;
   /** Dernier état lu de la PR (JSON). */
   pr_status: string | null;
-  /** « Laisse la PR ouverte pour ma relecture » (src/dev/pr-hold.ts) : la phrase de Camille, « off » (levée) ou null. */
+  /** « Laisse la PR ouverte pour ma relecture » (src/dev/pr-hold.ts) : la phrase de l'utilisateur, « off » (levée) ou null. */
   pr_hold: string | null;
   /** Preuve de revue (JSON, src/dev/review-link.ts) : le SHA du commit accepté, noté à l'acceptation ; null : inconnu. */
   review_proof: string | null;
@@ -499,7 +499,7 @@ export class DevStore {
       ["review_notes", "TEXT"],
       ["blocked_on", "TEXT"],
       ["arbiter", "TEXT"],
-      // Retouches lancées par l'arbitre lui-même (une au plus par consigne de Camille).
+      // Retouches lancées par l'arbitre lui-même (une au plus par consigne de l'utilisateur).
       ["arbiter_retouches", "INTEGER NOT NULL DEFAULT 0"],
       // Tâches longues : relances automatiques après la limite d'étapes, corrections après des tests rouges.
       ["auto_continues", "INTEGER NOT NULL DEFAULT 0"],

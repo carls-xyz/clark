@@ -33,12 +33,12 @@ export function devPlanPrompt(projectName: string, dir: string, instruction: str
   return `[Plan dev — projet ${projectName}]
 Tu lis une copie du dépôt « ${projectName} », en lecture seule : ${dir}
 
-Consigne de Camille : ${instruction}
+Consigne de l'utilisateur : ${instruction}
 
 Découpe cette consigne en 1 à 5 sous-tâches, chacune faite par un agent dans sa propre copie du dépôt.
 - Les sous-tâches indépendantes tournent EN MÊME TEMPS : elles doivent toucher des fichiers différents, sinon leurs changements entreront en conflit quand on les réunira.
-- Si une sous-tâche a besoin du résultat d'une autre (une API avant la page qui l'utilise), indique-le dans "after" avec les numéros des sous-tâches précédentes (la 1re est 1). Elle partira de leur travail une fois accepté par Camille. N'enchaîne que ce qui doit vraiment l'être.
-- Si un choix de Camille change vraiment le travail (deux approches possibles), pose-le dans "decisions", avec 2 à 4 options et les sous-tâches qui en dépendent ; elles attendront sa réponse. Tout ce que tu peux décider seul, décide-le. Au plus 2 décisions.
+- Si une sous-tâche a besoin du résultat d'une autre (une API avant la page qui l'utilise), indique-le dans "after" avec les numéros des sous-tâches précédentes (la 1re est 1). Elle partira de leur travail une fois accepté par l'utilisateur. N'enchaîne que ce qui doit vraiment l'être.
+- Si un choix de l'utilisateur change vraiment le travail (deux approches possibles), pose-le dans "decisions", avec 2 à 4 options et les sous-tâches qui en dépendent ; elles attendront sa réponse. Tout ce que tu peux décider seul, décide-le. Au plus 2 décisions.
 Lis le projet autant qu'il faut pour savoir quels fichiers chaque sous-tâche touchera. Si le dépôt a un fichier AGENTS.md (ou CLAUDE.md) à sa racine, lis-le d'abord : ses règles priment sur tes habitudes. Rappelle dans chaque consigne les règles qui la concernent (sécurité, accords, contrats partagés).
 - N'interdis un fichier dans une consigne que s'il appartient à une sous-tâche qui tourne EN MÊME TEMPS ; sinon, laisse l'agent toucher ce qu'il faut (il le signalera).
 
@@ -256,7 +256,7 @@ export function resolveGate(hub: Hub, gateId: number, resolution: string): DevOu
   if (!store.dev.resolveGate(gateId, text)) return "already";
   for (const tid of g.task_ids) {
     const t = store.dev.get(tid);
-    if (t && ["waiting", "failed", "review"].includes(t.status)) store.dev.update(tid, { instruction: `${t.instruction}\n\nDécision de Camille — ${g.question} : ${text}` });
+    if (t && ["waiting", "failed", "review"].includes(t.status)) store.dev.update(tid, { instruction: `${t.instruction}\n\nDécision de l'utilisateur — ${g.question} : ${text}` });
   }
   launchReady(hub, g.group_id);
   void hub.post(OWNER_CHAT, `Groupe dev #${g.group_id} : décision prise (« ${short(g.question, 80)} » : ${short(text, 120)}).`, "system", "dev");
@@ -318,7 +318,7 @@ export function prDraft(hub: Hub, kind: "task" | "group", id: number): { title: 
       body: [changeDescription(t.summary) || t.instruction, verifiedLine(t, (e) => ENGINE_NAME[e as EngineName] ?? e), t.issue_number ? `Closes #${t.issue_number}` : null]
         .filter(Boolean)
         .join("\n\n")
-        .concat(`\n\n---\nTâche dev #${t.id}, faite par Clark et relue par Camille.`),
+        .concat(`\n\n---\nTâche dev #${t.id}, faite par Clark et relue par l'utilisateur.`),
       branch: t.branch,
       base: p.base_branch,
     };
@@ -336,7 +336,7 @@ export function prDraft(hub: Hub, kind: "task" | "group", id: number): { title: 
     });
   return {
     title: g.title,
-    body: `${warning}${g.instruction}\n\nSous-tâches réunies :\n${parts.join("\n")}${g.issue_number ? `\n\nCloses #${g.issue_number}` : ""}\n\n---\nGroupe dev #${g.id}, fait par Clark et relu par Camille.`,
+    body: `${warning}${g.instruction}\n\nSous-tâches réunies :\n${parts.join("\n")}${g.issue_number ? `\n\nCloses #${g.issue_number}` : ""}\n\n---\nGroupe dev #${g.id}, fait par Clark et relu par l'utilisateur.`,
     branch: g.branch,
     base: p.base_branch,
   };

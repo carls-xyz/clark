@@ -292,7 +292,7 @@ test("mission : deux tâches ressemblent autant à la demande, Clark demande laq
   await runDelegation(hub, delegations.claim()!);
   const result = delegations.get(id)!.result ?? "";
   assert.match(result, /^Rien lancé\. Plusieurs tâches portent déjà une mission proche : #\d+ .*#\d+ /);
-  assert.match(result, /ask_camille, réponses : Tâche #\d+, Tâche #\d+, Une nouvelle tâche/);
+  assert.match(result, /ask_user, réponses : Tâche #\d+, Tâche #\d+, Une nouvelle tâche/);
   assert.equal(store.dev.list().length, tasks, "aucune tâche créée");
   assert.equal(prompts.length, turns, "aucune tâche reprise");
 

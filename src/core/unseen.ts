@@ -21,6 +21,6 @@ export function unseenNotes(conversation: Conversation, conversationId: number):
     const one = s.replace(/\s+/g, " ").trim();
     return one.length > 400 ? `${one.slice(0, 400)}…` : one;
   };
-  return `[Affiché à Camille depuis votre dernier échange, envoyé en ton nom par Clark (rappels, décisions prises seul, notes) — tu ne l'as pas écrit pendant un tour, mais c'est bien de toi :]
+  return `[Affiché à l'utilisateur depuis votre dernier échange, envoyé en ton nom par Clark (rappels, décisions prises seul, notes) — tu ne l'as pas écrit pendant un tour, mais c'est bien de toi :]
 ${shown.map((m) => `- ${at(m.created_at)} ${m.role === "clark" ? "Clark" : "note"} : ${clip(m.text)}`).join("\n")}`;
 }

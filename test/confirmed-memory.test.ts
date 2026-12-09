@@ -194,7 +194,7 @@ test("Clark propose lundi, l'utilisateur corrige en mardi, redémarrage, nouvell
       const line = prompt.split("\n").find((l) => l.includes("Mes relances se font"))!;
       assert.match(line, /Mes relances se font le mardi/);
       assert.match(line, /source : Camille, conversation du 2026-11-18/);
-      assert.match(line, /corrigé par Camille/);
+      assert.match(line, /corrigé par l'utilisateur/);
 
       const [hit] = store.recall("relances");
       assert.equal(hit.content, "Mes relances se font le mardi");

@@ -271,7 +271,7 @@ test("sous-conversation : ouverte depuis un message, l'agent reçoit ce message 
 
   await hub.enqueue(OWNER_CHAT, "Détaille la deuxième", "chat", "web");
   assert.match(prompts.at(-1)!, /^\[Sous-conversation ouverte depuis ce message de la conversation « .+ » \(ta réponse\) :\]\nRéponse\./);
-  assert.match(prompts.at(-1)!, /Message de Camille : Détaille la deuxième$/);
+  assert.match(prompts.at(-1)!, /Message de [Ll]'utilisateur : Détaille la deuxième$/);
   const shown = conversation.messagesOf(r.id!).find((m) => m.role === "user")!;
   assert.equal(shown.text, "Détaille la deuxième", "le fil montre ton message, pas le contexte");
   await hub.enqueue(OWNER_CHAT, "Et la troisième ?", "chat", "web");

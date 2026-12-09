@@ -22,7 +22,7 @@ Le relecteur vérifie qu'elles sont respectées, comme un point **bloquant** si 
 - TypeScript lancé directement par Node (pas de compilation) : pas d'`enum`, de `namespace` ni de syntaxe non effaçable.
 - Interface : les fichiers `src/web/app/NN-*.js` sont mis bout à bout dans une seule portée. Attention aux noms en double ; `var` pour un état lu au chargement par un fichier précédent.
 - Design « sobre » : pas de verre dépoli, de grain, de lueur, d'italique décoratif, de rebond ni d'effet au pointeur.
-- Commentaires : « l'utilisateur ». Consignes des agents : « Camille ». Français, ton du dépôt.
+- Commentaires et consignes des agents : « l'utilisateur », jamais un prénom écrit en dur (le prompt système prend celui du réglage « Ton prénom », `src/core/owner.ts`). Français, ton du dépôt.
 
 ## Vérifier
 

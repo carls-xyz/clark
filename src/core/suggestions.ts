@@ -1,5 +1,5 @@
 /**
- * Réponses proposées sous un message de Clark : quand sa réponse attend une suite de Camille (un choix, une
+ * Réponses proposées sous un message de Clark : quand sa réponse attend une suite de l'utilisateur (un choix, une
  * confirmation, une question), Clark ajoute en fin de message un bloc
  *
  *   <propositions>
@@ -8,7 +8,7 @@
  *   </propositions>
  *
  * Le serveur retire le bloc du texte (fil, Telegram, iMessage, journal) et garde les propositions avec le message.
- * Un clic en envoie une comme message ordinaire de Camille : rien n'est déclenché par le bouton lui-même, les
+ * Un clic en envoie une comme message ordinaire de l'utilisateur : rien n'est déclenché par le bouton lui-même, les
  * accords s'appliquent ensuite comme pour un message tapé.
  */
 
@@ -62,11 +62,11 @@ export function parseStoredSuggestions(raw: string | null | undefined): string[]
 
 /**
  * Les propositions servies pour un fil : seulement sur le dernier message, et seulement s'il est de Clark.
- * Dès que Camille a répondu (ou qu'un autre message de Clark suit), elles disparaissent.
+ * Dès que l'utilisateur a répondu (ou qu'un autre message de Clark suit), elles disparaissent.
  */
 export function suggestionsFor<M extends { id: number; role: string; suggestions?: string | null }>(list: readonly M[]): Map<number, string[]> {
   const out = new Map<number, string[]>();
-  // Les notes du système (étapes, accords) ne comptent pas : seul compte le dernier échange entre Camille et Clark.
+  // Les notes du système (étapes, accords) ne comptent pas : seul compte le dernier échange entre l'utilisateur et Clark.
   const last = [...list].reverse().find((m) => m.role !== "system");
   if (last?.role === "clark") {
     const s = parseStoredSuggestions(last.suggestions);

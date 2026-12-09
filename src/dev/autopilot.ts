@@ -34,7 +34,7 @@ export function chosenAutopilot(hub: Hub, t: Pick<DevTask, "autopilot" | "group_
 
 /**
  * Le pilote prend la main : choisi au lancement, ou réglage « Tâches de code » sur « accepte » ou « tout »
- * (src/dev/code-autonomy.ts). Une comparaison reste à Camille : c'est lui qui garde une des deux versions.
+ * (src/dev/code-autonomy.ts). Une comparaison reste à l'utilisateur : c'est lui qui garde une des deux versions.
  */
 export function isAutopilot(hub: Hub, t: Pick<DevTask, "autopilot" | "group_id"> & Partial<Pick<DevTask, "compare_with">>): boolean {
   if (chosenAutopilot(hub, t)) return true;
@@ -109,8 +109,8 @@ async function openPr(hub: Hub, kind: "task" | "group", id: number, deps: Autopi
   if (!draft) return;
   // « Laisse-la ouverte pour ma relecture » : la PR le dit, et Clark ne la fusionnera pas.
   const hold = prHold(hub, { kind, id });
-  const toReview = !autoRepair() || hold ? " : à relire par Camille avant de fusionner" : "";
-  const body = draft.body.replace(/, fait par Clark et relu par Camille\.$/, `, fait par Clark en pilote automatique (tests verts)${toReview}.`).replace(/, faite par Clark et relue par Camille\.$/, `, faite par Clark en pilote automatique (tests verts)${toReview}.`);
+  const toReview = !autoRepair() || hold ? " : à relire par l'utilisateur avant de fusionner" : "";
+  const body = draft.body.replace(/, fait par Clark et relu par l'utilisateur\.$/, `, fait par Clark en pilote automatique (tests verts)${toReview}.`).replace(/, faite par Clark et relue par l'utilisateur\.$/, `, faite par Clark en pilote automatique (tests verts)${toReview}.`);
   const r = await deps.openPr(hub, kind, id, { title: draft.title, body });
   const label = kind === "task" ? `Tâche dev #${id}` : `Groupe #${id}`;
   if (r === "done") {

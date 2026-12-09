@@ -62,7 +62,7 @@ test("vue distante : tu te connectes, l'agent attend ; clics bornés à la page,
   const svc = new BrowserService({ driver: d, approve: async () => true, taskAlive: () => true });
   await svc.remote({ action: "start", url: "https://x.com/login" });
   assert.ok(svc.state().remoteUntil! > Date.now());
-  assert.match(await svc.act(1, "open", { url: "https://exemple.fr" }), /Camille utilise le navigateur/, "l'agent n'a pas la main");
+  assert.match(await svc.act(1, "open", { url: "https://exemple.fr" }), /L'utilisateur utilise le navigateur/, "l'agent n'a pas la main");
 
   await svc.remote({ action: "click", x: 5000, y: -3 });
   await svc.remote({ action: "type", text: "mon-secret" });

@@ -22,7 +22,7 @@ const MAX_SECONDS = 600;
 /** Une réponse lue s'arrête vers 1 200 caractères (environ 1 min 30) ; le texte complet reste écrit. */
 const SPEECH_LIMIT = 1200;
 /** Aide whisper sur les mots de Clark (noms propres, outils). */
-const VOCABULARY = "Clark, Camille, mails, Gmail, agenda, relances, Telegram, Codex, Claude.";
+const VOCABULARY = "Clark, l'utilisateur, mails, Gmail, agenda, relances, Telegram, Codex, Claude.";
 
 function firstExisting(envName: string, candidates: string[]): string | null {
   const fromEnv = process.env[envName]?.trim();

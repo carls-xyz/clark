@@ -37,21 +37,21 @@ export function goalPrompt(g: Goal, events: GoalEvent[], turn: number): string {
     .slice(-12)
     .map((e) =>
       e.kind === "note"
-        ? `- Camille : ${e.text}`
+        ? `- L'utilisateur : ${e.text}`
         : `- Tour ${e.turn}${e.kind === "blocked" ? " (bloqué)" : ""} : ${e.text}${e.next_step ? ` (prochaine étape : ${e.next_step})` : ""}`,
     );
   return `[Objectif de Clark #${g.id} — tour ${turn} sur ${g.max_turns}]
-Objectif de Camille : ${g.objective}
+Objectif de l'utilisateur : ${g.objective}
 
 Ce qui a été fait jusqu'ici :
 ${history.length ? history.join("\n") : "(premier tour)"}
 
-Ce tour : avance concrètement vers l'objectif, une ou plusieurs étapes. Les actions qui sortent de ton dossier ou ont un effet passent par l'accord de Camille, comme d'habitude. Note où tu en es avec report_progress si le tour est long.
+Ce tour : avance concrètement vers l'objectif, une ou plusieurs étapes. Les actions qui sortent de ton dossier ou ont un effet passent par l'accord de l'utilisateur, comme d'habitude. Note où tu en es avec report_progress si le tour est long.
 
 À la fin du tour, appelle report_goal une seule fois :
 - status "progress" : ce que tu as fait pendant ce tour (concret, vérifiable) et la prochaine étape ;
 - status "done" : l'objectif est atteint et c'est vérifiable ; résume ce qui a été fait et où trouver le résultat ;
-- status "blocked" : il te manque une décision ou une information de Camille ; formule-la comme une question.
+- status "blocked" : il te manque une décision ou une information de l'utilisateur ; formule-la comme une question.
 Si tu ne fais que répéter le tour précédent, réponds "blocked" et dis pourquoi.`;
 }
 

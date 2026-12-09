@@ -19,7 +19,7 @@ export const canSteer = (taskId: number) => live.has(taskId);
 
 /** La consigne qui accompagne le message, pour que l'agent ne reparte pas de zéro. */
 export function steerNote(text: string): string {
-  return `[Message de Camille pendant que tu travailles]
+  return `[Message de l'utilisateur pendant que tu travailles]
 ${text}
 
 Si c'est une question, réponds-y d'abord. Si c'est une correction, applique-la à partir de maintenant, sans refaire ce qui est déjà fait. Ne recommence pas la tâche ; arrête-toi seulement s'il te le demande.`;

@@ -437,7 +437,7 @@ function renderInbox() {
   const { checks, proposals } = state;
   const now = Date.now();
   const devTasks = inboxDevTasks(state.dev);
-  // À traiter : seulement ce qui attend Camille (à relire, arrêtée). Une tâche acceptée ou jetée dans la
+  // À traiter : seulement ce qui attend l'utilisateur (à relire, arrêtée). Une tâche acceptée ou jetée dans la
   // journée n'attend plus rien : elle se lit dans le Journal (« Code, dernières 24 h »).
   const visibleDev = devTasks
     .filter(devNeedsAttention)

@@ -12,7 +12,7 @@ const BRIEF_DAYS = 3;
 type DelegationRow = { task_id: number; mission: string; child_task_id: number | null };
 
 /**
- * Ce que Clark relit pour trancher : la consigne, les missions qui ont lancé la tâche (et la demande de Camille
+ * Ce que Clark relit pour trancher : la consigne, les missions qui ont lancé la tâche (et la demande de l'utilisateur
  * derrière chacune), sinon les dernières missions du même projet, puis la Discussion de la tâche.
  */
 export function questionContext(hub: Hub, devId: number): QuestionContext | null {
@@ -33,7 +33,7 @@ export function questionContext(hub: Hub, devId: number): QuestionContext | null
   const briefs: string[] = [];
   for (const r of rows) {
     const asked = journal.get(r.task_id)?.prompt?.trim();
-    briefs.push(`${r.child_task_id ? `(mission de la tâche #${r.child_task_id}) ` : ""}${r.mission.trim()}${asked ? `\nDemande de Camille : ${clip(asked, 1200)}` : ""}`);
+    briefs.push(`${r.child_task_id ? `(mission de la tâche #${r.child_task_id}) ` : ""}${r.mission.trim()}${asked ? `\nDemande de l'utilisateur : ${clip(asked, 1200)}` : ""}`);
   }
   const exchanges = readThread(t)
     .filter((e) => e.kind !== "github")
@@ -47,7 +47,7 @@ const withTimeout = <T>(p: Promise<T>, ms: number) =>
 
 /**
  * Le tri d'une question d'agent, dans le processus principal. null : ce n'est pas une tâche de code (la carte
- * habituelle, sans changement). Sans juge (pas de moteur Claude), la question part à Camille, accord signalé.
+ * habituelle, sans changement). Sans juge (pas de moteur Claude), la question part à l'utilisateur, accord signalé.
  */
 export function createTriage(hub: Hub, judge: ((prompt: string) => Promise<string>) | undefined = hub.judge): TriageCall {
   return async ({ taskId, question, options }) => {
@@ -64,7 +64,7 @@ export function createTriage(hub: Hub, judge: ((prompt: string) => Promise<strin
         console.warn(`[clark] tri de la question de la tâche dev #${devId} impossible :`, err instanceof Error ? err.message : err);
       }
     }
-    triage ??= { route: "camille", why: "", recommendation: null, accord: needsAccord(question, ...options) };
+    triage ??= { route: "user", why: "", recommendation: null, accord: needsAccord(question, ...options) };
     addThread(hub, devId, {
       who: "clark",
       kind: "message",
@@ -83,7 +83,7 @@ export function pendingDevQuestion(hub: Hub, devId: number): Question | null {
 }
 
 /**
- * Le processus principal trie les questions des agents de code ; une réponse de Camille (carte, ou message
+ * Le processus principal trie les questions des agents de code ; une réponse de l'utilisateur (carte, ou message
  * dans la Discussion) s'inscrit dans la Discussion de la tâche, et repart à l'agent dans son tour en cours.
  */
 export function installAgentQuestions(hub: Hub): () => void {

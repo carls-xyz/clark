@@ -9,7 +9,7 @@ import { cleanTitle, FRESH_CONTEXT_NOTE, NEW_CONVERSATION_NOTE, newConversationH
 import { Slots } from "./slots.ts";
 import { createTeam, displayName, StaleAttempt, TEAM_LABEL, teamCheckText } from "./team.ts";
 import { resumeVerified } from "./recovery.ts";
-import { CAMILLE_SOURCES } from "./reminders.ts";
+import { USER_SOURCES } from "./reminders.ts";
 import { unseenNotes } from "./unseen.ts";
 import { announcesNextStep, cancels, continuePrompt, FINISH_CHECK_LIMIT, judgePrompt, NEXT_STEP_LIMIT, parseVerdict } from "./finish-check.ts";
 import type { Question } from "./questions.ts";
@@ -258,14 +258,14 @@ export function createHub(
   const checkStalls = () => {
     if (!store.db.isOpen) return clearInterval(stallTimer);
     sleep.tick();
-    const waitingOnCamille = new Set([...pending.values()].map((a) => a.taskId).concat(store.questions.pending().map((q) => q.task_id)));
+    const waitingOnUser = new Set([...pending.values()].map((a) => a.taskId).concat(store.questions.pending().map((q) => q.task_id)));
     const now = Date.now();
     let changedAny = false;
     const running = journal.unfinished().filter((t) => t.status === "running");
     for (const id of [...stalled.keys()]) if (!running.some((t) => t.id === id)) (stalled.delete(id), (changedAny = true));
     for (const t of running) {
       const last = journal.lastActivity(t.id);
-      const quiet = now - last - sleep.sleptBetween(last, now) >= stallMs() && !waitingOnCamille.has(t.id);
+      const quiet = now - last - sleep.sleptBetween(last, now) >= stallMs() && !waitingOnUser.has(t.id);
       if (quiet && !stalled.has(t.id)) {
         stalled.set(t.id, last);
         changedAny = true;
@@ -562,30 +562,30 @@ export function createHub(
   ) => {
     // Longue pause (Réglages › Conversations) : une seule conversation avec Clark, il y repart d'un contexte
     // neuf (sa session d'agent est fermée, le fil reste). Pas pendant qu'une demande tourne encore.
-    if ((label === "chat" || label === TEAM_LABEL) && chatId === OWNER_CHAT && CAMILLE_SOURCES.has(source) && opts.parentId === undefined) {
+    if ((label === "chat" || label === TEAM_LABEL) && chatId === OWNER_CHAT && USER_SOURCES.has(source) && opts.parentId === undefined) {
       const hours = newConversationHours();
       const idle = conversation.idleHours(chatId);
       if (hours > 0 && idle !== null && idle >= hours && store.getSession(chatId) && !journal.unfinished().some((t) => t.chat_id === chatId)) freshContextOf(chatId);
     }
     // Conversation ouverte avec ses propres réglages (fenêtre « Nouvelle conversation ») : son moteur et son
     // modèle pour chaque message, et son objectif donné avec le premier.
-    if ((label === "chat" || label === TEAM_LABEL) && chatId === OWNER_CHAT && CAMILLE_SOURCES.has(source) && opts.parentId === undefined) {
+    if ((label === "chat" || label === TEAM_LABEL) && chatId === OWNER_CHAT && USER_SOURCES.has(source) && opts.parentId === undefined) {
       const conv = conversation.conversation(conversation.current(chatId));
       if (label === "chat" && conv?.engine && !opts.engine && executors[conv.engine as EngineName]) opts = { ...opts, engine: conv.engine as EngineName, ...(conv.model ? { model: conv.model } : {}) };
       if (conv?.goal && conversation.isFresh(conv.id)) {
         opts = { ...opts, display: opts.display ?? prompt };
-        prompt = `[Objectif de cette conversation, fixé par Camille en l'ouvrant : garde-le en tête tout du long.]\n${short(conv.goal, 2000)}${MESSAGE_MARK}${prompt}`;
+        prompt = `[Objectif de cette conversation, fixé par l'utilisateur en l'ouvrant : garde-le en tête tout du long.]\n${short(conv.goal, 2000)}${MESSAGE_MARK}${prompt}`;
       }
     }
     // Ce que l'utilisateur a vu s'afficher sans que l'agent l'écrive (rappels, décisions seul, notes…) :
     // donné avec son message, sinon l'agent ne sait pas à quoi il répond (« ton rappel »).
     // (Conversation de Clark seulement : un agent en discussion directe garde sa consigne telle quelle.)
-    if ((label === "chat" || label === TEAM_LABEL) && chatId === OWNER_CHAT && CAMILLE_SOURCES.has(source) && opts.parentId === undefined && !prompt.startsWith("[Discussion directe")) {
+    if ((label === "chat" || label === TEAM_LABEL) && chatId === OWNER_CHAT && USER_SOURCES.has(source) && opts.parentId === undefined && !prompt.startsWith("[Discussion directe")) {
       const current = conversation.current(chatId);
       const notes: string[] = [];
       // Premier message d'une sous-conversation : l'agent reçoit le message d'où elle part (session neuve, il ne l'a pas).
       const from = conversation.isFresh(current) ? conversation.branchSource(current) : null;
-      if (from) notes.push(`[Sous-conversation ouverte depuis ce message de la conversation « ${from.title} » (${from.role === "user" ? "écrit par Camille" : "ta réponse"}) :]\n${short(from.text, 4000)}`);
+      if (from) notes.push(`[Sous-conversation ouverte depuis ce message de la conversation « ${from.title} » (${from.role === "user" ? "écrit par l'utilisateur" : "ta réponse"}) :]\n${short(from.text, 4000)}`);
       const shown = unseenNotes(conversation, current);
       if (shown) notes.push(shown);
       if (notes.length) {
@@ -1005,7 +1005,7 @@ export function createHub(
     /** Message de Clark ou note du système, envoyé aux canaux (web, Telegram). */
     post: (chatId: number, text: string, role: "clark" | "system" = "system", kind?: NotifyKind, improvement?: ImprovementNotice) =>
       say(chatId, text, role, undefined, kind, undefined, improvement),
-    /** Une note discrète rattachée à une tâche (sans notification, et pas reprise comme « affiché à Camille »). */
+    /** Une note discrète rattachée à une tâche (sans notification, et pas reprise comme « affiché à l'utilisateur »). */
     noteFor: (chatId: number, text: string, taskId: number) => say(chatId, text, "system", taskId, "quiet"),
     /** Réponse d'un agent de l'équipe, signée de son nom, dans la conversation d'une tâche. */
     postAs: (chatId: number, text: string, agent: string, taskId?: number, kind: NotifyKind = "quiet") => say(chatId, text, "clark", taskId, kind, agent),

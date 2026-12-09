@@ -170,10 +170,10 @@ export function mergeBlocker(st: PrStatus, opts: { auto?: boolean; followUpOpen?
 
 /**
  * Ce qui interdit à Clark de fusionner SEUL cette PR, en plus de mergeBlocker (null : rien) :
- * - Camille a demandé de la laisser ouverte pour sa relecture (src/dev/pr-hold.ts), quelle que soit la version ;
+ * - L'utilisateur a demandé de la laisser ouverte pour sa relecture (src/dev/pr-hold.ts), quelle que soit la version ;
  * - la tâche (ou le groupe) qui la porte est rouvert pour une retouche : la nouvelle version n'est pas encore
  *   poussée, la PR montre encore l'ancienne.
- * Le bouton « Fusionner » de Camille n'est pas concerné.
+ * Le bouton « Fusionner » de l'utilisateur n'est pas concerné.
  */
 export function autoMergeHold(hub: Hub, ref: Ref): string | null {
   if (prHold(hub, ref)) return "tu as demandé de la laisser ouverte pour ta relecture";
@@ -260,7 +260,7 @@ export async function refreshPr(hub: Hub, ref: Ref, opts: { notify?: boolean; au
   // Jamais une PR marquée « ⚠️ Sensible » (auto-amélioration qui touche aux accords ou aux permissions).
   const autoMerge = found.project.auto_merge === "on" || autoRepair();
   if (opts.autoMerge !== false && autoMerge && !mergeBlocker(next, { auto: true, followUpOpen: followUpOpen(hub, ref) })) {
-    // « Laisse-la ouverte pour ma relecture » : prête, mais c'est Camille qui fusionne (une fois par version).
+    // « Laisse-la ouverte pour ma relecture » : prête, mais c'est l'utilisateur qui fusionne (une fois par version).
     // Une retouche en cours : on attend la nouvelle version, sans rien dire.
     const hold = autoMergeHold(hub, ref);
     if (hold) {
@@ -296,7 +296,7 @@ export async function sensitivePr(hub: Hub, ref: Ref, head: string | null | unde
   try {
     flagged = Boolean(prDraft(hub, ref.kind, ref.id)?.body.startsWith("⚠️ Sensible :"));
   } catch {
-    flagged = true; // illisible : prudence, Camille fusionne
+    flagged = true; // illisible : prudence, l'utilisateur fusionne
   }
   sensitiveSeen.set(key, flagged);
   return flagged;
@@ -318,7 +318,7 @@ export function repairNeeded(st: PrStatus): PrFix | null {
   return null;
 }
 
-/** Lance la réparation (true) ; au-delà de AUTO_REPAIRS essais du même genre, rend la main à Camille. */
+/** Lance la réparation (true) ; au-delà de AUTO_REPAIRS essais du même genre, rend la main à l'utilisateur. */
 async function autoRepairPr(hub: Hub, ref: Ref, st: PrStatus, project: string): Promise<boolean> {
   const what = repairNeeded(st);
   // Une retouche est en cours sur la tâche qui porte la PR : la réparation attendra sa nouvelle version.

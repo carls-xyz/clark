@@ -44,7 +44,7 @@ export function followedPrUrl(hub: Hub, t: Pick<DevTask, "pr_url" | "pr_of">): s
 
 /**
  * La PR suivie n'est plus ouverte : les commits de la tâche (de base_commit à sha) sont repris sur une branche
- * neuve depuis la base à jour, envoyée avec sa propre PR. Un conflit : rien n'est envoyé, et Camille le sait.
+ * neuve depuis la base à jour, envoyée avec sa propre PR. Un conflit : rien n'est envoyé, et l'utilisateur le sait.
  */
 export async function landAfterMerge(hub: Hub, id: number, t: DevTask, repo: string, projectName: string, sha: string, pr: PrState, defaultBase: string): Promise<{ ok: true; branch: string; url: string | null } | { error: string }> {
   const { store } = hub.deps;

@@ -31,7 +31,7 @@ export function planCritiquePrompt(projectName: string, dir: string, instruction
   return `[Critique de plan — binôme, projet ${projectName}]
 Tu es ${ENGINE_NAME[otherEngine(planner)]}, en binôme avec ${ENGINE_NAME[planner]} qui a écrit ce plan. Tu lis une copie du dépôt, en lecture seule : ${dir}
 
-Consigne de Camille : ${instruction}
+Consigne de l'utilisateur : ${instruction}
 
 Plan proposé (JSON) :
 ${planJson}
@@ -215,7 +215,7 @@ export async function crossReview(
   }
   if (round >= BINOME_ROUNDS) {
     store.dev.update(id, { status: "review", review_state: "disagree" });
-    // Clark tranche à la place de Camille (réglage par défaut) : il arbitre d'abord, et applique sa décision.
+    // Clark tranche à la place de l'utilisateur (réglage par défaut) : il arbitre d'abord, et applique sa décision.
     if (arbiterDecides() && (await decide(hub, id, name, author, reviewer, round, deps))) return;
     if (await deps.ready?.(id)) return;
     // Clark lit les deux côtés et propose une retouche, avant de te prévenir.
@@ -238,13 +238,13 @@ export async function crossReview(
 
 /** Réglage « Désaccord entre Claude et Codex » : Clark tranche (par défaut), ou conseille seulement. */
 export const arbiterDecides = () => process.env.CLARK_AUTO_ARBITRE?.trim() !== "conseille";
-/** Retouches que l'arbitre lance lui-même par consigne de Camille : au-delà, la décision lui revient. */
+/** Retouches que l'arbitre lance lui-même par consigne de l'utilisateur : au-delà, la décision lui revient. */
 export const ARBITER_RETOUCHES = 1;
 
 /**
  * Clark applique son arbitrage : « retoucher » lance la retouche (une par consigne), « accepter » garde la
  * version (tests du projet compris, rien n'est fusionné). « Jeter », une seconde retouche, un avis illisible
- * ou un échec : la décision revient à Camille (false, l'annonce habituelle suit).
+ * ou un échec : la décision revient à l'utilisateur (false, l'annonce habituelle suit).
  */
 async function decide(
   hub: Hub,
@@ -284,7 +284,7 @@ async function decide(
     await say(`${who}. J'ai voulu accepter cette version, mais l'acceptation n'est pas passée (${short(why, 200)}). À toi de voir dans Dev.`);
     return true;
   }
-  // « Jeter » ou une seconde retouche : la décision revient à Camille, avec l'avis déjà rangé.
+  // « Jeter » ou une seconde retouche : la décision revient à l'utilisateur, avec l'avis déjà rangé.
   return false;
 }
 
@@ -301,8 +301,8 @@ export function arbiterPrompt(t: Pick<DevTask, "title" | "instruction" | "summar
     .map((n) => `Tour ${n.round} — ${n.approve ? "approuvé" : `${n.issues.length} point(s)`} : ${short(n.summary, 500)}\n${n.issues.map((i) => `  - [${i.severity}] ${i.file ? `${i.file} : ` : ""}${short(i.problem, 500)}${i.fix ? ` → ${short(i.fix, 400)}` : ""}`).join("\n")}`)
     .join("\n");
   const role = decides
-    ? "Tu arbitres un désaccord entre deux agents de code, à la place de Camille : ta décision est appliquée telle quelle (« accepter » garde la version, « retoucher » lance ta consigne ; « jeter » revient à Camille)."
-    : "Tu arbitres un désaccord entre deux agents de code, pour Camille, qui décidera.";
+    ? "Tu arbitres un désaccord entre deux agents de code, à la place de l'utilisateur : ta décision est appliquée telle quelle (« accepter » garde la version, « retoucher » lance ta consigne ; « jeter » revient à l'utilisateur)."
+    : "Tu arbitres un désaccord entre deux agents de code, pour l'utilisateur, qui décidera.";
   return `${role} Sois factuel, court, et juge sur le fond : sécurité et justesse d'abord, pas qui parle le plus.
 
 Sous-tâche : « ${t.title} »

@@ -107,7 +107,7 @@ test("fin de tâche : le juge voit les réponses données pendant la tâche", as
   const { hub, prompts } = setupWithAnswer("Ton direct, pas formel", async (p) => (judged.push(p), '{"verdict":"done","missing":[]}'));
   submitRequest(hub, "Écris trois mails de relance", { source: "web" });
   await wait(() => judged.length === 1);
-  assert.match(judged[0], /Réponses de Camille pendant la tâche[\s\S]*« Ton direct, pas formel »/);
+  assert.match(judged[0], /Réponses de [Ll]'utilisateur pendant la tâche[\s\S]*« Ton direct, pas formel »/);
   assert.equal(prompts.length, 1);
 });
 
@@ -130,7 +130,7 @@ test("message pendant le travail : glissé dans le tour en cours, pas mis en fil
   await wait(() => typeof release === "function" && journal.unfinished().some((t) => t.status === "running"));
   submitRequest(hub, "et aussi celles de lundi", { source: "web" });
   await wait(() => steered.length === 1);
-  assert.match(steered[0], /^\[Message de Camille pendant que tu travailles\]\net aussi celles de lundi/);
+  assert.match(steered[0], /^\[Message de [Ll]'utilisateur pendant que tu travailles\]\net aussi celles de lundi/);
   await wait(() => conversation.recent(OWNER_CHAT).some((m) => m.text === "et aussi celles de lundi"));
   assert.equal(journal.unfinished().length, 1, "aucune nouvelle tâche créée");
   release();

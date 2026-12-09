@@ -41,7 +41,7 @@ export function publishIntent(text: string): { publish: boolean; fix: boolean; m
 }
 
 /**
- * « Pars de main », « sur une nouvelle branche » : Camille choisit lui-même où partir. Ce choix prime sur toute
+ * « Pars de main », « sur une nouvelle branche » : l'utilisateur choisit lui-même où partir. Ce choix prime sur toute
  * PR ouverte, même citée (« laisse la PR #14 intacte »).
  */
 export function wantsFreshBranch(text: string): boolean {
@@ -49,7 +49,7 @@ export function wantsFreshBranch(text: string): boolean {
   return /\b(?:pars|partir|part|partant|repars|repartir)\s+(?:de|d'|depuis)\s+(?:la\s+)?(?:branche\s+)?(?:main|master|develop|la base|zero)\b|\b(?:depuis|a partir de)\s+(?:la\s+)?(?:branche\s+)?(?:main|master|develop)\b|\bnouvelle branche\b|\bbranche (?:neuve|a part|separee|dediee|distincte)\b/.test(n);
 }
 
-/** Les PR que Camille demande de ne pas toucher : « laisse la PR #14 intacte », « sans toucher à #14 ». */
+/** Les PR que l'utilisateur demande de ne pas toucher : « laisse la PR #14 intacte », « sans toucher à #14 ». */
 export function sparedPrs(text: string): number[] {
   const n = norm(text);
   const out: number[] = [];
@@ -123,7 +123,7 @@ function matchPrsRaw(prs: OpenPr[], text: string, opts: { project?: string; bran
   return { prs: top.map((s) => s.p), by: top.every((s) => known.has(s.p.branch)) ? "known" : "words" };
 }
 
-/** L'état de la PR, pour Camille : le lien, la ligne d'état, ce qui est confirmé et ce qui reste à faire. */
+/** L'état de la PR, pour l'utilisateur : le lien, la ligne d'état, ce qui est confirmé et ce qui reste à faire. */
 export function prReport(pr: OpenPr, st: PrStatus | null, error: string | null = null): string {
   const lines = [`La PR #${pr.number} est déjà ouverte : ${pr.url}`, `« ${pr.title} » · branche ${pr.branch} → ${pr.base ?? "main"}`];
   if (!st) {

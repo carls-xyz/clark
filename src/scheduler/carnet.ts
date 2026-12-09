@@ -5,12 +5,12 @@ import { vaultPath } from "../obsidian/vault.ts";
 import { parisParts } from "./automations.ts";
 
 /**
- * Carnet d'évaluation des routines (benchmark sur quelques jours) : une note du coffre où Camille juge
+ * Carnet d'évaluation des routines (benchmark sur quelques jours) : une note du coffre où l'utilisateur juge
  * chaque passage. Clark n'y remplit que ce qu'il sait établir lui-même, dans des blocs à lui
  * (« <!-- clark:j1-agenda:debut --> »…) : l'heure observée du déclenchement, la tâche et son état,
  * où retrouver le résultat, un extrait, et les accords demandés. Sans IA, toutes les 10 minutes.
  * Aucun passage enregistré pour un jour écoulé : « déclenchement non observé ». Le reste de la note
- * (le jugement, les reprises, les minutes) est à Camille, et n'est jamais touché.
+ * (le jugement, les reprises, les minutes) est à l'utilisateur, et n'est jamais touché.
  */
 
 export type CarnetRoutine = { automationId: number; key: string; time: string; result: string };

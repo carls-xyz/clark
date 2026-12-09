@@ -63,7 +63,7 @@ test("mémoire de séance : au contexte neuf, la séance est résumée avant la 
     age(conversation, store, 5);
     await hub.enqueue(OWNER_CHAT, "On en était où ?", "chat", "web");
     assert.equal(summaries.length, 1);
-    assert.match(summaries[0], /Camille : Prépare mes relances/);
+    assert.match(summaries[0], /[Ll]'utilisateur : Prépare mes relances/);
     assert.doesNotMatch(summaries[0], /On en était où/, "la nouvelle demande n'est pas dans la séance résumée");
     assert.match(seenAtRun[1], /Studio Pixel et Banque du Nord/, "le résumé est prêt quand la demande part");
     assert.match(seenAtRun[1], /Encore ouvert :\n- Réponse de Banque du Nord attendue/);

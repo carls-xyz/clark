@@ -236,7 +236,7 @@ export function networkRefusal(command: string, cwd: string, lookup: GitRemoteLo
   const { hosts, unresolved } = commandHosts(command, cwd, lookup);
   const outside = hosts.filter((h) => !hostAllowed(h, domains) && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(h));
   if (outside.length)
-    return `Refusé : ${outside.join(", ")} n'${outside.length > 1 ? "sont" : "est"} pas dans les domaines autorisés pour le réseau (${domains.join(", ")}). Ne contourne pas ce blocage ; si ce domaine est nécessaire, demande à Camille de l'ajouter (Réglages › Sécurité › Domaines réseau).`;
+    return `Refusé : ${outside.join(", ")} n'${outside.length > 1 ? "sont" : "est"} pas dans les domaines autorisés pour le réseau (${domains.join(", ")}). Ne contourne pas ce blocage ; si ce domaine est nécessaire, demande à l'utilisateur de l'ajouter (Réglages › Sécurité › Domaines réseau).`;
   if (unresolved.length) return `Refusé : je ne sais pas vers où va « ${unresolved.join(", ")} » (dépôt distant introuvable), donc je ne peux pas vérifier le domaine. Donne l'adresse ou le nom d'un dépôt distant existant.`;
   return null;
 }

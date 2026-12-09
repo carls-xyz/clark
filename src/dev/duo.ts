@@ -75,7 +75,7 @@ export function section(text: string, title: string): string | null {
   const m = text.match(re);
   if (!m || m.index === undefined) return null;
   const rest = text.slice(m.index + m[0].length);
-  const next = rest.search(/^\s*(PLAN COMMUN|PART CLAUDE|PART CODEX|DÉSACCORDS|QUESTION POUR CAMILLE|CARNET|VERDICT|BILAN)\b/im);
+  const next = rest.search(/^\s*(PLAN COMMUN|PART CLAUDE|PART CODEX|DÉSACCORDS|QUESTION POUR L'UTILISATEUR|CARNET|VERDICT|BILAN)\b/im);
   const body = `${m[1]}\n${next >= 0 ? rest.slice(0, next) : rest}`.trim();
   return body || null;
 }
@@ -87,7 +87,7 @@ const none = (s: string | null) => !s || /^(aucune?|non|rien|-|—|néant)\.?$/i
 
 const intro = (t: DevTask, project: string, me: EngineName) =>
   `Tu es ${ENGINE_NAME[me]}, en binôme avec ${ENGINE_NAME[otherEngine(me)]} sur la tâche dev #${t.id} du projet « ${project} ». Vous êtes co-auteurs : vous réfléchissez ensemble et vous écrivez tous les deux, à tour de rôle, dans la même copie du dépôt : ${t.worktree}
-Consigne de Camille : ${t.instruction}${projectRule(project) ? `\n${projectRule(project).replace(/^- /, "")}` : ""}`;
+Consigne de l'utilisateur : ${t.instruction}${projectRule(project) ? `\n${projectRule(project).replace(/^- /, "")}` : ""}`;
 
 const readRules = `Cette étape est en lecture seule : lis le projet autant qu'il faut (et AGENTS.md ou CLAUDE.md à la racine s'il existe), ne modifie rien.`;
 
@@ -118,7 +118,7 @@ PLAN COMMUN : les étapes, concrètes.
 PART CLAUDE : ce que fait Claude, en premier.
 PART CODEX : ce que fait Codex, ensuite (il pourra aussi améliorer la partie de Claude).
 DÉSACCORDS : ce sur quoi vos plans divergent encore et pourquoi (ou « aucun »).
-QUESTION POUR CAMILLE : un choix de produit que seul Camille peut faire, en une question (ou « aucune »). Pas de question technique : celles-là, tranchez-les.`;
+QUESTION POUR L'UTILISATEUR : un choix de produit que seul l'utilisateur peut faire, en une question (ou « aucune »). Pas de question technique : celles-là, tranchez-les.`;
 }
 
 export function duoValidatePrompt(t: DevTask, project: string, me: EngineName, plan: string): string {
@@ -133,7 +133,7 @@ ${clip(plan, 8000)}
 Valide-le ou conteste-le. Réponds avec :
 ACCORD ou DÉSACCORD, en première ligne.
 DÉSACCORDS : ce que tu changerais et pourquoi (ou « aucun »). Si c'est mineur, tu le corrigeras pendant ton relais : dis-le.
-QUESTION POUR CAMILLE : un choix de produit encore ouvert, en une question (ou « aucune »).`;
+QUESTION POUR L'UTILISATEUR : un choix de produit encore ouvert, en une question (ou « aucune »).`;
 }
 
 const notebookText = (d: Duo) =>
@@ -141,13 +141,13 @@ const notebookText = (d: Duo) =>
 
 const writeRules = (testCommand: string | null) => `Règles :
 - Un seul agent écrit à la fois : c'est ton tour. Ne modifie que les fichiers de cette copie. Clark garde un point de reprise à chaque tour.
-- Tu peux utiliser git et gh (commit, push de ta branche, PR) : ces commandes sortent du bac à sable et passent par l'accord de Camille, souvent donné d'office ; si le bac à sable en refuse une, demande à la lancer hors du bac à sable. Jamais de push forcé, jamais de push sur la branche principale : la fusion passe par la PR.
+- Tu peux utiliser git et gh (commit, push de ta branche, PR) : ces commandes sortent du bac à sable et passent par l'accord de l'utilisateur, souvent donné d'office ; si le bac à sable en refuse une, demande à la lancer hors du bac à sable. Jamais de push forcé, jamais de push sur la branche principale : la fusion passe par la PR.
 - Tes commandes tournent dans un bac à sable, sans réseau : pas d'installation de dépendances.
 - Vérifie ton travail : lance les tests${testCommand ? ` (« ${testCommand} »)` : " du projet s'il y en a"} et la vérification de types s'il y en a une.
-- Démarrer un serveur, ouvrir le Terminal ou un navigateur, regarder le rendu : impossible depuis le bac à sable, et jamais un blocage. Fais le reste, et note dans le carnet ce qui reste à vérifier à la main (Camille a un aperçu dans Clark).
+- Démarrer un serveur, ouvrir le Terminal ou un navigateur, regarder le rendu : impossible depuis le bac à sable, et jamais un blocage. Fais le reste, et note dans le carnet ce qui reste à vérifier à la main (l'utilisateur a un aperçu dans Clark).
 - Si seule la suite complète est inaccessible à cause du bac à sable, indique dans le carnet ce que tu as vérifié et ce qui reste à lancer. Clark exécute la commande de test configurée après les relais. Si ton travail est terminé, conclus « BILAN : réussi » ; un test réellement en échec doit rester signalé.
 - Termine par une section « CARNET : » en quelques lignes : ce que tu as changé (fichiers), pourquoi, ce que tu as testé, ce qui reste à faire. Si tu as modifié le travail de l'autre, dis quoi et pourquoi.
-- Dernière ligne exacte : « BILAN : réussi », « BILAN : échoué — la raison » ou « BILAN : bloqué — ce qu'il faut à Camille ».`;
+- Dernière ligne exacte : « BILAN : réussi », « BILAN : échoué — la raison » ou « BILAN : bloqué — ce qu'il faut à l'utilisateur ».`;
 
 export function duoCodePrompt(t: DevTask, project: string, me: EngineName, d: Duo, testCommand: string | null, second: boolean): string {
   const part = section(d.plan ?? "", me === "claude" ? "PART CLAUDE" : "PART CODEX");
@@ -156,7 +156,7 @@ ${intro(t, project, me)}
 
 Plan commun :
 ${clip(d.plan ?? "(pas de plan)", 8000)}
-${d.answer ? `\nRéponse de Camille à votre question : ${d.answer}\n` : ""}
+${d.answer ? `\nRéponse de l'utilisateur à votre question : ${d.answer}\n` : ""}
 Ta partie : ${part ?? "celle que le plan commun te donne"}
 
 Carnet du binôme jusqu'ici :
@@ -199,7 +199,7 @@ ${clip(verdict, 4000)}
 Carnet du binôme :
 ${notebookText(d)}
 
-Corrige ces points dans la copie, sans refaire ce qui marche. C'est le dernier relais : après, Camille relit.
+Corrige ces points dans la copie, sans refaire ce qui marche. C'est le dernier relais : après, l'utilisateur relit.
 
 ${writeRules(testCommand)}`;
 }
@@ -290,7 +290,7 @@ export async function duoAfterTurn(hub: Hub, id: number, result: string, deps: D
       return play(hub, id, d, "merge", deps);
     case "merge": {
       d.plan = section(result, "PLAN COMMUN") ? result.replace(/^[\s\S]*?(?=^\s*PLAN COMMUN)/im, "").trim() : result.trim();
-      const q = section(result, "QUESTION POUR CAMILLE");
+      const q = section(result, "QUESTION POUR L'UTILISATEUR");
       d.question = none(q) ? null : q;
       note(`Plan commun écrit à partir des deux plans.${none(section(result, "DÉSACCORDS")) ? "" : ` Désaccords : ${section(result, "DÉSACCORDS")}`}`);
       return play(hub, id, d, "validate", deps);
@@ -299,7 +299,7 @@ export async function duoAfterTurn(hub: Hub, id: number, result: string, deps: D
       const disagree = /^DÉSACCORD/i.test((result.trim().split("\n")[0] ?? "").replace(/^[*#\s]+/, ""));
       const objections = section(result, "DÉSACCORDS");
       note(disagree ? `Conteste le plan commun : ${objections ?? clip(result, 400)}` : `Valide le plan commun${none(objections) ? "." : `, avec des remarques : ${objections}`}`);
-      const q = section(result, "QUESTION POUR CAMILLE");
+      const q = section(result, "QUESTION POUR L'UTILISATEUR");
       if (!none(q)) d.question = d.question ? `${d.question}\n${q}` : q;
       // Un vrai désaccord reste dans le plan : celui qui code ensuite le voit, et peut trancher dans son relais.
       if (disagree && objections) d.plan = `${d.plan}\n\nDÉSACCORDS (à trancher pendant les relais) : ${objections}`;
@@ -407,7 +407,7 @@ export function duoAnswer(hub: Hub, id: number, answer: string | null, deps: Duo
   if (!store.dev.transition(id, ["failed"], "working")) return false;
   store.dev.update(id, { blocked_on: null, error: null });
   d.answer = answer?.trim() || LET_THEM_CHOOSE;
-  d.notebook.push({ engine: d.first, phase: "question", round: t.rounds, text: answer?.trim() ? `Réponse de Camille : ${clip(answer.trim(), 600)}` : "Camille vous laisse choisir.", at: new Date().toISOString() });
+  d.notebook.push({ engine: d.first, phase: "question", round: t.rounds, text: answer?.trim() ? `Réponse de l'utilisateur : ${clip(answer.trim(), 600)}` : "L'utilisateur vous laisse choisir.", at: new Date().toISOString() });
   void play(hub, id, d, "code", deps);
   return true;
 }

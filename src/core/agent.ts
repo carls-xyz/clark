@@ -277,7 +277,7 @@ ${spent.toFixed(2)} $ dépensés ce mois (plafond ${perMonth} $, Réglages › D
         }
       }
     } catch (err) {
-      if (wasStopped(taskId)) throw new Error("arrêté par Camille");
+      if (wasStopped(taskId)) throw new Error("arrêté par l'utilisateur");
       if (!sessionSeen && resume && opts.mode === "new" && journal.steps(taskId).length === 0) {
         throw new ResumeFailed(err instanceof Error ? err.message : String(err));
       }

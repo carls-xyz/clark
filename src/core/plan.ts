@@ -23,7 +23,7 @@ export const MAX_PARALLEL = 2;
 
 export type PlanStep = {
   key: string;
-  /** Rôle du catalogue, un agent créé par Camille (perso-…), ou « temporaire » : spécialiste créé pour cette mission. */
+  /** Rôle du catalogue, un agent créé par l'utilisateur (perso-…), ou « temporaire » : spécialiste créé pour cette mission. */
   role: CatalogRole | "temporaire" | string;
   name: string;
   mission: string;
@@ -38,13 +38,13 @@ export type Plan =
 
 export function plannerPrompt(request: string): string {
   const catalog = (Object.keys(CATALOG) as CatalogRole[]).map((r) => `- ${r} : ${CATALOG[r].name}, pour ${CATALOG[r].mission}`).join("\n");
-  // Les agents créés par Camille : à préférer à un spécialiste temporaire quand leur mission colle.
+  // Les agents créés par l'utilisateur : à préférer à un spécialiste temporaire quand leur mission colle.
   const mine = customAgents();
   const custom = mine.length
-    ? `\n\nAgents créés par Camille (lecture seule ; prends-les quand leur spécialité colle, plutôt qu'un spécialiste temporaire) :\n${mine.map((a) => `- ${a.role} : ${a.name} (${a.specialty}), pour ${a.mission}`).join("\n")}`
+    ? `\n\nAgents créés par l'utilisateur (lecture seule ; prends-les quand leur spécialité colle, plutôt qu'un spécialiste temporaire) :\n${mine.map((a) => `- ${a.role} : ${a.name} (${a.specialty}), pour ${a.mission}`).join("\n")}`
     : "";
   return `[Équipe de Clark — Plan]
-Tu es Clark, chef d'équipe. Compose l'équipe pour la demande de Camille. Tu ne fais pas le travail toi-même et tu ne modifies rien.
+Tu es Clark, chef d'équipe. Compose l'équipe pour la demande de l'utilisateur. Tu ne fais pas le travail toi-même et tu ne modifies rien.
 
 Spécialistes disponibles :
 ${catalog}${custom}
@@ -64,7 +64,7 @@ Réponds uniquement par un bloc JSON :
 ]}
 \`\`\`
 
-Demande de Camille : « ${request} »`;
+Demande de l'utilisateur : « ${request} »`;
 }
 
 const KEY = /^[a-z0-9][a-z0-9-]{0,29}$/;
@@ -154,8 +154,8 @@ ${customAgent(step.role) ? customIdentity(customAgent(step.role)!) : `Tu es ${st
 Mission : ${step.mission}
 Livrable attendu : ${step.deliverable}
 ${rights}
-Cite tes sources (fichiers lus). Si une information manque ou se contredit, dis-le au lieu de choisir. Si une décision revient à Camille, pose-lui la question (ask_camille).
-Une mission d'équipe précédente sur le même sujet ? Ses rendus sont dans equipe/<numéro>/rendu-*.md (dans ton dossier), et les échanges avec Camille se relisent avec history_search puis history_read : cherche-les avant de lui redemander quelque chose.
+Cite tes sources (fichiers lus). Si une information manque ou se contredit, dis-le au lieu de choisir. Si une décision revient à l'utilisateur, pose-lui la question (ask_user).
+Une mission d'équipe précédente sur le même sujet ? Ses rendus sont dans equipe/<numéro>/rendu-*.md (dans ton dossier), et les échanges avec l'utilisateur se relisent avec history_search puis history_read : cherche-les avant de lui redemander quelque chose.
 À chaque étape importante, note ton avancement en une ligne (report_progress) : ce que tu viens de faire, puis la suite.
 Ta réponse finale est ton livrable, sans commentaire autour.${
     step.role === "relecteur"
@@ -163,17 +163,17 @@ Ta réponse finale est ton livrable, sans commentaire autour.${
       : ""
   }
 
-Demande de Camille : « ${request} »${received}`;
+Demande de l'utilisateur : « ${request} »${received}`;
 }
 
 export function synthesisPrompt(request: string, results: { step: PlanStep; result: string }[]): string {
   return `[Équipe de Clark — Synthèse]
-Tu es Clark. Ton équipe a terminé. Fais la synthèse pour Camille, sans rien modifier :
+Tu es Clark. Ton équipe a terminé. Fais la synthèse pour l'utilisateur, sans rien modifier :
 1. Ce que l'équipe a trouvé, l'essentiel en premier, en citant le spécialiste et ses sources.
-2. Ce qui reste à trancher par Camille (contradictions, choix, informations manquantes).
+2. Ce qui reste à trancher par l'utilisateur (contradictions, choix, informations manquantes).
 Ne rajoute aucun fait que les spécialistes n'ont pas donné.
 
-Demande de Camille : « ${request} »
+Demande de l'utilisateur : « ${request} »
 
 ${results.map((r) => `### ${r.step.name} — ${r.step.deliverable}\n${r.result}`).join("\n\n")}`;
 }

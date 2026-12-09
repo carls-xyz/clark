@@ -303,7 +303,7 @@ test("web vision : lecture seule, capture périmée et arrêt pendant l'accord",
     const approval = hub.approvals()[0];
     if (approval) await call(port, `/api/approvals/${approval.id}`, { method: "POST", headers: json(port), body: { ok: true } });
   }
-  assert.match((await clicking).body.text, /Camille a arrêté l'agent/);
+  assert.match((await clicking).body.text, /[Ll]'utilisateur a arrêté l'agent/);
   assert.deepEqual(actions, ["up"]);
   const state = (await call(port, "/api/state")).body.browser.vision;
   assert.equal(state.recent.at(-1).action, "click_at");

@@ -10,7 +10,7 @@ import { addThread } from "./thread.ts";
  *
  * - L'état vit en base (table dev_preview_checks), pas en mémoire : un redémarrage de Clark ne perd ni
  *   le lien, ni la raison du blocage, ni ce qui est vérifié et ce qui reste.
- * - L'accès est testé par Clark lui-même (son navigateur, où Camille se connecte), avant chaque tour.
+ * - L'accès est testé par Clark lui-même (son navigateur, où l'utilisateur se connecte), avant chaque tour.
  * - Les contrôles restants passent par un tour d'agent à part, qui ne lit que l'aperçu : pas de copie,
  *   pas de binôme, pas de PR. Le bilan arrive dans le fil de la tâche, en trois parts.
  * - « C'est bon, reprends » dans le fil de la tâche : rattaché à la vérification en attente (voir
@@ -173,7 +173,7 @@ export const fetchProbe: PreviewProbe = async (url) => {
   }
 };
 
-/** Le navigateur de Clark : celui où Camille se connecte, donc le seul qui voit un aperçu protégé. */
+/** Le navigateur de Clark : celui où l'utilisateur se connecte, donc le seul qui voit un aperçu protégé. */
 const browserProbe: PreviewProbe = async (url) => {
   const b = localBrowser();
   if (!b) return fetchProbe(url);
@@ -263,7 +263,7 @@ function waiting(hub: Hub, taskId: number): PreviewCheck[] {
 }
 
 /**
- * Un message de Camille dans le fil : si c'est une reprise et qu'une vérification d'aperçu attend, elle
+ * Un message de l'utilisateur dans le fil : si c'est une reprise et qu'une vérification d'aperçu attend, elle
  * reprend là où elle s'était arrêtée (null : rien à reprendre, le message suit son chemin ordinaire).
  */
 export function resumePreviewCheck(hub: Hub, taskId: number, text: string): "done" | null {

@@ -1,5 +1,6 @@
 import { redactText, redactUrl } from "./sensitive.ts";
 import type { ControlEvent } from "./service.ts";
+import { LEGACY_OWNER } from "../core/owner.ts";
 
 /**
  * Le journal du navigateur, lu dans les étapes des tâches (aucune autre source) : quelle action, sur quelle
@@ -83,11 +84,13 @@ function statusOf(row: BrowserStepRow, awaiting: boolean): BrowserStatus {
   if (row.status === "denied") return "refuse";
   if (row.status === "expired") return "expire";
   if (row.status === "error") return "erreur";
-  if (out.startsWith("Camille a arrêté l'agent")) return "agent_arrete";
-  if (out.startsWith("Camille a refusé")) return "refuse";
-  if (out.startsWith("Pas de réponse de Camille")) return "expire";
+  // Les résultats d'avant le réglage « Ton prénom » portent encore l'ancien prénom.
+  const was = (now: string, before: string) => out.startsWith(now) || out.startsWith(before);
+  if (was("L'utilisateur a arrêté l'agent", `${LEGACY_OWNER} a arrêté l'agent`)) return "agent_arrete";
+  if (was("L'utilisateur a refusé", `${LEGACY_OWNER} a refusé`)) return "refuse";
+  if (was("Pas de réponse de l'utilisateur", `Pas de réponse de ${LEGACY_OWNER}`)) return "expire";
   if (/^Site bloqué|site sensible/.test(out)) return "bloque";
-  if (out.startsWith("Accord de Camille reçu")) return "accord_donne";
+  if (was("Accord de l'utilisateur reçu", `Accord de ${LEGACY_OWNER} reçu`)) return "accord_donne";
   return "fait";
 }
 
@@ -129,7 +132,7 @@ export function browserJournal(rows: BrowserStepRow[], opts: { awaitingTasks?: S
   }
   for (const e of opts.control ?? []) {
     const at = new Date(e.at).toISOString().replace("T", " ").slice(0, 19);
-    entries.push({ kind: "controle", at, label: e.kind === "repris" ? "Contrôle repris par Camille" : "Contrôle rendu", sort: e.at });
+    entries.push({ kind: "controle", at, label: e.kind === "repris" ? "Contrôle repris par toi" : "Contrôle rendu", sort: e.at });
   }
   return entries.sort((a, b) => b.sort - a.sort).map(({ sort: _s, ...e }) => e as BrowserEntry);
 }

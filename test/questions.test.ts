@@ -54,29 +54,29 @@ test("question : sans réponse dans le délai → null, et elle expire", async (
   assert.ok(!s.questions.answer(id, "mardi"), "trop tard");
 });
 
-test("outil ask_camille : refusé sans tâche, sinon renvoie la réponse de l'utilisateur", async () => {
+test("outil ask_user : refusé sans tâche, sinon renvoie la réponse de l'utilisateur", async () => {
   const s = new Store(":memory:");
   const journal = new TaskJournal(s.db);
   const none = memoryTools(s, { taskId: () => undefined, writeRefusal: () => null });
-  assert.match(await none.ask_camille.run({ question: "Quel jour ?" }), /je ne retrouve pas la tâche/);
+  assert.match(await none.ask_user.run({ question: "Quel jour ?" }), /je ne retrouve pas la tâche/);
 
   const task = journal.create(OWNER_CHAT, "redacteur:1", "x");
   const t = memoryTools(s, { taskId: () => task, writeRefusal: () => "lecture seule" });
-  const pending = t.ask_camille.run({ question: "Quel jour pour les relances ?", options: ["Lundi", "Mardi"] });
+  const pending = t.ask_user.run({ question: "Quel jour pour les relances ?", options: ["Lundi", "Mardi"] });
   await until(() => s.questions.pending().length === 1);
   const q = s.questions.pending()[0];
   assert.equal(q.agent, "Rédacteur");
   s.questions.answer(q.id, "Mardi");
-  assert.equal(await pending, "Réponse de Camille : Mardi", "permis même en lecture seule : poser une question n'écrit rien");
+  assert.equal(await pending, "Réponse de l'utilisateur : Mardi", "permis même en lecture seule : poser une question n'écrit rien");
 });
 
 test("lecture seule : poser une question reste permis, c'est une lecture", async () => {
-  assert.equal(effectOf("mcp__memory__ask_camille"), "read");
+  assert.equal(effectOf("mcp__memory__ask_user"), "read");
   const s = new Store(":memory:");
   const journal = new TaskJournal(s.db);
   const task = journal.create(OWNER_CHAT, "chercheur", "x");
   const policy = createPolicy({ store: s, journal, taskId: task, roots: ["/ws"], access: "read", approve: async () => false });
-  const d = await policy("mcp__memory__ask_camille", { question: "x" }, { signal: new AbortController().signal, toolUseID: "q" } as Parameters<typeof policy>[2]);
+  const d = await policy("mcp__memory__ask_user", { question: "x" }, { signal: new AbortController().signal, toolUseID: "q" } as Parameters<typeof policy>[2]);
   assert.equal(d?.behavior, "allow");
 });
 

@@ -3,7 +3,7 @@ import type { Hub } from "../core/hub.ts";
 /**
  * Titres des tâches de code : à la création, le titre est le début de la consigne (« Pars de `main` sur une
  * nouvelle branche… »). Clark le remplace par un titre court qui dit ce que la tâche change. Un titre
- * renommé par Camille (title_auto = 2) n'est jamais réécrit.
+ * renommé par l'utilisateur (title_auto = 2) n'est jamais réécrit.
  */
 
 export const TITLE_MAX = 60;
@@ -55,7 +55,7 @@ export async function retitle(hub: Hub, id: number): Promise<boolean> {
     const project = store.dev.project(t.project_id)?.name ?? "?";
     const title = cleanTitle(await judge(titlePrompt(t.instruction, project)));
     const now = store.dev.get(id);
-    // Renommée entre-temps par Camille : son titre gagne.
+    // Renommée entre-temps par l'utilisateur : son titre gagne.
     if (!title || !now || now.title_auto !== 0) return false;
     const prefix = now.title.match(PR_PREFIX)?.[1];
     store.dev.update(id, { title: prefix ? `${prefix} : ${title}` : title, title_auto: 1 });
@@ -79,7 +79,7 @@ export async function retitleBacklog(hub: Hub, opts: { limit?: number; pauseMs?:
   return n;
 }
 
-/** Renommer à la main : le titre de Camille, qui ne sera plus réécrit. */
+/** Renommer à la main : le titre de l'utilisateur, qui ne sera plus réécrit. */
 export function renameDevTask(hub: Hub, id: number, title: string): { error: string } | "done" | "missing" {
   const t = hub.deps.store.dev.get(id);
   if (!t) return "missing";

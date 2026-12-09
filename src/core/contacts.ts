@@ -43,10 +43,10 @@ export function customDirectPrompt(role: string, text: string): string {
   const a = customAgent(role);
   if (!a) throw new Error(`Agent inconnu : ${role}`);
   return `[Discussion directe — ${a.name}]
-Camille t'écrit directement, sans passer par Clark. ${customIdentity(a)}
+L'utilisateur t'écrit directement, sans passer par Clark. ${customIdentity(a)}
 Réponds en ton nom, en restant dans ton rôle. Si la demande sort de ton rôle, dis-le et suggère d'en parler à Clark.
 
-Message de Camille : « ${text} »`;
+Message de l'utilisateur : « ${text} »`;
 }
 
 /** Un membre du groupe répond à l'utilisateur : son avis à lui, sans voir celui des autres. */
@@ -54,7 +54,7 @@ export function groupPrompt(role: CatalogRole, text: string, recent: { who: stri
   const context = recent.length ? `\n\nDerniers échanges de ce groupe :\n${recent.map((r) => `${r.who} : ${r.text.replace(/\s+/g, " ").slice(0, 400)}`).join("\n")}` : "";
   return `${directPrompt(role, text)}
 
-Camille a posé la question à toute l'équipe. Chacun répond de son côté, sans voir les réponses des autres : donne ton propre avis, depuis ton rôle, en 5 à 10 lignes. Tu lis seulement.${context}`;
+L'utilisateur a posé la question à toute l'équipe. Chacun répond de son côté, sans voir les réponses des autres : donne ton propre avis, depuis ton rôle, en 5 à 10 lignes. Tu lis seulement.${context}`;
 }
 
 export function contactOf(agent: string | null | undefined): Contact {
@@ -71,10 +71,10 @@ export function directPrompt(role: CatalogRole, text: string): string {
   const rights =
     c.access === "read"
       ? "Tu lis seulement : tu ne modifies aucun fichier (le code te l'interdit de toute façon)."
-      : "Tu peux écrire dans ton dossier de travail ; tout envoi vers l'extérieur passe par l'accord de Camille.";
+      : "Tu peux écrire dans ton dossier de travail ; tout envoi vers l'extérieur passe par l'accord de l'utilisateur.";
   return `${directMarker(role)}
-Camille t'écrit directement, sans passer par Clark. Tu es ${NICKNAMES[role]}, le ${c.name} de l'équipe de Clark (${SPECIALTIES[role]}) : ton rôle est de ${c.mission}. ${rights}
+L'utilisateur t'écrit directement, sans passer par Clark. Tu es ${NICKNAMES[role]}, le ${c.name} de l'équipe de Clark (${SPECIALTIES[role]}) : ton rôle est de ${c.mission}. ${rights}
 Réponds en ton nom, en restant dans ton rôle. Si la demande sort de ton rôle, dis-le et suggère d'en parler à Clark.
 
-Message de Camille : « ${text} »`;
+Message de l'utilisateur : « ${text} »`;
 }

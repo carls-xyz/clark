@@ -102,6 +102,7 @@ import type { MessagesService } from "../imessage/service.ts";
 import type { Plugins, Review } from "../plugins/plugins.ts";
 import type { Settings } from "../core/settings.ts";
 import { awakeActive, heldCount, NOTIFY_KINDS, notifyPrefs, type NotifyStore } from "../core/notify.ts";
+import { LEGACY_OWNER } from "../core/owner.ts";
 
 /** Aperçu d'un message dans la liste : le texte seul, sans la mise en forme markdown. */
 export function plainPreview(text: string): string {
@@ -162,20 +163,20 @@ export function historyTitle(t: Pick<Task, "label" | "prompt"> & { id?: number; 
     const said = store.db.prepare("SELECT text FROM messages WHERE task_id = ? AND role = 'user' ORDER BY id LIMIT 1").get(t.id) as { text: string } | undefined;
     if (said?.text.trim()) return said.text.replace(/\s+/g, " ").trim();
   }
-  const asked = t.prompt.match(/\nMessage de Camille : «?\s*([\s\S]+?)\s*»?\s*$/);
+  const asked = t.prompt.match(new RegExp(`\\nMessage de (?:l'utilisateur|${LEGACY_OWNER}) : «?\\s*([\\s\\S]+?)\\s*»?\\s*$`));
   if (asked) return asked[1].replace(/\s+/g, " ").trim();
   if (t.label === "brief") return "Brief du matin";
   if (t.label === "bilan") return "Bilan des propositions";
-  const goal = t.prompt.match(/tour (\d+) sur \d+\]\nObjectif de Camille : (.*)/);
+  const goal = t.prompt.match(new RegExp(`tour (\\d+) sur \\d+\\]\\nObjectif de (?:l'utilisateur|${LEGACY_OWNER}) : (.*)`));
   if (goal) return `Tour ${goal[1]} · ${goal[2]}`;
   const dev = devOfLabel(t.label);
   if (dev) {
     const title = store?.dev.get(dev)?.title ?? `tâche #${dev}`;
     const kind = /^Retouche demandée/.test(t.prompt)
       ? "Retouche"
-      : /^Camille est revenu/.test(t.prompt)
+      : new RegExp(`^(L'utilisateur|${LEGACY_OWNER}) est revenu`).test(t.prompt)
         ? "Reprise depuis un tour précédent"
-        : /^Relecture de Camille/.test(t.prompt)
+        : new RegExp(`^Relecture de (l'utilisateur|${LEGACY_OWNER})`).test(t.prompt)
           ? "Commentaires de relecture"
           : "Première version";
     return `${kind} · ${title}`;
@@ -271,7 +272,7 @@ const SECURITY_HEADERS: Record<string, string> = {
 // mergeBlock : pourquoi « Fusionner » est grisé (null : prête) ; autoMerge : le projet la fusionnera tout seul.
 const prView = (s: PrStatus, autoMerge = false, url = "", hold: string | null = null) => ({
   mergeBlock: mergeBlocker(s),
-  // « Laisse-la ouverte pour ma relecture » (src/dev/pr-hold.ts) : la phrase de Camille ; Clark ne la fusionne pas seul.
+  // « Laisse-la ouverte pour ma relecture » (src/dev/pr-hold.ts) : la phrase de l'utilisateur ; Clark ne la fusionne pas seul.
   hold,
   headline: prHeadline(s, url),
   head: s.head ?? null,
@@ -665,7 +666,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       const s = heartbeatStatus(hub);
       return { minutes: config.heartbeatMinutes, why: s.why, next: s.next };
     })(),
-    // Idées : la page Idées (tour d'idées, idées lancées par Camille, recherches de Clark).
+    // Idées : la page Idées (tour d'idées, idées lancées par l'utilisateur, recherches de Clark).
     ideas: store.ideas.list().map((i) => ({
       id: i.id,
       title: i.title,
@@ -869,7 +870,7 @@ function taskChats(hub: Hub) {
 
 /**
  * Les messages d'un fil tels que l'interface les montre. Les réponses proposées (suggestions.ts) ne sont
- * servies que sur le dernier message, s'il est de Clark : elles disparaissent dès que Camille a répondu.
+ * servies que sur le dernier message, s'il est de Clark : elles disparaissent dès que l'utilisateur a répondu.
  */
 export function threadView(list: Message[]) {
   const proposed = suggestionsFor(list);
@@ -1407,7 +1408,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       return json(res, 200, { hits });
     }
 
-    // Le tri d'une question d'agent de code, pour le serveur MCP de Codex : Clark tranche ou la pose à Camille.
+    // Le tri d'une question d'agent de code, pour le serveur MCP de Codex : Clark tranche ou la pose à l'utilisateur.
     if (path === "/internal/agent-question") {
       if (!isInternal(req.headers["x-clark-internal"])) throw new HttpError(403, "Refusé");
       const body = await readJson(req);
@@ -1477,7 +1478,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       const term = opts.terminal;
       if (!term) throw new HttpError(409, "Terminal indisponible");
       if (path === "/api/terminal/run") {
-        const r = term.run(String(body.command ?? ""), { by: "camille", cwd: typeof body.cwd === "string" ? body.cwd : null });
+        const r = term.run(String(body.command ?? ""), { by: "user", cwd: typeof body.cwd === "string" ? body.cwd : null });
         if (typeof r === "string") throw new HttpError(409, r);
         return json(res, 200, { ok: true, id: r.id });
       }

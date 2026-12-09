@@ -179,7 +179,7 @@ test("navigateur : après ta visite d'un site sensible (vue distante), l'agent r
   // Pendant : la capture sert à ta vue, mais rien de la page n'est lu pour l'agent.
   assert.ok(svc.screenshot());
   assert.ok(!driver.views.some((u) => u.includes("boursobank")));
-  assert.match(await svc.act(1, "read", {}), /Camille utilise le navigateur/);
+  assert.match(await svc.act(1, "read", {}), /[Ll]'utilisateur utilise le navigateur/);
 
   await svc.remote({ action: "stop" });
   // Après : verrou, adresse réduite, plus de capture, toujours rien de lu.
@@ -190,9 +190,9 @@ test("navigateur : après ta visite d'un site sensible (vue distante), l'agent r
   assert.equal(svc.screenshot(), null);
   assert.equal(st.shotAt, null, "pas d'heure de capture sans capture");
   for (const action of ["read", "scroll", "back", "click", "type", "select"] as const) {
-    assert.match(await svc.act(1, action, { ref: "e3", text: "x", value: "y" }), /site sensible .*ouvert par Camille/, action);
+    assert.match(await svc.act(1, action, { ref: "e3", text: "x", value: "y" }), /site sensible .*ouvert par [Ll]'utilisateur/, action);
   }
-  assert.match(await svc.act(1, "open", { url: "https://ok.example/" }), /ouvert par Camille/, "même pour partir ailleurs");
+  assert.match(await svc.act(1, "open", { url: "https://ok.example/" }), /ouvert par [Ll]'utilisateur/, "même pour partir ailleurs");
   assert.ok(!driver.views.some((u) => u.includes("boursobank")));
 
   // Tu quittes le site : l'agent retrouve la main.
@@ -223,7 +223,7 @@ test("navigateur : vue distante expirée sur un site sensible → sa capture n'e
     assert.equal(svc.visionImage(), null);
     // Le verrou tient : le site est toujours ouvert, l'agent n'a pas la main et rien n'est lu.
     assert.equal(st.locked, "boursobank.com (Banque et paiement, défaut Clark)");
-    assert.match(await svc.act(1, "read", {}), /site sensible .*ouvert par Camille/);
+    assert.match(await svc.act(1, "read", {}), /site sensible .*ouvert par [Ll]'utilisateur/);
     assert.ok(!driver.views.some((u) => u.includes("boursobank")));
   } finally {
     Date.now = realNow;
@@ -250,9 +250,9 @@ test("navigateur : vue distante expirée sur une page ordinaire → la dernière
 
 test("navigateur : accord refusé, expiré ou agent arrêté → rien n'est envoyé, et la raison est dite", async () => {
   for (const [how, re] of [
-    ["no", /^Camille a refusé/],
-    ["expired", /^Pas de réponse de Camille à temps/],
-    ["stopped", /^Camille a arrêté l'agent/],
+    ["no", /^L'utilisateur a refusé/],
+    ["expired", /^Pas de réponse de l'utilisateur à temps/],
+    ["stopped", /^L'utilisateur a arrêté l'agent/],
   ] as const) {
     const { driver, svc } = browser(how);
     await svc.act(1, "open", { url: "https://ok.example/" });
@@ -290,7 +290,7 @@ test("journal du navigateur : origine + chemin, ni contenu de page, ni valeurs s
     ["Accord donné", "Fait", "Refusé", "Expiré", "Agent arrêté", "Accord demandé"],
   );
   assert.equal(actions.at(-1)?.kind === "action" && actions.at(-1)!.finalUrl, "https://mail.example/inbox", "l'adresse finale");
-  assert.ok(entries.some((e) => e.kind === "controle" && e.label === "Contrôle repris par Camille"));
+  assert.ok(entries.some((e) => e.kind === "controle" && e.label === "Contrôle repris par toi"));
 
   assert.equal(redactUrl("https://site.example/u/camille@example.com/x?a=1#b"), "https://site.example/u/•••/x");
   assert.match(redactText("Cookie: sid=abc\nAuthorization: Bearer abcdefghijkl"), /Cookie: •••\nAuthorization: •••/);
@@ -412,10 +412,10 @@ test("vision : pas de capture d'un site sensible, onglet sensible fermé après 
     await svc.remote({ action: "stop" });
     const shot = await svc.vision(1, "screenshot");
     assert.equal(shot.ok, false);
-    assert.match(shot.text, /site sensible .*ouvert par Camille/);
+    assert.match(shot.text, /site sensible .*ouvert par [Ll]'utilisateur/);
     assert.equal(shot.shot, undefined);
     assert.equal(svc.visionImage(), null);
-    assert.match((await svc.vision(1, "scroll", { direction: "down" })).text, /ouvert par Camille/);
+    assert.match((await svc.vision(1, "scroll", { direction: "down" })).text, /ouvert par [Ll]'utilisateur/);
     assert.ok(!driver.views.some((u) => u.includes("boursobank")));
   }
 

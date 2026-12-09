@@ -85,7 +85,7 @@ test("mode équipe : Clark peut prendre un agent perso dans son plan, toujours e
   const store = new Store(":memory:");
   const a = new CustomAgents(store.db).add(veilleur);
   assert.ok(!("error" in a));
-  assert.match(plannerPrompt("Quoi vendre ce mois-ci ?"), /Agents créés par Camille[\s\S]*- perso-veilleur : Veilleur \(Veille e-commerce\)/);
+  assert.match(plannerPrompt("Quoi vendre ce mois-ci ?"), /Agents créés par [Ll]'utilisateur[\s\S]*- perso-veilleur : Veilleur \(Veille e-commerce\)/);
   const plan = parsePlan(
     JSON.stringify({
       steps: [
@@ -99,14 +99,14 @@ test("mode équipe : Clark peut prendre un agent perso dans son plan, toujours e
   const step = plan.steps[0];
   assert.deepEqual({ role: step.role, name: step.name, access: step.access, mission: step.mission }, { role: "perso-veilleur", name: "Veilleur", access: "read", mission: veilleur.mission });
   const prompt = stepPrompt("Quoi vendre ?", step, [], "rendu.md");
-  assert.match(prompt, /Tu es Veilleur, un agent créé par Camille/);
+  assert.match(prompt, /Tu es Veilleur, un agent créé par [Ll]'utilisateur/);
   assert.match(prompt, /Garde 5 produits au plus/);
   assert.match(prompt, /lecture seule/);
   // Un agent supprimé n'est plus proposé : son rôle devient un spécialiste temporaire, lui aussi en lecture seule.
   new CustomAgents(store.db).remove(a.id);
   const after = parsePlan(JSON.stringify({ steps: [{ key: "veille", role: "perso-veilleur", name: "Veilleur", mission: "Repérer les produits", deliverable: "liste", dependsOn: [] }] }));
   assert.equal(after.kind === "graph" && after.steps[0].role, "temporaire");
-  assert.doesNotMatch(plannerPrompt("x"), /Agents créés par Camille/);
+  assert.doesNotMatch(plannerPrompt("x"), /Agents créés par [Ll]'utilisateur/);
 });
 
 test("accès « ask » : chaque écriture demande l'accord, même dans le dossier de Clark ; les lectures passent", async () => {
@@ -144,7 +144,7 @@ test("agent perso qui écrit : sur Claude, avec un accord par écriture ; sans l
   assert.ok(!("error" in writer) && !("error" in reader));
   assert.equal(writer.can_write, 1);
   assert.equal(reader.can_write, 0);
-  assert.match(missionPrompt(writer.role, "Écris le brouillon"), /chaque écriture attend l'accord de Camille/);
+  assert.match(missionPrompt(writer.role, "Écris le brouillon"), /chaque écriture attend l'accord de [Ll]'utilisateur/);
   assert.match(missionPrompt(reader.role, "Lis la note"), /Tu lis seulement/);
   const runs: { access?: string; engine: string }[] = [];
   const make = (engine: string) =>

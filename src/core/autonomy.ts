@@ -154,7 +154,7 @@ export function canActAlone(decisions: Decisions, now = new Date(), kind: "decis
 
 /**
  * Une correction sûre : sa source cite mot pour mot (entre guillemets, 12 caractères au moins) un message de
- * Camille des 14 derniers jours. Alors Clark peut la confirmer seul ; sinon elle reste à Camille.
+ * L'utilisateur des 14 derniers jours. Alors Clark peut la confirmer seul ; sinon elle reste à l'utilisateur.
  */
 export function safeCorrection(db: DatabaseSync, m: Pick<Memory, "replaces_id" | "source">): boolean {
   if (m.replaces_id === null || !m.source) return false;
@@ -209,7 +209,7 @@ export function startAutonomy(hub: Hub, now: () => Date = () => new Date()): () 
     },
     memory: (m) => {
       if (!isAutonomous("souvenir")) return false;
-      // Une correction touche un fait déjà confirmé : seule une correction sûre (Camille cité mot pour mot) passe seule.
+      // Une correction touche un fait déjà confirmé : seule une correction sûre (l'utilisateur cité mot pour mot) passe seule.
       const correction = m.replaces_id !== null;
       if (correction && !safeCorrection(store.db, m)) return false;
       if (!canActAlone(decisions, now(), "souvenir").ok) return false;
@@ -227,7 +227,7 @@ export function startAutonomy(hub: Hub, now: () => Date = () => new Date()): () 
   });
 
   // Propositions encore en attente (celles de Codex, dans un autre processus, et celles de la nuit ou d'au-delà
-  // du plafond) : reprises dès que Clark peut de nouveau décider seul, au lieu d'attendre Camille pour toujours.
+  // du plafond) : reprises dès que Clark peut de nouveau décider seul, au lieu d'attendre l'utilisateur pour toujours.
   const poll = setInterval(() => sweepProposals(hub, decisions, now()), 20_000);
   poll.unref();
 

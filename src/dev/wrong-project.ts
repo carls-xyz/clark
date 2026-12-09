@@ -15,7 +15,7 @@ export function setProjectSource(f: () => ProjectRef[]) {
 export function projectRule(current: string): string {
   const others = source().filter((p) => p.name !== current);
   if (!others.length) return "";
-  return `- Projets de Camille dans Clark, autres que celui-ci : ${others.map((p) => `« ${p.name} » (${p.path})`).join(", ")}. Si la consigne vise l'un d'eux et pas « ${current} », n'écris rien : dis-le en une phrase et termine par la ligne exacte « BILAN : bloqué — mauvais projet : ${others[0].name} » (avec le bon nom). Clark proposera à Camille de relancer la tâche sur ce projet.`;
+  return `- Projets de l'utilisateur dans Clark, autres que celui-ci : ${others.map((p) => `« ${p.name} » (${p.path})`).join(", ")}. Si la consigne vise l'un d'eux et pas « ${current} », n'écris rien : dis-le en une phrase et termine par la ligne exacte « BILAN : bloqué — mauvais projet : ${others[0].name} » (avec le bon nom). Clark proposera à l'utilisateur de relancer la tâche sur ce projet.`;
 }
 
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");

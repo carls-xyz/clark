@@ -130,7 +130,7 @@ memories = false
 command = ${toml(process.execPath)}
 args = [${toml(server)}]
 startup_timeout_sec = 20
-# ask_camille attend la réponse de Camille jusqu'à 30 minutes.
+# ask_user attend la réponse de l'utilisateur jusqu'à 30 minutes.
 tool_timeout_sec = 1900
 
 [mcp_servers.memory.env]
@@ -489,7 +489,7 @@ export function createCodexEngine(
     // Tant que l'identifiant du tour n'est pas connu (réponse à turn/start), le message attend.
     const waiting: string[] = [];
     const steer = (text: string) =>
-      void c.request("turn/steer", { threadId, expectedTurnId: turnId, input: [{ type: "text", text: `(Message de Clark, pas de Camille) ${text}`, text_elements: [] }] }).catch(() => {});
+      void c.request("turn/steer", { threadId, expectedTurnId: turnId, input: [{ type: "text", text: `(Message de Clark, pas de l'utilisateur) ${text}`, text_elements: [] }] }).catch(() => {});
     const tellAgent = (text: string) => {
       if (told.has(text)) return;
       told.add(text);
