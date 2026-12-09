@@ -13,8 +13,8 @@ export type SettingDef = {
   env: string;
   label: string;
   hint: string;
-  section: "Conversations" | "Veille et brief" | "Dev" | "Moteurs" | "Dépense" | "Sécurité" | "Autonomie";
-  type: "int" | "number" | "bool" | "hour" | "select" | "roles" | "domains" | "models";
+  section: "Toi" | "Conversations" | "Veille et brief" | "Dev" | "Moteurs" | "Dépense" | "Sécurité" | "Autonomie";
+  type: "int" | "number" | "bool" | "hour" | "select" | "roles" | "domains" | "models" | "name";
   min?: number;
   max?: number;
   options?: [string, string][];
@@ -25,6 +25,7 @@ export type SettingDef = {
 };
 
 export const SETTINGS: SettingDef[] = [
+  { key: "ownerName", env: "CLARK_OWNER_NAME", label: "Ton prénom", hint: "Clark s'en sert pour te nommer dans ses consignes et celles de ses agents. Vide : il parle de « l'utilisateur ».", section: "Toi", type: "name", fallback: "", apply: "now" },
   { key: "newConversation", env: "CLARK_NEW_CONVERSATION_HOURS", label: "Contexte neuf après", hint: "Heures sans échange : à ton message suivant, Clark repart d'un contexte neuf, dans la même conversation (sa mémoire longue reste). 0 : jamais.", section: "Conversations", type: "int", min: 0, max: 168, fallback: "4", apply: "now" },
   { key: "heartbeat", env: "CLARK_HEARTBEAT_MINUTES", label: "Tour de veille", hint: "Toutes les N minutes, de 8 h à 21 h. 0 : coupé.", section: "Veille et brief", type: "int", min: 0, max: 1440, fallback: "120", apply: "now" },
   { key: "ideas", env: "CLARK_IDEAS_HOUR", label: "Tour d'idées", hint: "Heure du tour d'idées (0 à 23) : Clark parcourt quelques sites et note des idées de projets. Vide : coupé.", section: "Veille et brief", type: "hour", fallback: "15", apply: "now" },
@@ -201,6 +202,8 @@ export function validate(d: SettingDef, v: string): string | null {
       if ((d.min !== undefined && n < d.min) || (d.max !== undefined && n > d.max)) return `${d.label} : entre ${d.min} et ${d.max}.`;
       return null;
     }
+    case "name":
+      return v === "" || (v.length <= 40 && /^[\p{L}][\p{L}\p{M} '’-]*$/u.test(v)) ? null : `${d.label} : des lettres seulement (40 au plus), ou vide.`;
     case "hour":
       return v === "" || (/^\d{1,2}$/.test(v) && Number(v) <= 23) ? null : `${d.label} : une heure de 0 à 23, ou vide.`;
     case "bool":
