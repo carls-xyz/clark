@@ -155,7 +155,7 @@ setInterval(() => {
 }, 30_000);
 
 // Le logo : Clark lui-même.
-$(".mark").outerHTML = `<span class="mark" aria-hidden="true">${sprite("clark", { size: 20 })}</span>`;
+for (const m of document.querySelectorAll(".mark")) m.outerHTML = `<span class="mark" aria-hidden="true">${sprite("clark", { size: 20 })}</span>`;
 
 // ── Envoi ───────────────────────────────────────────────────────────────
 

@@ -12267,3 +12267,480 @@ ui-select-content.model-menu,
 .health-list .health-seen {
   margin-left: auto;
 }
+
+/* ── Barre dépliée en une carte (inspirée d'Agentik) ──────────────────────────
+   Une carte opaque posée sur le fond de la barre, un filet, aucun verre ni dégradé. Réduite, la colonne
+   d'icônes reprend la main ; Réglages garde sa propre navigation. Couleurs : les tokens du haut du fichier. */
+
+:root {
+  --side-card: #f8f8f8;
+  --side-well: #00000008;
+  --r-side: 16px;
+}
+
+:root[data-theme="dark"] {
+  --side-card: #212121;
+  --side-well: #ffffff08;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --side-card: #212121;
+    --side-well: #ffffff08;
+  }
+}
+
+.side-head,
+.side-nav,
+.side-stats,
+.side-team,
+.side-section-head,
+.side-account {
+  display: none;
+}
+
+@media (min-width: 901px) {
+  .app:not([data-nav="rail"]):not([data-view="settings"]) .sidebar {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 8px 0 8px 8px;
+  }
+
+  .app:not([data-nav="rail"]):not([data-view="settings"]) .rail {
+    display: none;
+  }
+
+  .app:not([data-nav="rail"]):not([data-view="settings"]) .plus-item:is([data-view="code"], [data-view="inbox-journal"]) {
+    display: none;
+  }
+
+  .app:not([data-nav="rail"]):not([data-view="settings"]) :is(.side-head, .side-nav, .side-team, .side-section-head, .side-account) {
+    display: flex;
+  }
+
+  .app:not([data-nav="rail"]):not([data-view="settings"]) .side-stats {
+    display: grid;
+  }
+
+  .side-tools .side-close {
+    display: none;
+  }
+
+  .app:not([data-nav="rail"]):not([data-view="settings"]) .list-pane {
+    border: 1px solid var(--line);
+    border-radius: var(--r-side);
+    background: var(--side-card);
+    padding: 12px 8px 8px;
+    gap: 4px;
+    overflow-y: auto;
+  }
+
+}
+
+@media (max-width: 900px) {
+  .sidebar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rail {
+    display: none;
+  }
+
+  .plus-item:is([data-view="code"], [data-view="inbox-journal"]) {
+    display: none;
+  }
+
+  :is(.side-head, .side-nav, .side-team, .side-section-head, .side-account) {
+    display: flex;
+  }
+
+  .side-stats {
+    display: grid;
+  }
+
+  .list-pane {
+    background: var(--side-card);
+    gap: 4px;
+    overflow-y: auto;
+  }
+
+  .side-tools .nav-fold {
+    display: none;
+  }
+}
+
+/* En-tête : la marque, puis précédent, suivant, réduire. */
+.side-head {
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 8px 8px;
+}
+
+.side-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text);
+  text-decoration: none;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.side-brand .mark .sprite {
+  width: 22px;
+  height: auto;
+}
+
+.side-tools {
+  display: flex;
+  gap: 4px;
+}
+
+.side-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+}
+
+.side-icon:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.side-icon:active {
+  background: var(--pressed);
+}
+
+/* Sections : une ligne par lien, l'icône dans une colonne, le nombre à droite. */
+.side-nav {
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 8px;
+}
+
+.side-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-body);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+}
+
+.side-link > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
+
+.side-link:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.side-link[aria-current="page"] {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.side-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: var(--r-tag);
+  background: var(--badge-bg);
+  color: var(--badge-text);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+  text-align: center;
+}
+
+.side-count[hidden] {
+  display: none;
+}
+
+/* Compteurs : un puits discret, trois colonnes égales. */
+.side-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 8px 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--side-well);
+}
+
+.side-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 0;
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+  transition: background-color var(--t-fast) var(--ease);
+}
+
+.side-stat:hover {
+  background: var(--hover);
+}
+
+.side-ring {
+  margin-bottom: 4px;
+}
+
+.side-ring circle {
+  fill: none;
+  stroke-width: 3;
+}
+
+.side-ring-track {
+  stroke: var(--line-strong);
+}
+
+.side-ring-used {
+  stroke: var(--text);
+  stroke-linecap: round;
+}
+
+.side-ring-text {
+  fill: var(--text);
+  font-size: 9px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.side-figure {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  margin-bottom: 4px;
+  font-size: 17px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.side-stat-label {
+  font-size: var(--fs-meta);
+  font-weight: 500;
+}
+
+.side-stat-sub {
+  color: var(--text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Titres de section : petits, en casse normale, le bouton à droite. */
+.side-section-head {
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 4px;
+}
+
+.side-section-title {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+  font-weight: 500;
+}
+
+.side-add {
+  width: 24px;
+  height: 24px;
+  border-color: transparent;
+}
+
+/* Équipe : Clark en tête, puis les bonshommes en grille. */
+.side-team {
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 4px;
+}
+
+.side-team .side-section-head {
+  display: flex;
+  padding-top: 4px;
+}
+
+.side-lead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  transition: background-color var(--t-fast) var(--ease);
+}
+
+.side-lead:hover {
+  background: var(--hover);
+}
+
+.side-lead[aria-current="page"] {
+  border-color: var(--line-strong);
+}
+
+.side-lead-avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+}
+
+.side-lead-avatar .mascot-svg {
+  width: 32px;
+  height: 28px;
+}
+
+.side-lead-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.side-lead-name {
+  font-size: var(--fs-body);
+  font-weight: 500;
+}
+
+.side-lead-role {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-members {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 4px;
+}
+
+.side-member {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 0 4px;
+  border-radius: var(--r-control);
+  color: var(--text-2);
+  font-size: var(--fs-meta);
+  text-decoration: none;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+}
+
+.side-member:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.side-member-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Tâches : la recherche, puis la liste qui défile ; le compte reste en bas. */
+.list-pane > .threads {
+  flex: 1 0 auto;
+  min-height: 96px;
+}
+
+.side-account {
+  position: sticky;
+  bottom: 0;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.side-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--badge-bg);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.side-account-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.side-account-name {
+  overflow: hidden;
+  font-size: var(--fs-body);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-account-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+}
+
+/* Le point de connexion : seul signe qui change avec l'état, doublé par le texte. */
+.side-account-state::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--text-3);
+}
+
+.side-account-state[data-state="online"]::before {
+  background: var(--ok-text);
+}
+
+.side-account-state[data-state="offline"]::before {
+  background: var(--danger-text);
+}
