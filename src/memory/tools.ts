@@ -30,7 +30,8 @@ import { MAIL_DATA_NOTE, parseAddresses, readMail, searchMail, type MailFull, ty
 import { addHour, createEvent, formatEvents, listEvents, type CalendarEvent, type NewEvent } from "../google/calendar.ts";
 import { goalOfLabel } from "../core/goals.ts";
 import { IDEAS_TOUR_LABEL } from "../core/ideas.ts";
-import { listSkills, readSkill } from "../skills/library.ts";
+import { listSkills, readSkill, saveSkill } from "../skills/library.ts";
+import { SkillProposals } from "../skills/proposals.ts";
 import { PAGE_KEYS } from "../browser/driver.ts";
 import { BROWSER_WRITES, readOnlyOpenRefusal, VISION_KEYS, VISION_WRITES, localBrowser, type BrowserAction, type VisionAction } from "../browser/service.ts";
 import { localMessages, NO_ACCESS } from "../imessage/service.ts";
@@ -633,6 +634,43 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         return "Noté : passage marqué « pas abouti ». Explique brièvement à l'utilisateur ce qui bloque.";
       },
     },
+    propose_skill: {
+      description:
+        "Propose à l'utilisateur de ranger une méthode qui vient de marcher, pour la réutiliser : un skill (nom, à quoi il sert, les étapes). Il voit le texte exact et choisit Ranger ou Ne pas ranger ; tu attends sa réponse (30 minutes au plus). Seulement pour une façon de faire qui reviendra (une tâche en plusieurs étapes réussie, une méthode qu'il a corrigée), jamais pour un cas unique ni pour une information (ça, c'est propose_memory). Une proposition à la fois, sans données privées (pas de mots de passe, de noms de contacts ni de contenus de mails).",
+      shape: {
+        name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/).describe("Court, en minuscules avec des tirets (ex. relance-devis)"),
+        description: z.string().min(10).max(300).describe("Quand s'en servir, en une phrase"),
+        method: z.string().min(50).max(8000).describe("La méthode en Markdown : les étapes, ce qu'il faut vérifier, les pièges"),
+        source: z.string().min(3).max(300).describe("D'où elle vient (la tâche, la date)"),
+      },
+      async run(a: { name: string; description: string; method: string; source: string }) {
+        guard();
+        const taskId = ctx.taskId();
+        if (taskId === undefined) return "Refusé : je ne retrouve pas la tâche Clark qui propose ce skill.";
+        const proposals = new SkillProposals(store.db);
+        const before = proposals.refused(a.name);
+        if (before) return `L'utilisateur a déjà refusé un skill « ${a.name} »${before.answer && !/^ne pas ranger$/i.test(before.answer.trim()) ? ` (« ${before.answer.trim().slice(0, 120)} »)` : ""}. Ne le repropose pas.`;
+        if (listSkills().some((s) => s.name === a.name)) return `Un skill porte déjà ce nom : ${a.name}. Lis-le avec use_skill ; s'il faut le changer, dis-le à l'utilisateur.`;
+        const question = `Ranger cette méthode dans les skills de Clark ?\n\n${a.name} : ${a.description}\n\n${a.method.trim()}`;
+        const id = store.questions.ask({ taskId, agent: null, question, options: ["Ranger", "Ne pas ranger"] });
+        const answer = await store.questions.wait(id);
+        if (answer === null) {
+          proposals.record(a.name, "expired", { taskId });
+          return "Pas de réponse de l'utilisateur dans les 30 minutes : le skill n'est pas rangé. N'insiste pas.";
+        }
+        if (answer.trim() !== "Ranger") {
+          proposals.record(a.name, "refused", { answer, taskId });
+          return `L'utilisateur n'a pas voulu le ranger (« ${answer.trim().slice(0, 100)} »). Ne le repropose pas.`;
+        }
+        const saved = saveSkill(a);
+        if ("error" in saved) {
+          proposals.record(a.name, "failed", { answer: saved.error, taskId });
+          return `Le skill n'a pas pu être rangé : ${saved.error}.`;
+        }
+        proposals.record(a.name, "saved", { taskId });
+        return `Skill « ${a.name} » rangé, avec l'accord de l'utilisateur. Il apparaîtra dans ta liste de skills dès la prochaine tâche.`;
+      },
+    },
     use_skill: {
       description:
         "Lit un skill de l'utilisateur (sa méthode pour un type de tâche : copywriting, design…), listé dans ta consigne. Sans « file », renvoie le SKILL.md et la liste de ses fichiers ; avec « file », un de ces fichiers (texte). Lecture seule.",
@@ -1064,6 +1102,7 @@ export function memoryServer(store: Store, opts: { taskId?: number; readOnly?: b
       tool("note_idea", t.note_idea.description, t.note_idea.shape, async (a) => text(t.note_idea.run(a))),
       tool("idea_report", t.idea_report.description, t.idea_report.shape, async (a) => text(t.idea_report.run(a))),
       tool("prepare_social_post", t.prepare_social_post.description, t.prepare_social_post.shape, async (a) => text(await t.prepare_social_post.run(a))),
+      tool("propose_skill", t.propose_skill.description, t.propose_skill.shape, async (a) => text(await t.propose_skill.run(a))),
       tool("use_skill", t.use_skill.description, t.use_skill.shape, async (a) => text(t.use_skill.run(a))),
       tool("delegate", t.delegate.description, t.delegate.shape, async (a) => text(await t.delegate.run(a))),
       tool("start_code_task", t.start_code_task.description, t.start_code_task.shape, async (a) => text(await t.start_code_task.run(a))),
