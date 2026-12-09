@@ -15,9 +15,12 @@ import { messageDevTask } from "../dev/runner.ts";
 /**
  * Exécute les missions que Clark confie à son équipe (outil delegate) et les tâches de code
  * (start_code_task). Hors de la file de la conversation : Clark l'occupe en attendant la réponse.
- * Deux missions à la fois au plus (Mac de 8 Go).
+ * Deux missions à la fois par défaut (pensé pour un Mac de 8 Go), réglable : « Missions d'équipe en même temps ».
  */
-const MAX_AT_ONCE = 2;
+const maxAtOnce = () => {
+  const n = Number(process.env.CLARK_TEAM_PARALLEL);
+  return Number.isInteger(n) && n >= 1 && n <= 6 ? n : 2;
+};
 
 export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
   const { journal, store } = hub.deps;
@@ -149,7 +152,7 @@ export function startDelegations(hub: Hub): () => void {
   let active = 0;
   const tick = () => {
     if (!hub.deps.store.db.isOpen) return clearInterval(timer);
-    while (active < MAX_AT_ONCE) {
+    while (active < maxAtOnce()) {
       const d = delegations.claim();
       if (!d) return;
       active++;

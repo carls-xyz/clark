@@ -4,9 +4,16 @@ import ServiceManagement
 import WebKit
 
 // L'app Mac de Clark, pour ce Mac seulement : une fenêtre sur l'interface déjà servie par le service
-// launchd (localhost:4310), le bonhomme dans la barre des menus, et ⌃⌥C pour ouvrir Clark de partout.
+// launchd (localhost, port 4310 par défaut), le bonhomme dans la barre des menus, et ⌃⌥C pour ouvrir
+// Clark de partout. Un autre port (CLARK_WEB_PORT) se règle une fois :
+//   defaults write local.clark.app port 4320
 
-let clarkURL = URL(string: "http://localhost:4310/")!
+let clarkPort: Int = {
+  let p = UserDefaults.standard.integer(forKey: "port")
+  return (1024...65535).contains(p) ? p : 4310
+}()
+let clarkOrigin = "http://localhost:\(clarkPort)"
+let clarkURL = URL(string: "\(clarkOrigin)/")!
 let hotKeyLabel = "⌃⌥C"
 
 /// Le bonhomme de Clark (la grille de la mascotte), en image « modèle » pour la barre des menus :
@@ -97,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     <!doctype html><meta charset="utf-8"><style>
     body{margin:0;height:100vh;display:grid;place-items:center;background:#141412;color:#e8e6e1;font:15px/1.5 -apple-system,system-ui}
     main{max-width:420px;padding:24px}h1{font-size:17px;font-weight:500;margin:0 0 8px}p{margin:0 0 6px;color:#a8a59e}code{color:#e8e6e1}
-    </style><main><h1>Clark ne répond pas</h1><p>Le service n'écoute pas sur <code>localhost:4310</code>.</p>
+    </style><main><h1>Clark ne répond pas</h1><p>Le service n'écoute pas sur <code>localhost:\(clarkPort)</code>.</p>
     <p>Je réessaie toutes les 5 secondes. Sinon : <code>launchctl kickstart -k gui/$(id -u)/local.clark</code></p>
     <p style="font-size:12px">\(reason)</p></main>
     """
@@ -209,7 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   func refreshStatus() {
     var req = URLRequest(url: clarkURL.appendingPathComponent("api/state"))
     req.timeoutInterval = 8
-    req.setValue("http://localhost:4310", forHTTPHeaderField: "Origin")
+    req.setValue(clarkOrigin, forHTTPHeaderField: "Origin")
     URLSession.shared.dataTask(with: req) { [weak self] data, _, error in
       var line = "Clark ne répond pas"
       var badge = ""

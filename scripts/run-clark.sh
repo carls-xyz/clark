@@ -1,7 +1,7 @@
 #!/bin/bash
 # Lance Clark pour le service (launchd sur le Mac, systemd sur Linux). Ne pas lancer à la main : utilise scripts/service.sh.
-# « exec -a clark-agent » : le processus s'appelle clark-agent, pas node, pour que le script
-# « orphelins dev » de l'optimisation du Mac ne le prenne pas pour un serveur oublié.
+# « exec -a clark-agent » : le processus s'appelle clark-agent, pas node, pour qu'on le reconnaisse dans le
+# Moniteur d'activité (et qu'un outil de ménage ne le prenne pas pour un serveur oublié).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="/opt/homebrew/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
