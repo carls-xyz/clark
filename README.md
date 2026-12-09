@@ -12,7 +12,8 @@ Le projet part d'une idée simple : donner à un assistant assez de mémoire et 
 - **Mener des tâches de code longues.** Chaque tâche travaille dans une copie Git isolée. Clark peut découper une refonte, lancer les tests, faire relire le diff par un binôme Claude/Codex et préparer une PR. Tu peux comparer deux versions, demander des retouches ou reprendre le travail après une interruption.
 - **Garder le contexte.** Les conversations et les souvenirs persistent. Clark peut retrouver des notes par leur sens, tenir un journal et synchroniser sa mémoire avec Obsidian.
 - **Prendre des initiatives.** Il peut lancer des routines planifiées, suivre un objectif sur plusieurs tours et proposer une action pendant ses veilles. Après exécution, il peut comparer le résultat au critère de réussite et tenir compte de ton avis dans les prochaines propositions.
-- **Travailler avec tes outils.** Gmail, Google Agenda, navigateur supervisé, terminal, iMessage sur Mac et outils MCP. Depuis le web ou Telegram, tu peux suivre le travail et répondre aux demandes d'accord. La vue **À traiter** regroupe les tâches qui tournent, les décisions et les résultats à relire.
+- **Travailler avec tes outils.** Gmail, Google Agenda, Slack, navigateur supervisé, terminal, iMessage sur Mac et outils MCP. Depuis le web ou Telegram, tu peux suivre le travail et répondre aux demandes d'accord. La vue **À traiter** regroupe les tâches qui tournent, les décisions et les résultats à relire.
+- **Ranger ce qui marche.** Après une tâche réussie qui resservira, Clark propose d'en faire un skill (une méthode réutilisable) ; tu valides avant qu'il soit rangé.
 - **S'améliorer avec ton accord.** Clark peut relever des problèmes récurrents dans son propre fonctionnement et préparer des améliorations. Quand tu déclenches le déploiement d'une amélioration, il peut surveiller la version, revenir en arrière en cas de régression et dresser un bilan.
 
 ## Quoi lui confier
@@ -40,14 +41,15 @@ Ouvre [localhost:4311](http://localhost:4311). La démo utilise un moteur simul�
 
 ### Installer ta propre instance
 
-**Sur Mac.** Depuis le dépôt cloné, après `npm ci` :
+**Sur Mac.** Avec [Homebrew](https://brew.sh), depuis le dépôt cloné :
 
 ```bash
-cp -n .env.example .env
-npm start
+scripts/install-mac.sh
 ```
 
-Ouvre [localhost:4310](http://localhost:4310), puis va dans **Réglages → Moteurs** pour connecter Claude ou Codex. Le [guide de démarrage](docs/GUIDE.md#démarrer-mvp-sur-le-mac) détaille les prérequis et la connexion de chaque moteur.
+Le script installe ce qu'il faut (Node 26, git, gh, ffmpeg, les outils de Claude et Codex…), prépare `.env` et installe le service qui fait tourner Clark en tâche de fond. Il se relance sans risque. Options : `--dictee` pour le modèle de dictée, `--app` pour l'app Mac.
+
+Ouvre ensuite [localhost:4310](http://localhost:4310) : l'accueil te guide une fois (ton prénom et ton fuseau horaire, puis un moteur, Claude ou Codex, par abonnement ou clé d'API ; enfin, si tu veux, Google, Telegram, Slack et ton coffre Obsidian). Le [guide de démarrage](docs/GUIDE.md#démarrer-mvp-sur-le-mac) détaille chaque étape.
 
 **Sur un serveur.** Le [guide Linux](docs/GUIDE.md#serveur-linux-vps) couvre l'installation sur Ubuntu 24.04 x86_64, le service systemd et l'accès privé depuis ton téléphone via Tailscale. Certaines intégrations, dont iMessage, nécessitent macOS.
 
@@ -64,7 +66,7 @@ npm run typecheck
 TZ=Europe/Paris npm test
 ```
 
-[Mode d'emploi](docs/GUIDE.md) · [Feuille de route](ROADMAP.md)
+[Mode d'emploi](docs/GUIDE.md) · [Feuille de route](ROADMAP.md) · Licence [MIT](LICENSE)
 
 ## Première mission
 
