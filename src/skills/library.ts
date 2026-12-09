@@ -188,6 +188,25 @@ export function expandCommand(text: string): { command: Command; prompt: string 
 }
 
 /** Pour la consigne de Clark : la liste des skills, une ligne chacun. */
+/**
+ * Range un skill écrit par Clark (après l'accord de l'utilisateur) dans ses skills à lui : skills/<nom>/SKILL.md.
+ * Ne remplace jamais un skill existant, quelle que soit sa source. Renvoie le dossier, ou une erreur lisible.
+ */
+export function saveSkill(s: { name: string; description: string; method: string; source: string }): { dir: string } | { error: string } {
+  if (!NAME.test(s.name)) return { error: "nom invalide : minuscules, chiffres et tirets (ex. relance-devis)" };
+  if (listSkills().some((k) => k.name === s.name)) return { error: `un skill porte déjà ce nom : ${s.name}` };
+  const root = skillDirs()[0].dir;
+  const dir = join(root, s.name);
+  if (existsSync(dir)) return { error: `le dossier ${s.name} existe déjà dans les skills` };
+  mkdirSync(dir, { recursive: true });
+  const desc = s.description.replace(/\s+/g, " ").trim();
+  writeFileSync(
+    join(dir, "SKILL.md"),
+    `---\nname: ${s.name}\ndescription: ${JSON.stringify(desc)}\n---\n\n${s.method.trim()}\n\n<!-- Proposé par Clark et validé par l'utilisateur. D'où il vient : ${s.source.replace(/-->/g, "").trim()} -->\n`,
+  );
+  return { dir };
+}
+
 export function skillsForPrompt(limit = 40): string {
   const list = listSkills().slice(0, limit);
   if (!list.length) return "";
