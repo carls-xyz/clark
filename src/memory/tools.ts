@@ -673,8 +673,13 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
       },
       async run({ from, days }: { from?: string; days?: number }) {
         needGoogle();
-        const start = from ? new Date(`${from}T00:00:00+01:00`) : new Date(new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Paris" }) + "T00:00:00+01:00");
-        const end = new Date(start.getTime() + (days ?? 7) * 86_400_000);
+        // De minuit à minuit, heure de Paris : le décalage suit l'heure d'été (UTC+2) et d'hiver (UTC+1).
+        const first = from ?? parisParts(new Date()).date;
+        const [y, m, d] = first.split("-").map(Number);
+        const last = new Date(Date.UTC(y, m - 1, d + (days ?? 7))).toISOString().slice(0, 10);
+        const start = parisToUtc(`${first}T00:00`);
+        const end = parisToUtc(`${last}T00:00`);
+        if (!start || !end) return "Refusé : date invalide.";
         return formatEvents(await google.events(start, end));
       },
     },

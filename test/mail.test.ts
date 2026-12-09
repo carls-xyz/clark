@@ -138,6 +138,20 @@ test("outils mail : lecture permise en lecture seule, envoi refusé ; contenu ma
   await assert.rejects(off.mail_search.run({ query: "x" }), /Google n'est pas/);
 });
 
+test("agenda : la période va de minuit à minuit heure de Paris, en été comme en hiver", async () => {
+  const asked: [string, string][] = [];
+  const google: GoogleApi = { ...fakeGoogle(), events: async (start: Date, end: Date) => (asked.push([start.toISOString(), end.toISOString()]), []) };
+  const tools = memoryTools(new Store(":memory:"), { taskId: () => 1, writeRefusal: () => null, google });
+  await tools.calendar_events.run({ from: "2026-07-01", days: 1 });
+  await tools.calendar_events.run({ from: "2026-01-15", days: 1 });
+  await tools.calendar_events.run({ from: "2026-10-24", days: 2 });
+  assert.deepEqual(asked, [
+    ["2026-06-30T22:00:00.000Z", "2026-07-01T22:00:00.000Z"], // été : UTC+2
+    ["2026-01-14T23:00:00.000Z", "2026-01-15T23:00:00.000Z"], // hiver : UTC+1
+    ["2026-10-23T22:00:00.000Z", "2026-10-25T23:00:00.000Z"], // passage à l'heure d'hiver le 25 octobre
+  ]);
+});
+
 test("envoi : tu vois le mail exact, Envoyer l'envoie une seule fois dans le fil d'origine", async () => {
   const sent: OutgoingMail[] = [];
   const { hub, store, taskId, conversation } = setup(async (m) => void sent.push(m));
