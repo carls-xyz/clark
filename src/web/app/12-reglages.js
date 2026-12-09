@@ -151,6 +151,7 @@ function settingControl(x) {
       )
       .join("")}</div>`;
   }
+  if (x.type === "models") return `<input id="${id}" data-setting="${x.key}" type="text" spellcheck="false" autocapitalize="off" placeholder="google/gemini-3-pro, mistralai/mistral-large" value="${esc(x.value)}" />`;
   if (x.type === "tz") {
     const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
     const list = zones.includes(x.value) || !x.value ? zones : [x.value, ...zones];
@@ -256,7 +257,7 @@ function buildGeneral() {
       `<div class="card set-group">${list
         .filter((x) => x.section === g)
         .map(
-          (x) => `<div class="set-row set-line${x.type === "roles" || x.type === "domains" ? " set-line-wide" : ""}" data-setting-row="${x.key}">
+          (x) => `<div class="set-row set-line${x.type === "roles" || x.type === "domains" || x.type === "models" ? " set-line-wide" : ""}" data-setting-row="${x.key}">
               <div class="set-text">
                 <label for="set-${x.key}">${esc(x.label)}</label>
                 <p class="quiet field-hint">${esc(x.hint)}${x.source === "interface" ? ` <button type="button" class="link" data-setting-reset="${x.key}">Revenir à la valeur de départ</button>` : ""}${x.apply === "restart" ? " Pris en compte au prochain redémarrage." : ""}</p>
