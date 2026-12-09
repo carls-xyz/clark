@@ -1,11 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
+import { userTimeZone } from "../core/timezone.ts";
 
 /**
  * Automatisations planifiées (idée reprise d'Orca) : une consigne lancée toute seule
  * à heure fixe, par Clark seul ou par l'équipe. Créées et réglées par l'utilisateur dans
  * l'interface ; Clark ne s'en crée pas lui-même.
  *
- * Heures en heure de Paris. Chaque occurrence a une clé (« 2026-11-19T09:00 ») notée
+ * Heures en heure locale. Chaque occurrence a une clé (« 2026-11-19T09:00 ») notée
  * avant le lancement : une occurrence ne part jamais deux fois, même après un redémarrage.
  */
 export type Frequency = "daily" | "weekdays" | "weekly" | "hourly";
@@ -33,7 +34,7 @@ export type Automation = {
   effort: string | null;
   /** Commande de pré-vérification : si elle échoue, l'occurrence est sautée (rien n'est consommé). */
   precheck: string | null;
-  /** 1 : chaque écriture du bloc Clark d'une fiche du coffre attend l'accord de Charles (vault_update_block). */
+  /** 1 : chaque écriture du bloc Clark d'une fiche du coffre attend l'accord de l'utilisateur (vault_update_block). */
   vault_accord: number;
   /** 1 : la tâche tourne en lecture seule (comme le tour de veille) : toute écriture est refusée. */
   read_only: number;
@@ -79,13 +80,12 @@ export const FREQUENCIES: Frequency[] = ["daily", "weekdays", "weekly", "hourly"
 /** Clark était éteint à l'heure prévue : l'occurrence part encore si le retard reste sous ce délai. */
 export const CATCH_UP_MINUTES = { daily: 120, weekdays: 120, weekly: 120, hourly: 30 } as const;
 
-const TZ = "Europe/Paris";
 const DAY_NAMES = ["", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
 
-/** Date et heure murale à Paris. weekday : 1 = lundi … 7 = dimanche. */
-export function parisParts(d: Date) {
+/** Date et heure murales dans le fuseau de l'utilisateur. weekday : 1 = lundi … 7 = dimanche. */
+export function localParts(d: Date) {
   const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hourCycle: "h23" })
+    new Intl.DateTimeFormat("en-GB", { timeZone: userTimeZone(), year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hourCycle: "h23" })
       .formatToParts(d)
       .map((p) => [p.type, p.value]),
   );
@@ -108,7 +108,7 @@ const runsOn = (a: Pick<Automation, "frequency" | "weekday">, weekday: number) =
  */
 export function dueSlot(a: Automation, now: Date): string | null {
   if (!a.enabled) return null;
-  const p = parisParts(now);
+  const p = localParts(now);
   if (!runsOn(a, p.weekday)) return null;
   const { h, m } = parseTime(a.time);
   const slotHour = a.frequency === "hourly" ? p.hour : h;
@@ -123,11 +123,11 @@ export function nextRunText(a: Automation, now: Date): string {
   if (!a.enabled) return "coupée";
   if (dueSlot(a, now)) return "maintenant";
   const { h, m } = parseTime(a.time);
-  const nowP = parisParts(now);
-  const tomorrow = parisParts(new Date(now.getTime() + 24 * 3600_000)).date;
+  const nowP = localParts(now);
+  const tomorrow = localParts(new Date(now.getTime() + 24 * 3600_000)).date;
   const step = a.frequency === "hourly" ? 60 : 24 * 60;
   for (let i = 0; i <= 8 * 24 * 60; i += step) {
-    const p = parisParts(new Date(now.getTime() + i * 60_000));
+    const p = localParts(new Date(now.getTime() + i * 60_000));
     if (!runsOn(a, p.weekday)) continue;
     const slotHour = a.frequency === "hourly" ? p.hour : h;
     // Déjà passée aujourd'hui (lancée, ou trop tard pour la rattraper).
@@ -167,7 +167,7 @@ export type AutomationInput = {
   model?: string | null;
   effort?: string | null;
   precheck?: string | null;
-  /** Accord de Charles avant chaque écriture dans le coffre, quel que soit le réglage « Accords ». */
+  /** Accord de l'utilisateur avant chaque écriture dans le coffre, quel que soit le réglage « Accords ». */
   vaultAccord?: boolean;
   /** Lecture seule : rien ne peut être écrit, créé ni envoyé pendant la tâche. */
   readOnly?: boolean;

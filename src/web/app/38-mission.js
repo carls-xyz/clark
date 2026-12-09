@@ -76,7 +76,7 @@ function missionLink(t, l, cls = "") {
 
 /**
  * Prêt à relire : ce qui a été livré, les contrôles de la version proposée (tests, CI, aperçu), ceux d'une
- * version précédente qui ne comptent plus, et ce qui attend la décision de Charles.
+ * version précédente qui ne comptent plus, et ce qui attend la décision de l'utilisateur.
  */
 function missionReviewBlock(t, r) {
   return `<p class="mission-delivered"><span class="mission-label">Livré</span> ${esc(r.delivered)}</p>

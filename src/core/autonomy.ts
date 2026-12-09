@@ -4,7 +4,7 @@ import type { Memory } from "../memory/store.ts";
 import { OWNER_CHAT, type Hub } from "./hub.ts";
 import { TEAM_LABEL } from "./team.ts";
 import { controlGoal, createGoal } from "../scheduler/goals.ts";
-import { parisParts } from "../scheduler/automations.ts";
+import { localParts } from "../scheduler/automations.ts";
 
 /**
  * Autonomie de Clark : ce qu'il peut décider seul, réglé par l'utilisateur type d'action par type
@@ -120,12 +120,12 @@ export function decisionsOf(db: DatabaseSync): Decisions {
   return d;
 }
 
-/** Début du jour à Paris, en UTC au format SQLite. */
-export function parisDayStart(now = new Date()): string {
-  const p = parisParts(now);
+/** Début du jour en heure locale, en UTC au format SQLite. */
+export function localDayStart(now = new Date()): string {
+  const p = localParts(now);
   const [y, m, d] = p.date.split("-").map(Number);
   // Décalage Paris/UTC à cet instant, arrondi au quart d'heure (tous les fuseaux en sont des multiples), appliqué
-  // à minuit, heure de Paris. Arrondi à la minute, les secondes le faisaient glisser (« 23:01 » au lieu de « 23:00 ») :
+  // à minuit, heure locale. Arrondi à la minute, les secondes le faisaient glisser (« 23:01 » au lieu de « 23:00 ») :
   // la clé du jour changeait, et le résumé de 21 h partait deux fois.
   const QUARTER = 15 * 60_000;
   const offset = Math.round((Date.UTC(y, m - 1, d, p.hour, p.minute) - now.getTime()) / QUARTER) * QUARTER;
@@ -142,9 +142,9 @@ const MEMORY_REFS = new Set(["memory", "memory-correction"]);
  * Les souvenirs ont leur propre plafond et ne comptent pas dans celui des autres décisions.
  */
 export function canActAlone(decisions: Decisions, now = new Date(), kind: "decision" | "souvenir" = "decision"): { ok: true } | { ok: false; why: string } {
-  const hour = parisParts(now).hour;
+  const hour = localParts(now).hour;
   if (hour >= QUIET_HOURS.from || hour < QUIET_HOURS.to) return { ok: false, why: "la nuit, je te demande" };
-  const day = decisions.since(parisDayStart(now));
+  const day = decisions.since(localDayStart(now));
   const memory = (d: Decision) => d.kind === "souvenir" && MEMORY_REFS.has(d.ref_type ?? "");
   const today = day.filter((d) => (kind === "souvenir" ? memory(d) : d.kind !== "souvenir")).length;
   const max = kind === "souvenir" ? MEMORY_MAX_PER_DAY : maxPerDay();
@@ -154,7 +154,7 @@ export function canActAlone(decisions: Decisions, now = new Date(), kind: "decis
 
 /**
  * Une correction sûre : sa source cite mot pour mot (entre guillemets, 12 caractères au moins) un message de
- * Charles des 14 derniers jours. Alors Clark peut la confirmer seul ; sinon elle reste à Charles.
+ * L'utilisateur des 14 derniers jours. Alors Clark peut la confirmer seul ; sinon elle reste à l'utilisateur.
  */
 export function safeCorrection(db: DatabaseSync, m: Pick<Memory, "replaces_id" | "source">): boolean {
   if (m.replaces_id === null || !m.source) return false;
@@ -209,7 +209,7 @@ export function startAutonomy(hub: Hub, now: () => Date = () => new Date()): () 
     },
     memory: (m) => {
       if (!isAutonomous("souvenir")) return false;
-      // Une correction touche un fait déjà confirmé : seule une correction sûre (Charles cité mot pour mot) passe seule.
+      // Une correction touche un fait déjà confirmé : seule une correction sûre (l'utilisateur cité mot pour mot) passe seule.
       const correction = m.replaces_id !== null;
       if (correction && !safeCorrection(store.db, m)) return false;
       if (!canActAlone(decisions, now(), "souvenir").ok) return false;
@@ -227,7 +227,7 @@ export function startAutonomy(hub: Hub, now: () => Date = () => new Date()): () 
   });
 
   // Propositions encore en attente (celles de Codex, dans un autre processus, et celles de la nuit ou d'au-delà
-  // du plafond) : reprises dès que Clark peut de nouveau décider seul, au lieu d'attendre Charles pour toujours.
+  // du plafond) : reprises dès que Clark peut de nouveau décider seul, au lieu d'attendre l'utilisateur pour toujours.
   const poll = setInterval(() => sweepProposals(hub, decisions, now()), 20_000);
   poll.unref();
 
@@ -235,8 +235,8 @@ export function startAutonomy(hub: Hub, now: () => Date = () => new Date()): () 
   const evening = setInterval(() => {
     const at = now();
     const hour = summaryHour();
-    if (hour === null || parisParts(at).hour !== hour) return;
-    const day = parisDayStart(at);
+    if (hour === null || localParts(at).hour !== hour) return;
+    const day = localDayStart(at);
     if (decisions.meta("summary_day") === day) return;
     decisions.setMeta("summary_day", day);
     const list = decisions.since(day);

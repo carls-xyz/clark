@@ -6,6 +6,7 @@ import type { Hub } from "./hub.ts";
 import { IMPROVE_WINDOW_DAYS, type Improvement, type ImproveSourceKind, type ImproveStore } from "./improve.ts";
 import { redactSecrets } from "./redact.ts";
 import type { PrStatus } from "../dev/pr.ts";
+import { userTimeZone } from "./timezone.ts";
 
 /**
  * Auto-amélioration, 3/3 : déployer prudemment, observer, revenir en arrière, faire le bilan.
@@ -196,7 +197,7 @@ type Resolved = Required<Omit<ImproveDeployOptions, "healthBad" | "everyMs">> & 
 function defaultSnapshot(hub: Hub, healthBad: () => boolean): SnapshotReader {
   const { store } = hub.deps;
   return (now: Date) => {
-    const fromDay = parisDayMinus(now, IMPROVE_WINDOW_DAYS - 1);
+    const fromDay = localDayMinus(now, IMPROVE_WINDOW_DAYS - 1);
     let signatures: string[] = [];
     try {
       signatures = (store.db.prepare("SELECT DISTINCT signature FROM improve_signatures WHERE day >= ?").all(fromDay) as { signature: string }[]).map((r) => r.signature);
@@ -227,9 +228,9 @@ function defaultSnapshot(hub: Hub, healthBad: () => boolean): SnapshotReader {
   };
 }
 
-const parisDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Europe/Paris" });
-function parisDayMinus(now: Date, n: number): string {
-  const day = parisDay(now);
+const localDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: userTimeZone() });
+function localDayMinus(now: Date, n: number): string {
+  const day = localDay(now);
   const d = new Date(`${day}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() - n);
   return d.toISOString().slice(0, 10);
@@ -385,7 +386,7 @@ export async function deployImprovement(hub: Hub, id: number, opts: ImproveDeplo
     const commit = runningAtStart || diskHead; // cible du retour arrière
     const now = r.now();
     const snap = r.snapshot(now);
-    const deployDay = parisDay(now);
+    const deployDay = localDay(now);
     const baseline: RegressionBefore = { ...snap, deployDay, targetFromDeployDay: targetSince(improve, fiche.source, fiche.signature, deployDay) };
     if (!improve.setDeploying(id, commit, JSON.stringify(baseline), now)) return "already";
 

@@ -110,14 +110,14 @@ export function missionPrompt(role: CatalogRole | string, mission: string): stri
   if (custom)
     return `[Mission de Clark — ${custom.name}]
 ${customIdentity(custom)}
-Clark, le chef d'orchestre, te confie cette mission pour répondre à Charles. Fais-la, sans sortir de ton rôle, et rends un résultat clair et concis, avec tes sources quand il y en a. Si une information manque, dis-le au lieu d'inventer.
+Clark, le chef d'orchestre, te confie cette mission pour répondre à l'utilisateur. Fais-la, sans sortir de ton rôle, et rends un résultat clair et concis, avec tes sources quand il y en a. Si une information manque, dis-le au lieu d'inventer.
 
 Mission : ${mission}`;
   const c = CATALOG[role as CatalogRole];
-  const rights = c.access === "read" ? "Tu lis seulement : tu ne modifies aucun fichier." : "Tu peux écrire dans ton dossier de travail ; rien ne part vers l'extérieur sans l'accord de Charles.";
+  const rights = c.access === "read" ? "Tu lis seulement : tu ne modifies aucun fichier." : "Tu peux écrire dans ton dossier de travail ; rien ne part vers l'extérieur sans l'accord de l'utilisateur.";
   return `[Mission de Clark — ${NICKNAMES[role as CatalogRole]}]
 Tu es ${NICKNAMES[role as CatalogRole]}, le ${c.name} de l'équipe de Clark (${SPECIALTIES[role as CatalogRole]}) : ton rôle est de ${c.mission}. ${rights}
-Clark, le chef d'orchestre, te confie cette mission pour répondre à Charles. Fais-la, sans sortir de ton rôle, et rends un résultat clair et concis, avec tes sources quand il y en a. Si une information manque, dis-le au lieu d'inventer.
+Clark, le chef d'orchestre, te confie cette mission pour répondre à l'utilisateur. Fais-la, sans sortir de ton rôle, et rends un résultat clair et concis, avec tes sources quand il y en a. Si une information manque, dis-le au lieu d'inventer.
 
 Mission : ${mission}`;
 }

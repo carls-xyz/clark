@@ -38,7 +38,8 @@ const READ_ONLY = new Set([
   "WebFetch",
   "TodoWrite",
   "mcp__memory__recall",
-  "mcp__memory__ask_charles",
+  "mcp__memory__ask_user",
+  "mcp__memory__ask_charles", // ancien nom : une étape d'avant reste reconnue comme une lecture
   "mcp__memory__report_progress",
   // Dire « rien de neuf » ou « je n'ai pas abouti » ne marque que le tour de l'agent lui-même : sans
   // ça, un tour de veille (en lecture seule) ne pouvait rien signaler et passait toujours pour réussi.
@@ -46,7 +47,7 @@ const READ_ONLY = new Set([
   "mcp__memory__report_failure",
   // Une proposition n'agit sur rien : c'est l'utilisateur qui décide de la lancer.
   "mcp__memory__propose_initiative",
-  // Noter une idée ou rendre l'avis sur une idée : rien ne change dehors, Charles trie ensuite.
+  // Noter une idée ou rendre l'avis sur une idée : rien ne change dehors, l'utilisateur trie ensuite.
   "mcp__memory__note_idea",
   "mcp__memory__idea_report",
   // Un compte rendu d'objectif ne change rien au monde.
@@ -72,6 +73,10 @@ const READ_ONLY = new Set([
   "mcp__memory__computer_scroll",
   // Lire ses iMessages ne change rien ; envoyer (send_imessage) est une écriture.
   "mcp__memory__messages_recent",
+  // Lire et chercher dans Slack ne change rien ; poster (slack_send) est une écriture.
+  "mcp__memory__slack_channels",
+  "mcp__memory__slack_search",
+  "mcp__memory__slack_read",
   "mcp__memory__messages_read",
   // Relire les conversations passées ne change rien : un agent en lecture seule doit pouvoir retrouver
   // ce qui a été dit (sans ça, une équipe perdait le fil d'une mission à l'autre).
@@ -158,7 +163,7 @@ export function createPolicy(opts: {
   baseBranch?: string;
   /** Dossier des commandes (la copie d'une tâche de code) : pour lire l'adresse de ses dépôts distants. */
   cwd?: string;
-  /** Budget de tours de la mission (src/core/mission-budget.ts) : au-delà, pause jusqu'à l'accord de Charles. */
+  /** Budget de tours de la mission (src/core/mission-budget.ts) : au-delà, pause jusqu'à l'accord de l'utilisateur. */
   guard?: MissionGuard | null;
 }): CanUseTool {
   const { store, journal, taskId, roots, approve } = opts;
@@ -183,7 +188,7 @@ export function createPolicy(opts: {
       audit("denied-journal");
       return { behavior: "deny" as const, message: JOURNAL_REFUSAL };
     };
-    // Budget de tours dépassé : l'agent attend ici l'accord de Charles (À traiter) ; sans accord, il s'arrête.
+    // Budget de tours dépassé : l'agent attend ici l'accord de l'utilisateur (À traiter) ; sans accord, il s'arrête.
     const overBudget = opts.guard ? await opts.guard.check() : null;
     if (overBudget) {
       note("denied");
@@ -227,7 +232,7 @@ export function createPolicy(opts: {
     if (ok && !noted && writes) return noJournal();
     return ok
       ? { behavior: "allow", updatedInput: input }
-      : { behavior: "deny", message: "Charles a refusé (ou n'a pas répondu à temps). Propose une autre approche ou demande-lui." };
+      : { behavior: "deny", message: "L'utilisateur a refusé (ou n'a pas répondu à temps). Propose une autre approche ou demande-lui." };
   };
 }
 
@@ -280,7 +285,7 @@ export function forbiddenGit(cmd: string, base = "main"): string | null {
   for (const part of cmd.split(/&&|\|\||;|\n/)) {
     const p = part.trim();
     if (!/^git\s+push\b/.test(p)) continue;
-    if (/\s(--force(-with-lease)?|-f)(\s|=|$)|\s\+\S/.test(p)) return "Pas de push forcé : pousse sans --force (ou demande à Charles).";
+    if (/\s(--force(-with-lease)?|-f)(\s|=|$)|\s\+\S/.test(p)) return "Pas de push forcé : pousse sans --force (ou demande à l'utilisateur).";
     const targets = new Set(["main", "master", base]);
     const words = p.split(/\s+/).slice(2).filter((w) => !w.startsWith("-"));
     const refs = words.slice(1).flatMap((w) => w.split(":")).map((w) => w.replace(/^refs\/heads\//, "").replace(/^HEAD$/, ""));

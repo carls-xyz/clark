@@ -10,7 +10,7 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { paths } from "../src/config.ts";
 import { BackupStatusStore, backupNow, checkDatabase, drill, realRestic, remoteBackup, remoteConfig, remoteFetch, resticEnv, verifyBundle } from "../src/core/backup.ts";
-import { parisParts } from "../src/scheduler/automations.ts";
+import { localParts } from "../src/scheduler/automations.ts";
 
 const backups = join(paths.root, "data", "backups");
 const fail = (msg: string): never => {
@@ -37,7 +37,7 @@ const openDb = () => new DatabaseSync(paths.db);
 if (cmd === "now") {
   const db = openDb();
   const status = new BackupStatusStore(db);
-  const file = backupNow(db, backups, parisParts(new Date()).date);
+  const file = backupNow(db, backups, localParts(new Date()).date);
   console.log(file ? `Sauvegarde locale : ${file}` : "Sauvegarde locale du jour : déjà faite.");
   if (file) status.set({ local: { at: new Date().toISOString(), ok: true, detail: file.split("/").at(-1)! } });
   const cfg = config();

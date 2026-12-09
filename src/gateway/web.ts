@@ -27,7 +27,7 @@ import { listEvents } from "../google/calendar.ts";
 import { NEW_CONVERSATION_NOTE } from "../core/conversation.ts";
 import { allContacts } from "../core/contacts.ts";
 import { CustomAgents, customAgents } from "../core/custom-agents.ts";
-import { canActAlone, decisionsOf, isAutonomous, maxPerDay, parisDayStart, undoDecision } from "../core/autonomy.ts";
+import { canActAlone, decisionsOf, isAutonomous, maxPerDay, localDayStart, undoDecision } from "../core/autonomy.ts";
 import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, readdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -102,6 +102,10 @@ import type { MessagesService } from "../imessage/service.ts";
 import type { Plugins, Review } from "../plugins/plugins.ts";
 import type { Settings } from "../core/settings.ts";
 import { awakeActive, heldCount, NOTIFY_KINDS, notifyPrefs, type NotifyStore } from "../core/notify.ts";
+import { LEGACY_OWNER } from "../core/owner.ts";
+import { systemTimeZone, userTimeZone } from "../core/timezone.ts";
+import { notConnectedText as slackNotConnected, SlackError, type SlackService } from "../slack/slack.ts";
+import { runSlack, type SlackAction } from "../memory/tools.ts";
 
 /** Aperçu d'un message dans la liste : le texte seul, sans la mise en forme markdown. */
 export function plainPreview(text: string): string {
@@ -162,20 +166,20 @@ export function historyTitle(t: Pick<Task, "label" | "prompt"> & { id?: number; 
     const said = store.db.prepare("SELECT text FROM messages WHERE task_id = ? AND role = 'user' ORDER BY id LIMIT 1").get(t.id) as { text: string } | undefined;
     if (said?.text.trim()) return said.text.replace(/\s+/g, " ").trim();
   }
-  const asked = t.prompt.match(/\nMessage de Charles : «?\s*([\s\S]+?)\s*»?\s*$/);
+  const asked = t.prompt.match(new RegExp(`\\nMessage de (?:l'utilisateur|${LEGACY_OWNER}) : «?\\s*([\\s\\S]+?)\\s*»?\\s*$`));
   if (asked) return asked[1].replace(/\s+/g, " ").trim();
   if (t.label === "brief") return "Brief du matin";
   if (t.label === "bilan") return "Bilan des propositions";
-  const goal = t.prompt.match(/tour (\d+) sur \d+\]\nObjectif de Charles : (.*)/);
+  const goal = t.prompt.match(new RegExp(`tour (\\d+) sur \\d+\\]\\nObjectif de (?:l'utilisateur|${LEGACY_OWNER}) : (.*)`));
   if (goal) return `Tour ${goal[1]} · ${goal[2]}`;
   const dev = devOfLabel(t.label);
   if (dev) {
     const title = store?.dev.get(dev)?.title ?? `tâche #${dev}`;
     const kind = /^Retouche demandée/.test(t.prompt)
       ? "Retouche"
-      : /^Charles est revenu/.test(t.prompt)
+      : new RegExp(`^(L'utilisateur|${LEGACY_OWNER}) est revenu`).test(t.prompt)
         ? "Reprise depuis un tour précédent"
-        : /^Relecture de Charles/.test(t.prompt)
+        : new RegExp(`^Relecture de (l'utilisateur|${LEGACY_OWNER})`).test(t.prompt)
           ? "Commentaires de relecture"
           : "Première version";
     return `${kind} · ${title}`;
@@ -271,7 +275,7 @@ const SECURITY_HEADERS: Record<string, string> = {
 // mergeBlock : pourquoi « Fusionner » est grisé (null : prête) ; autoMerge : le projet la fusionnera tout seul.
 const prView = (s: PrStatus, autoMerge = false, url = "", hold: string | null = null) => ({
   mergeBlock: mergeBlocker(s),
-  // « Laisse-la ouverte pour ma relecture » (src/dev/pr-hold.ts) : la phrase de Charles ; Clark ne la fusionne pas seul.
+  // « Laisse-la ouverte pour ma relecture » (src/dev/pr-hold.ts) : la phrase de l'utilisateur ; Clark ne la fusionne pas seul.
   hold,
   headline: prHeadline(s, url),
   head: s.head ?? null,
@@ -295,7 +299,7 @@ const short = (text: string, n: number) => (text.length > n ? `${text.slice(0, n
 /** Les variables que déclarent les outils externes ajoutés : réglables aussi depuis l'interface. */
 const mcpVarNames = (store: Store) => store.mcp.list().flatMap((m) => [...m.envVars, ...(m.tokenVar ? [m.tokenVar] : [])]);
 
-export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => HealthReport; demo?: boolean; voice?: WebVoice; voices?: string[]; browser?: BrowserService; extension?: ExtensionBridge; messages?: MessagesService; plugins?: Plugins; settings?: Settings; preview?: PreviewService; engineLogin?: EngineLogin; terminal?: Terminal; obsidian?: ObsidianLink } = {}) {
+export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => HealthReport; demo?: boolean; voice?: WebVoice; voices?: string[]; browser?: BrowserService; extension?: ExtensionBridge; messages?: MessagesService; slack?: SlackService; plugins?: Plugins; settings?: Settings; preview?: PreviewService; engineLogin?: EngineLogin; terminal?: Terminal; obsidian?: ObsidianLink } = {}) {
   const { config, store, journal, conversation } = hub.deps;
   // Les limites de la vue Dev ne doivent pas masquer une transition récente dans « À traiter ».
   const devChangedSince = new Date(Date.now() - 86400000).toISOString();
@@ -442,7 +446,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       veille: isAutonomous("veille"),
       lancer: isAutonomous("lancer"),
       souvenir: isAutonomous("souvenir"),
-      today: decisionsOf(store.db).since(parisDayStart()).length,
+      today: decisionsOf(store.db).since(localDayStart()).length,
       max: maxPerDay(),
       now: canActAlone(decisionsOf(store.db)),
     },
@@ -609,6 +613,9 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
     browser: opts.browser ? { ...opts.browser.state(), mode: browserMode(), extension: opts.extension?.status() ?? null } : null,
     // iMessage : accès à la base de Messages, et canal (ta conversation avec toi-même).
     imessage: opts.messages?.status() ?? null,
+    timeZone: userTimeZone(),
+    systemTimeZone: systemTimeZone(),
+    slack: opts.slack?.status() ?? null,
     // Le système où tourne Clark, et ce qui y manque hors Mac (iMessage, fenêtre de choix…).
     system: platformInfo(),
     // Accès depuis le téléphone (Tailscale) : adresses autorisées, comptes, et ce que Tailscale dit de cette machine.
@@ -665,7 +672,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       const s = heartbeatStatus(hub);
       return { minutes: config.heartbeatMinutes, why: s.why, next: s.next };
     })(),
-    // Idées : la page Idées (tour d'idées, idées lancées par Charles, recherches de Clark).
+    // Idées : la page Idées (tour d'idées, idées lancées par l'utilisateur, recherches de Clark).
     ideas: store.ideas.list().map((i) => ({
       id: i.id,
       title: i.title,
@@ -780,7 +787,7 @@ export function automationHistoryPage(hub: Hub, days: HistoryPeriod, page: numbe
  * Un mois du calendrier (« AAAA-MM ») : les exécutions des automatisations rangées dans
  * le calendrier, les briefs du matin et les tours d'idées, avec leur état et leur compte
  * rendu. Les dates sont en UTC : on prend un jour de marge de chaque côté, l'interface
- * range par jour en heure de Paris.
+ * range par jour en heure locale.
  */
 export function calendarMonth(hub: Hub, month: string) {
   const { store, journal } = hub.deps;
@@ -869,7 +876,7 @@ function taskChats(hub: Hub) {
 
 /**
  * Les messages d'un fil tels que l'interface les montre. Les réponses proposées (suggestions.ts) ne sont
- * servies que sur le dernier message, s'il est de Clark : elles disparaissent dès que Charles a répondu.
+ * servies que sur le dernier message, s'il est de Clark : elles disparaissent dès que l'utilisateur a répondu.
  */
 export function threadView(list: Message[]) {
   const proposed = suggestionsFor(list);
@@ -955,7 +962,7 @@ async function readJson(req: IncomingMessage, limit = BODY_LIMIT): Promise<Recor
  * - un en-tête Host étranger (protection contre le DNS rebinding) ;
  * - une écriture venue d'une autre origine (une page web ouverte ailleurs ne peut rien envoyer).
  */
-export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthReport; port: number; demo?: boolean; voice?: WebVoice; browser?: BrowserService; messages?: MessagesService; plugins?: Plugins; settings?: Settings; notify?: NotifyStore; preview?: PreviewService; engineLogin?: EngineLogin; terminal?: Terminal; obsidian?: ObsidianLink; dashboard?: Dashboard; extension?: ExtensionBridge }) {
+export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthReport; port: number; demo?: boolean; voice?: WebVoice; browser?: BrowserService; messages?: MessagesService; slack?: SlackService; plugins?: Plugins; settings?: Settings; notify?: NotifyStore; preview?: PreviewService; engineLogin?: EngineLogin; terminal?: Terminal; obsidian?: ObsidianLink; dashboard?: Dashboard; extension?: ExtensionBridge }) {
   // L'aperçu (mode design) s'affiche dans un cadre : seule son origine est permise.
   if (opts.preview) {
     const o = opts.preview.origin;
@@ -995,7 +1002,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     });
   const health = opts.health ?? cachedHealth(hub, { root: paths.root, logFile: join(paths.root, "data", "logs", "clark.log"), backupDir: join(paths.root, "data", "backups") });
   const remoteView = () => ({ hosts: access.remote, users: access.users ? [...access.users] : [], port: opts.port, tailscale });
-  const view = () => snapshot(hub, { remote: remoteView(), health, demo: opts.demo, voice, voices, browser: opts.browser, extension: opts.extension, messages: opts.messages, plugins: opts.plugins, settings: opts.settings, preview: opts.preview, engineLogin: opts.engineLogin, terminal: opts.terminal, obsidian: opts.obsidian });
+  const view = () => snapshot(hub, { remote: remoteView(), health, demo: opts.demo, voice, voices, browser: opts.browser, extension: opts.extension, messages: opts.messages, slack: opts.slack, plugins: opts.plugins, settings: opts.settings, preview: opts.preview, engineLogin: opts.engineLogin, terminal: opts.terminal, obsidian: opts.obsidian });
   const state = () => JSON.stringify(view());
 
   // Plusieurs changements rapprochés (une étape, puis son résultat) partent en un seul envoi.
@@ -1407,7 +1414,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       return json(res, 200, { hits });
     }
 
-    // Le tri d'une question d'agent de code, pour le serveur MCP de Codex : Clark tranche ou la pose à Charles.
+    // Le tri d'une question d'agent de code, pour le serveur MCP de Codex : Clark tranche ou la pose à l'utilisateur.
     if (path === "/internal/agent-question") {
       if (!isInternal(req.headers["x-clark-internal"])) throw new HttpError(403, "Refusé");
       const body = await readJson(req);
@@ -1420,6 +1427,26 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     }
 
     // Pareil pour iMessage : lire tes conversations, envoyer avec ton accord.
+    if (path === "/internal/slack") {
+      if (!isInternal(req.headers["x-clark-internal"])) throw new HttpError(403, "Refusé");
+      const body = await readJson(req);
+      const taskId = Number(body.taskId);
+      if (!Number.isInteger(taskId) || !journal.get(taskId)) throw new HttpError(400, "Tâche inconnue");
+      const s = opts.slack;
+      if (!s) return json(res, 200, { text: "Slack n'est pas disponible ici." });
+      const action = String(body.action ?? "");
+      if (!["channels", "search", "read", "send"].includes(action)) throw new HttpError(400, "Action inconnue");
+      // Un agent en lecture seule ne poste rien, même par ce chemin.
+      if (action === "send" && journal.get(taskId)?.access === "read") return json(res, 200, { text: READ_ONLY_REFUSAL });
+      const args = body.args && typeof body.args === "object" ? (body.args as Record<string, unknown>) : {};
+      try {
+        return json(res, 200, { text: await runSlack(s, taskId, action as SlackAction, args) });
+      } catch (err) {
+        if (err instanceof SlackError && err.code === "not_configured") return json(res, 200, { text: slackNotConnected() });
+        return json(res, 200, { text: `Slack : ${err instanceof Error ? err.message : String(err)}` });
+      }
+    }
+
     if (path === "/internal/messages") {
       if (!isInternal(req.headers["x-clark-internal"])) throw new HttpError(403, "Refusé");
       const body = await readJson(req);
@@ -1477,7 +1504,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       const term = opts.terminal;
       if (!term) throw new HttpError(409, "Terminal indisponible");
       if (path === "/api/terminal/run") {
-        const r = term.run(String(body.command ?? ""), { by: "charles", cwd: typeof body.cwd === "string" ? body.cwd : null });
+        const r = term.run(String(body.command ?? ""), { by: "user", cwd: typeof body.cwd === "string" ? body.cwd : null });
         if (typeof r === "string") throw new HttpError(409, r);
         return json(res, 200, { ok: true, id: r.id });
       }

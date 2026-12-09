@@ -6,7 +6,7 @@ import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { parseReview, reviewDue, runReview } from "../src/core/memory-review.ts";
 import { remindersOf } from "../src/core/reminders.ts";
-import { memoryTools, parisToUtc } from "../src/memory/tools.ts";
+import { memoryTools, localToUtc } from "../src/memory/tools.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
 
@@ -80,7 +80,7 @@ test("recherche dans les conversations : par mots-clés et liste du jour", () =>
   conversation.add({ chatId: OWNER_CHAT, role: "user", text: "Prépare la relance pour Studio Pixel" });
   conversation.add({ chatId: OWNER_CHAT, role: "clark", text: "Voici le brouillon de relance." });
   const t = memoryTools(store, { taskId: () => 1, writeRefusal: () => null });
-  assert.match(t.history_search.run({ query: "studio pixel" }), /Charles : Prépare la relance pour Studio Pixel/);
+  assert.match(t.history_search.run({ query: "studio pixel" }), /[Ll]'utilisateur : Prépare la relance pour Studio Pixel/);
   assert.match(t.history_search.run({}), /dernière réponse : Voici le brouillon de relance\./);
   assert.match(t.history_search.run({ query: "introuvable" }), /Rien trouvé/);
 });
@@ -98,7 +98,7 @@ test("rappels : seulement à ta demande, à l'heure de Paris", () => {
   assert.match(fromCharles.remind_me.run({ text: "Relancer Studio Pixel", at: "2099-01-05T09:00" }), /^Rappel #1 prévu/);
   assert.equal(remindersOf(store.db).pending()[0].due_at, "2099-01-05 08:00:00", "9 h à Paris en hiver = 8 h UTC");
   assert.match(fromCharles.create_automation.run({ name: "Point du matin", prompt: "Fais le point de mes relances", frequency: "daily", time: "08:30" }), /créée et active/);
-  assert.equal(parisToUtc("2026-07-01T09:00")?.toISOString(), "2026-07-01T07:00:00.000Z", "été : UTC+2");
+  assert.equal(localToUtc("2026-07-01T09:00")?.toISOString(), "2026-07-01T07:00:00.000Z", "été : UTC+2");
 });
 
 test("git : un verrou momentané est réessayé au lieu d'échouer", async () => {
@@ -149,14 +149,14 @@ test("plan avant une longue tâche : Démarrer, Annuler, ou démarrage seul sans
   journal.setSource(mine, "web");
   const t = memoryTools(store, { taskId: () => mine, writeRefusal: () => null });
   const plan = { understanding: "Tu veux une refonte du portfolio", steps: ["Lire les pages", "Proposer une maquette"] };
-  assert.equal(await t.confirm_plan.run(plan), "Pas de réponse de Charles : démarre ce plan.");
+  assert.equal(await t.confirm_plan.run(plan), "Pas de réponse de l'utilisateur : démarre ce plan.");
   process.env.CLARK_PLAN_WAIT_MIN = "0.1";
   const pending = t.confirm_plan.run(plan);
   await new Promise((r) => setTimeout(r, 30));
   const q = store.questions.pending().at(-1)!;
   assert.match(q.question, /Plan :\n1\. Lire les pages/);
   store.questions.answer(q.id, "Annuler");
-  assert.match(await pending, /^Charles annule/);
+  assert.match(await pending, /^[Ll]'utilisateur annule/);
   delete process.env.CLARK_PLAN_WAIT_MIN;
 });
 
@@ -205,7 +205,7 @@ test("rappel puis ta réponse : Clark reçoit ce qui s'est affiché depuis le de
   submitRequest(hub, "Je le fais cet après-midi", { source: "telegram" });
   for (let i = 0; i < 100 && runs.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
   assert.equal(runs[0], "Salut", "rien d'affiché avant : message tel quel");
-  assert.match(runs[1], /^\[Affiché à Charles depuis votre dernier échange[\s\S]*Clark : Rappel : Connecter Codex\.\n\nMessage de Charles : Je le fais cet après-midi$/);
+  assert.match(runs[1], /^\[Affiché à [Ll]'utilisateur depuis votre dernier échange[\s\S]*Clark : Rappel : Connecter Codex\.\n\nMessage de [Ll]'utilisateur : Je le fais cet après-midi$/);
   const shown = conversation.recent(OWNER_CHAT).filter((m) => m.role === "user").map((m) => m.text);
   assert.deepEqual(shown, ["Salut", "Je le fais cet après-midi"], "le fil montre ce que tu as écrit");
 });

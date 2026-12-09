@@ -105,14 +105,14 @@ export function takePendingMessages(hub: Hub, id: number): string | null {
   const waiting = entries.filter((e) => e.kind === "message" && e.pending);
   if (!waiting.length) return null;
   writeThread(hub, id, entries.map((e) => (e.kind === "message" && e.pending ? { ...e, pending: false } : e)));
-  return `[Messages de Charles pendant le travail — à prendre en compte dans ce tour :]\n${waiting.map((e) => `- ${e.text}`).join("\n")}`;
+  return `[Messages de l'utilisateur pendant le travail — à prendre en compte dans ce tour :]\n${waiting.map((e) => `- ${e.text}`).join("\n")}`;
 }
 
 /** La consigne d'une question : l'agent explique, en lisant la copie, sans rien modifier. */
 export function questionPrompt(t: DevTask, question: string, context = ""): string {
   // Tâche acceptée : sa copie est rangée, l'agent lit le dépôt et le diff de ce qu'il a fait (donné ici).
-  const where = existsSync(t.worktree) ? `Charles relit votre travail dans la copie : ${t.worktree}` : `La copie de cette tâche est rangée (travail accepté sur la branche ${t.branch}) : le diff de ce que tu as fait est ci-dessous, et tu peux lire le reste du dépôt.`;
-  return `[Question de Charles sur la tâche dev #${t.id}]
+  const where = existsSync(t.worktree) ? `L'utilisateur relit votre travail dans la copie : ${t.worktree}` : `La copie de cette tâche est rangée (travail accepté sur la branche ${t.branch}) : le diff de ce que tu as fait est ci-dessous, et tu peux lire le reste du dépôt.`;
+  return `[Question de l'utilisateur sur la tâche dev #${t.id}]
 ${where}${context ? `\n\n${context}` : ""}
 Il pose une question. Réponds-y en lisant la copie autant qu'il faut, sans rien modifier (cette étape est en lecture seule) : explique tes choix, cite les fichiers concernés, dis franchement si un point mérite d'être revu. Pas de « BILAN » : c'est une réponse, pas un tour de travail.
 

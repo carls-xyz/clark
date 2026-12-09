@@ -1,3 +1,4 @@
+import { userTimeZone } from "../core/timezone.ts";
 /**
  * Quota de l'abonnement ChatGPT utilisé par Codex, tel que le donne l'App Server
  * (`account/rateLimits/read`, puis les mises à jour `account/rateLimits/updated`).
@@ -87,7 +88,7 @@ export function tightest(q: Quota | null): QuotaWindow | null {
 export function formatReset(ms: number | null, now = Date.now()): string {
   if (!ms) return "heure de remise à zéro inconnue";
   const d = new Date(ms);
-  const time = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
-  const sameDay = new Date(now).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" }) === d.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
-  return sameDay ? `à ${time}` : `le ${d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "Europe/Paris" })} à ${time}`;
+  const time = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: userTimeZone() });
+  const sameDay = new Date(now).toLocaleDateString("fr-FR", { timeZone: userTimeZone() }) === d.toLocaleDateString("fr-FR", { timeZone: userTimeZone() });
+  return sameDay ? `à ${time}` : `le ${d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: userTimeZone() })} à ${time}`;
 }

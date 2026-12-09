@@ -146,7 +146,7 @@ function renderAutomations(list) {
     .join("");
   return `<section class="block" aria-labelledby="h-auto">
     <div class="block-head"><h2 class="block-title" id="h-auto">Automatisations</h2>${list.length ? `<span class="block-count">${list.length}</span>` : ""}</div>
-    ${list.length ? items : autoFormOpen ? "" : `<p class="quiet">Aucune. Une automatisation lance une consigne toute seule, à heure fixe (heure de Paris).</p>`}
+    ${list.length ? items : autoFormOpen ? "" : `<p class="quiet">Aucune. Une automatisation lance une consigne toute seule, à heure fixe (heure locale).</p>`}
     ${autoFormOpen ? renderAutomationForm() : `<button type="button" class="btn secondary auto-new" data-auto="new">Nouvelle automatisation</button>`}
   </section>`;
 }

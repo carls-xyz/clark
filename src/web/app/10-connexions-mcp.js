@@ -148,7 +148,7 @@ const envNoteLine = (id) => {
 
 const TOOLS = [
   ["Mémoire", "recall, propose_memory, propose_correction, forget"],
-  ["Questions et avancement", "ask_charles, report_progress"],
+  ["Questions et avancement", "ask_user, report_progress"],
   ["Propositions", "propose_initiative"],
   ["Idées", "note_idea, idea_report"],
   ["Vidéos", "prepare_social_post"],
@@ -172,7 +172,7 @@ let journalBusy = false;
 let journalMsg = null; // { text, error }
 
 /** Le jour (AAAA-MM-JJ) en toutes lettres : « 21 novembre ». */
-const journalDayLabel = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "Europe/Paris" });
+const journalDayLabel = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: userTz() });
 
 /** Obsidian : la mémoire de Clark en notes liées dans ton coffre, et sa recherche par le sens. */
 function renderObsidianPlugin() {
@@ -282,6 +282,38 @@ side.addEventListener("click", async (e) => {
 });
 
 /** iMessage : l'accès à la base de Messages, puis le canal (ta conversation avec toi-même). */
+/** Slack : ses outils pour lire tes canaux, chercher et poster avec ton accord (jeton d'utilisateur). */
+const SLACK_SCOPES = "channels:read, groups:read, im:read, mpim:read, channels:history, groups:history, im:history, mpim:history, search:read, users:read, chat:write";
+function renderSlackPlugin() {
+  const s = state.slack;
+  if (!s) return "";
+  const what = "Clark lit tes canaux et tes messages privés, cherche dedans et te résume ce qui t'attend. Pour poster, il te montre le texte exact et attend ton accord.";
+  const form = (submit) =>
+    `<div data-env-box="slack">${envForm("slack", [["SLACK_USER_TOKEN", "Jeton Slack", { placeholder: "xoxp-…" }]], { submit })}</div>`;
+  if (s.connected)
+    return plugin(
+      "Slack",
+      "on",
+      what,
+      `<p class="quiet">Connecté : ${esc(s.user ?? "")}${s.team ? ` · ${esc(s.team)}` : ""}</p>
+       <div class="card-actions" data-env-box="slack">${envClearButton(["SLACK_USER_TOKEN"], "Déconnecter", "Clark ne lira plus ton Slack.")}</div>${envNoteLine("slack")}`,
+    );
+  if (s.configured)
+    return plugin("Slack", "off", what, `<p class="inline-error" role="alert">Le jeton ne marche pas : ${esc(s.problem ?? "inconnu")}.</p>${form("Remplacer le jeton")}`);
+  return plugin(
+    "Slack",
+    "off",
+    what,
+    `<p class="quiet">Une fois, il faut une petite app Slack à toi (5 minutes) :</p>
+     <ol class="how-steps">
+       <li>Sur <a href="https://api.slack.com/apps" target="_blank" rel="noopener noreferrer">api.slack.com/apps</a> : <strong>Create New App</strong> › From scratch, puis choisis ton espace de travail.</li>
+       <li><strong>OAuth &amp; Permissions</strong> › User Token Scopes : ajoute <code>${SLACK_SCOPES}</code>.</li>
+       <li><strong>Install to Workspace</strong>, puis copie le <strong>User OAuth Token</strong> (il commence par <code>xoxp-</code>) et colle-le ici :</li>
+     </ol>
+     ${form("Connecter Slack")}`,
+  );
+}
+
 function renderIMessagePlugin() {
   const m = state.imessage;
   if (!m) return "";
@@ -526,6 +558,7 @@ function buildPlugins() {
       )}
       ${renderObsidianPlugin()}
       ${renderIMessagePlugin()}
+      ${renderSlackPlugin()}
       ${renderBrowserPlugin()}
       ${renderExtensionPlugin()}
       ${plugin("Réseaux sociaux", "built", "Clark monte des vidéos verticales pour TikTok à partir de tes clips, sur ton Mac. Tu publies toi-même dans TikTok.")}

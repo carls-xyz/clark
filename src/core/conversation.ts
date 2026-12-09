@@ -1,5 +1,6 @@
 import { extractSuggestions } from "./suggestions.ts";
 import type { DatabaseSync } from "node:sqlite";
+import { userTimeZone } from "./timezone.ts";
 
 /** Clark n'a qu'un interlocuteur : l'utilisateur. Une seule conversation, quel que soit le canal. */
 export const OWNER_CHAT = 1;
@@ -43,7 +44,7 @@ const folderName = (name: string) => name.replace(/\s+/g, " ").trim().slice(0, 6
 
 function untitled(createdAt: string): string {
   const d = new Date(`${createdAt.replace(" ", "T")}Z`);
-  return `Conversation du ${d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "Europe/Paris" })}`;
+  return `Conversation du ${d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: userTimeZone() })}`;
 }
 
 export type ConversationRow = { id: number; chat_id: number; title: string | null; session_id: string | null; agent: string | null; seen_id: number; pinned: number; created_at: string; updated_at: string; folder: string | null; goal: string | null; engine: string | null; model: string | null };

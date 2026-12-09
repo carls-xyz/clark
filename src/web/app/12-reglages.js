@@ -3,7 +3,7 @@
 // Rubriques rangées par usage (ce que l'utilisateur veut régler), pas par technique.
 // [clé, titre, ce qu'elle contient, sections affichées]
 const SETTINGS_TABS = [
-  ["toi", "Toi et Clark", "ton prénom, apparence, personnalité, voix, notifications", ["set-toi", "appearance", "bubbles", "personality", "voice", "notify", "set-conversations"]],
+  ["toi", "Toi et Clark", "ton prénom, ton fuseau, apparence, personnalité, voix…", ["set-toi", "appearance", "bubbles", "personality", "voice", "notify", "set-conversations"]],
   ["seul", "Ce qu'il fait seul", "autonomie, veilles, automatisations", ["autonomy", "set-veille", "auto", "auto-hist"]],
   ["moteurs", "Moteurs", "Claude, Codex, modèle, quotas", ["engines", "set-moteurs"]],
   ["connexions", "Connexions", "Google, Telegram, Obsidian, outils…", ["connections", "mcp", "plugins"]],
@@ -152,6 +152,12 @@ function settingControl(x) {
       .join("")}</div>`;
   }
   if (x.type === "models") return `<input id="${id}" data-setting="${x.key}" type="text" spellcheck="false" autocapitalize="off" placeholder="google/gemini-3-pro, mistralai/mistral-large" value="${esc(x.value)}" />`;
+  if (x.type === "tz") {
+    const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+    const list = zones.includes(x.value) || !x.value ? zones : [x.value, ...zones];
+    return `<select id="${id}" data-setting="${x.key}"><option value="">Celui du Mac (${esc(state.systemTimeZone ?? "?")})</option>${list.map((z) => `<option value="${esc(z)}"${z === x.value ? " selected" : ""}>${esc(z.replace(/_/g, " "))}</option>`).join("")}</select>`;
+  }
+  if (x.type === "path") return `<input id="${id}" data-setting="${x.key}" type="text" spellcheck="false" autocapitalize="off" placeholder="~/Developer" value="${esc(x.value)}" />`;
   if (x.type === "name") return `<input id="${id}" data-setting="${x.key}" type="text" autocomplete="given-name" maxlength="40" value="${esc(x.value)}" />`;
   if (x.type === "domains") return `<input id="${id}" data-setting="${x.key}" type="text" spellcheck="false" autocapitalize="off" value="${esc(x.value)}" />`;
   return `<input id="${id}" data-setting="${x.key}" type="${x.type === "hour" ? "text" : "number"}" inputmode="numeric" value="${esc(x.value)}"${x.min !== undefined ? ` min="${x.min}"` : ""}${x.max !== undefined ? ` max="${x.max}"` : ""}${x.type === "number" ? ' step="0.5"' : ""} />`;

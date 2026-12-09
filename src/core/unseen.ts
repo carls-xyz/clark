@@ -1,4 +1,5 @@
 import { FRESH_CONTEXT_NOTE, NEW_CONVERSATION_NOTE, type Conversation } from "./conversation.ts";
+import { userTimeZone } from "./timezone.ts";
 
 /**
  * Messages affichés à l'utilisateur dans la conversation depuis sa dernière demande, sans que l'agent
@@ -16,11 +17,11 @@ export function unseenNotes(conversation: Conversation, conversationId: number):
     .filter((m) => m.task_id === null && m.role !== "user" && m.text !== NEW_CONVERSATION_NOTE && m.text !== FRESH_CONTEXT_NOTE)
     .slice(-UNSEEN_MAX);
   if (!shown.length) return null;
-  const at = (s: string) => new Date(`${s.replace(" ", "T")}Z`).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+  const at = (s: string) => new Date(`${s.replace(" ", "T")}Z`).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: userTimeZone() });
   const clip = (s: string) => {
     const one = s.replace(/\s+/g, " ").trim();
     return one.length > 400 ? `${one.slice(0, 400)}…` : one;
   };
-  return `[Affiché à Charles depuis votre dernier échange, envoyé en ton nom par Clark (rappels, décisions prises seul, notes) — tu ne l'as pas écrit pendant un tour, mais c'est bien de toi :]
+  return `[Affiché à l'utilisateur depuis votre dernier échange, envoyé en ton nom par Clark (rappels, décisions prises seul, notes) — tu ne l'as pas écrit pendant un tour, mais c'est bien de toi :]
 ${shown.map((m) => `- ${at(m.created_at)} ${m.role === "clark" ? "Clark" : "note"} : ${clip(m.text)}`).join("\n")}`;
 }

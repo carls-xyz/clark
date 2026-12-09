@@ -1,6 +1,6 @@
 import type { Hub } from "./hub.ts";
 import { CATEGORY_LABEL, DECLINE_LABEL, type CategoryStats, type Initiative, type Outcome } from "./initiatives.ts";
-import { parisParts } from "../scheduler/automations.ts";
+import { localParts } from "../scheduler/automations.ts";
 
 /**
  * La boucle d'initiatives : observer (tour de veille) → proposer (avec un critère de réussite) → décider
@@ -133,7 +133,7 @@ export function learningForPrompt(hub: Hub, now = new Date()): string {
     .map((i) => `- « ${i.title} » : ${i.feedback === "inutile" ? "jugée pas utile" : i.outcome === "partiel" ? "critère en partie atteint" : "ratée"}${i.outcome_note ? ` (${i.outcome_note})` : ""}`);
   if (!lines.length) return "";
   return `Bilan de tes propositions sur 30 jours (respecte les conclusions « à éviter ») :
-${lines.join("\n")}${refusals.length ? `\n\nDerniers refus de Charles, et pourquoi :\n${refusals.join("\n")}` : ""}${misses.length ? `\n\nCe qui n'a pas marché (fais mieux, ou ne le repropose pas) :\n${misses.join("\n")}` : ""}`;
+${lines.join("\n")}${refusals.length ? `\n\nDerniers refus de l'utilisateur, et pourquoi :\n${refusals.join("\n")}` : ""}${misses.length ? `\n\nCe qui n'a pas marché (fais mieux, ou ne le repropose pas) :\n${misses.join("\n")}` : ""}`;
 }
 
 /** Le bilan de la semaine, pour le Calendrier. */
@@ -158,7 +158,7 @@ export function startInitiativeLoop(hub: Hub, judge?: (prompt: string) => Promis
     try {
       const n = await measureInitiatives(hub, judge);
       if (n) hub.touch();
-      const p = parisParts(now());
+      const p = localParts(now());
       const done = store.db.prepare("SELECT value FROM app_settings WHERE key = 'initiatives_bilan_day'").get() as { value: string } | undefined;
       if (p.weekday === 7 && p.hour >= BILAN_HOUR && done?.value !== p.date) {
         store.db.prepare("INSERT INTO app_settings (key, value) VALUES ('initiatives_bilan_day', ?) ON CONFLICT DO UPDATE SET value = excluded.value, updated_at = datetime('now')").run(p.date);

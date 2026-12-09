@@ -22,8 +22,8 @@ export function turnBudget(raw = process.env.CLARK_MAX_TURNS_PER_MISSION): numbe
 }
 
 export const BUDGET_REFUSAL =
-  "Refusé : le budget de tours de cette mission est atteint et Charles ne l'a pas prolongé. Arrête-toi maintenant : ne lance plus aucune action, réponds en résumant ce qui est fait et ce qui reste à faire.";
-export const BUDGET_CONTINUE = "(Message de Clark, pas de Charles) Charles a prolongé le budget de tours de cette mission : reprends exactement où tu en étais.";
+  "Refusé : le budget de tours de cette mission est atteint et l'utilisateur ne l'a pas prolongé. Arrête-toi maintenant : ne lance plus aucune action, réponds en résumant ce qui est fait et ce qui reste à faire.";
+export const BUDGET_CONTINUE = "(Message de Clark, pas de l'utilisateur) l'utilisateur a prolongé le budget de tours de cette mission : reprends exactement où tu en étais.";
 
 type Mission = { key: string; what: string; where: { sql: string; arg: string | number } };
 
@@ -60,7 +60,7 @@ function extend(db: DatabaseSync, key: string, by: number) {
 export type MissionGuard = {
   /** Le budget est-il dépassé (sans rien demander) ? */
   over(): boolean;
-  /** null : l'action peut passer (budget restant, ou prolongé par Charles). Sinon le refus à donner à l'agent. */
+  /** null : l'action peut passer (budget restant, ou prolongé par l'utilisateur). Sinon le refus à donner à l'agent. */
   check(): Promise<string | null>;
 };
 

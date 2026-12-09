@@ -2,12 +2,13 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Store } from "../memory/store.ts";
 import { MEMORY_KINDS, type MemoryKind } from "../memory/store.ts";
 import { FRESH_CONTEXT_NOTE, NEW_CONVERSATION_NOTE, type Conversation, type Message } from "./conversation.ts";
+import { userTimeZone } from "./timezone.ts";
 
 /**
  * Mémoire de séance. Une seule conversation avec Clark : après une longue pause, il repart d'un
  * contexte neuf. Juste avant, la séance qui se termine est résumée (ce qui a été dit, décidé, ce qui
  * reste ouvert) ; le résumé est relu au début de la séance suivante, dans le prompt système. Les
- * faits durables qu'il contient sont proposés comme souvenirs (Charles confirme, comme toujours).
+ * faits durables qu'il contient sont proposés comme souvenirs (l'utilisateur confirme, comme toujours).
  *
  * C'est la couche entre la conversation en cours et le journal quotidien (qui ne couvre que les
  * jours passés) : elle garde le fil d'une séance à l'autre dans la même journée.
@@ -42,18 +43,18 @@ export function sessionTranscript(conversation: Conversation, conversationId: nu
   for (let i = all.length - 1; i >= 0; i--) if (isBreak(all[i])) { start = i + 1; break; }
   const exchanges = all.slice(start).filter((m) => m.role === "user" || m.role === "clark").slice(-MAX_MESSAGES);
   if (!exchanges.some((m) => m.role === "user")) return null;
-  let text = exchanges.map((m) => `${m.role === "user" ? "Charles" : "Clark"} : ${m.text.replace(/\s+/g, " ").slice(0, 700)}`).join("\n");
+  let text = exchanges.map((m) => `${m.role === "user" ? "L'utilisateur" : "Clark"} : ${m.text.replace(/\s+/g, " ").slice(0, 700)}`).join("\n");
   if (text.length > MAX_CHARS) text = text.slice(-MAX_CHARS);
   return { text, until: exchanges.at(-1)!.id };
 }
 
 export function sessionPrompt(transcript: string): string {
-  return `Voici une séance de conversation entre Charles et son assistant Clark, qui vient de se terminer après une longue pause.
+  return `Voici une séance de conversation entre l'utilisateur et son assistant Clark, qui vient de se terminer après une longue pause.
 
 ${transcript}
 
 Résume-la pour que Clark reprenne le fil à la séance suivante. Réponds uniquement par un bloc JSON :
-{"resume": "2 à 4 phrases : de quoi on a parlé, où on en est", "decide": ["ce qui a été décidé, une ligne chacun"], "ouvert": ["ce qui reste à faire ou en attente, une ligne chacun"], "souvenirs": [{"kind": "fact|preference|project|person|event|lesson", "content": "un fait durable sur Charles, compréhensible hors contexte, dates en absolu"}]}
+{"resume": "2 à 4 phrases : de quoi on a parlé, où on en est", "decide": ["ce qui a été décidé, une ligne chacun"], "ouvert": ["ce qui reste à faire ou en attente, une ligne chacun"], "souvenirs": [{"kind": "fact|preference|project|person|event|lesson", "content": "un fait durable sur l'utilisateur, compréhensible hors contexte, dates en absolu"}]}
 
 Règles : en français, sans rien inventer ; « decide », « ouvert » et « souvenirs » peuvent être vides ; au plus 5 éléments par liste ; dans « souvenirs », seulement ce qui servira encore dans des semaines (pas le détail de la séance).`;
 }
@@ -96,10 +97,10 @@ export async function summarizeSession(
   if (!note) return null;
   ensureSessionNotes(deps.store.db);
   deps.store.db.prepare("INSERT INTO session_notes (chat_id, conversation_id, until_message, note) VALUES (?, ?, ?, ?)").run(chatId, convId, t.until, JSON.stringify(note));
-  const day = at.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" });
+  const day = at.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: userTimeZone() });
   for (const s of note.souvenirs) {
     try {
-      deps.store.propose({ kind: s.kind, content: s.content, source: `Résumé de la séance du ${day} avec Charles`, importance: 2 });
+      deps.store.propose({ kind: s.kind, content: s.content, source: `Résumé de la séance du ${day} avec l'utilisateur`, importance: 2 });
     } catch {}
   }
   return note;
@@ -113,7 +114,7 @@ export function sessionNoteForPrompt(db: DatabaseSync, chatId: number): string {
     .get(chatId) as { note: string; created_at: string } | undefined;
   if (!row) return "";
   const n = JSON.parse(row.note) as SessionNote;
-  const when = new Date(`${row.created_at.replace(" ", "T")}Z`).toLocaleString("fr-FR", { weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+  const when = new Date(`${row.created_at.replace(" ", "T")}Z`).toLocaleString("fr-FR", { weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: userTimeZone() });
   const bullets = (title: string, items: string[]) => (items.length ? `\n\n${title} :\n${items.map((i) => `- ${i}`).join("\n")}` : "");
   return `Résumé de la séance qui s'est terminée ${when} (ta session d'agent est neuve, le fil de la conversation, lui, continue) :\n\n${n.resume}${bullets("Décidé", n.decide)}${bullets("Encore ouvert", n.ouvert)}`;
 }

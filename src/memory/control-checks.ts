@@ -3,7 +3,7 @@ import type { Memory, Store } from "./store.ts";
 
 /**
  * Requêtes de contrôle de la mémoire (idée reprise d'Emilien : « les mêmes résultats sur nos 5 requêtes
- * de contrôle » après sa migration). Cinq questions fixes, formulées comme Charles les poserait, passent
+ * de contrôle » après sa migration). Cinq questions fixes, formulées comme l'utilisateur les poserait, passent
  * par la même recherche que l'outil recall (mots + sens). Chaque passage note ce qu'elles retrouvent ;
  * au suivant, un souvenir encore valide qu'une requête retrouvait et qu'elle ne retrouve plus est une
  * régression de la recherche (index abîmé, modèle d'embeddings changé, entretien trop zélé) : la page

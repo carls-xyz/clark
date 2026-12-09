@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { ENGINE_ROLES, parseRoleEngines, type Config } from "../config.ts";
 import { DEFAULT_NET_DOMAINS, invalidDomains } from "../policy/network.ts";
+import { validTimeZone } from "./timezone.ts";
+import { validProjectsDir } from "./projects-dir.ts";
 
 /**
  * Les réglages de Clark modifiables dans l'interface (Réglages › Général). Chacun correspond à
@@ -14,7 +16,7 @@ export type SettingDef = {
   label: string;
   hint: string;
   section: "Toi" | "Conversations" | "Veille et brief" | "Dev" | "Moteurs" | "Dépense" | "Sécurité" | "Autonomie";
-  type: "int" | "number" | "bool" | "hour" | "select" | "roles" | "domains" | "models" | "name";
+  type: "int" | "number" | "bool" | "hour" | "select" | "roles" | "domains" | "models" | "name" | "tz" | "path";
   min?: number;
   max?: number;
   options?: [string, string][];
@@ -25,12 +27,14 @@ export type SettingDef = {
 };
 
 export const SETTINGS: SettingDef[] = [
+  { key: "timeZone", env: "CLARK_TZ", label: "Fuseau horaire", hint: "Pour les heures des routines, des rappels et de l'agenda, et les dates qu'il écrit. Vide : celui du Mac.", section: "Toi", type: "tz", fallback: "", apply: "now" },
   { key: "ownerName", env: "CLARK_OWNER_NAME", label: "Ton prénom", hint: "Clark s'en sert pour te nommer dans ses consignes et celles de ses agents. Vide : il parle de « l'utilisateur ».", section: "Toi", type: "name", fallback: "", apply: "now" },
   { key: "newConversation", env: "CLARK_NEW_CONVERSATION_HOURS", label: "Contexte neuf après", hint: "Heures sans échange : à ton message suivant, Clark repart d'un contexte neuf, dans la même conversation (sa mémoire longue reste). 0 : jamais.", section: "Conversations", type: "int", min: 0, max: 168, fallback: "4", apply: "now" },
   { key: "heartbeat", env: "CLARK_HEARTBEAT_MINUTES", label: "Tour de veille", hint: "Toutes les N minutes, de 8 h à 21 h. 0 : coupé.", section: "Veille et brief", type: "int", min: 0, max: 1440, fallback: "120", apply: "now" },
   { key: "ideas", env: "CLARK_IDEAS_HOUR", label: "Tour d'idées", hint: "Heure du tour d'idées (0 à 23) : Clark parcourt quelques sites et note des idées de projets. Vide : coupé.", section: "Veille et brief", type: "hour", fallback: "15", apply: "now" },
   { key: "brief", env: "CLARK_BRIEF_HOUR", label: "Brief du matin", hint: "Heure du brief (0 à 23). Vide : pas de brief.", section: "Veille et brief", type: "hour", fallback: "", apply: "now" },
   { key: "maxAgents", env: "CLARK_MAX_AGENTS", label: "Agents en même temps, au plus", hint: "Toutes sortes confondues (demandes, équipes, délégations, code, tours de fond). Tes demandes passent avant les tours de fond, qui attendent une place.", section: "Moteurs", type: "int", min: 1, max: 10, fallback: "3", apply: "now" },
+  { key: "projectsDir", env: "CLARK_PROJECTS_DIR", label: "Dossier des projets", hint: "Là où tu ranges tes projets : point de départ du terminal et des commandes. Vide : ~/Developer s'il existe, sinon ton dossier personnel.", section: "Dev", type: "path", fallback: "", apply: "restart" },
   { key: "devParallel", env: "CLARK_DEV_PARALLEL", label: "Agents de code en même temps", hint: "Au-delà, les autres attendent un agent libre. Le quota s'épuise vite.", section: "Dev", type: "int", min: 1, max: 6, fallback: "2", apply: "now" },
   { key: "stall", env: "CLARK_STALL_MINUTES", label: "Agent silencieux après", hint: "Minutes sans activité avant de te prévenir.", section: "Dev", type: "int", min: 1, max: 240, fallback: "10", apply: "now" },
   { key: "prPoll", env: "CLARK_PR_POLL_MINUTES", label: "Relecture des PR", hint: "Toutes les N minutes : CI, reviews, merge.", section: "Dev", type: "int", min: 1, max: 120, fallback: "3", apply: "restart" },
@@ -49,6 +53,7 @@ export const SETTINGS: SettingDef[] = [
     fallback: "",
     apply: "now",
   },
+  { key: "teamParallel", env: "CLARK_TEAM_PARALLEL", label: "Missions d'équipe en même temps", hint: "Chercheur, rédacteur, relecteur… Au-delà, les autres attendent. 2 convient à un Mac de 8 Go ; plus, si ton Mac a de la mémoire.", section: "Moteurs", type: "int", min: 1, max: 6, fallback: "2", apply: "now" },
   { key: "turnsMission", env: "CLARK_MAX_TURNS_PER_MISSION", label: "Tours par mission", hint: "Actions d'un agent (commande, lecture, outil) pour une délégation ou une tâche de code, relances comprises. Au-delà, l'agent se met en pause et te demande dans À traiter s'il continue. 0 : pas de limite.", section: "Moteurs", type: "int", min: 0, max: 5000, fallback: "500", apply: "now" },
   { key: "agentModels", env: "CLARK_AGENT_MODELS", label: "Modèle des agents choisi par Clark", hint: "En déléguant, Clark donne un niveau à la mission (rapide, standard, approfondi) : l'agent prend le modèle qui va avec, et un niveau plus bas quand le quota dépasse 80 %. Coupé : chaque agent prend le modèle choisi pour son moteur.", section: "Moteurs", type: "bool", fallback: "on", apply: "now" },
   { key: "backup", env: "CLARK_BACKUP_ENGINE", label: "Moteur de secours", hint: "Quota d'un moteur atteint : l'autre prend le relais. Coupé : Claude et Codex ne servent qu'à ce que tu leur confies (relecture croisée, rôles).", section: "Moteurs", type: "bool", fallback: "off", apply: "now" },
@@ -202,6 +207,10 @@ export function validate(d: SettingDef, v: string): string | null {
       if ((d.min !== undefined && n < d.min) || (d.max !== undefined && n > d.max)) return `${d.label} : entre ${d.min} et ${d.max}.`;
       return null;
     }
+    case "tz":
+      return v === "" || validTimeZone(v) ? null : `${d.label} : un fuseau comme Europe/Paris ou America/New_York, ou vide.`;
+    case "path":
+      return validProjectsDir(v) ? null : `${d.label} : un chemin complet (/Users/toi/Projets ou ~/Projets), ou vide.`;
     case "name":
       return v === "" || (v.length <= 40 && /^[\p{L}][\p{L}\p{M} '’-]*$/u.test(v)) ? null : `${d.label} : des lettres seulement (40 au plus), ou vide.`;
     case "hour":

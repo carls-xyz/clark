@@ -26,7 +26,7 @@ import { relatedNotes, setRelatedFinder } from "./obsidian/related.ts";
 import { semanticOf, stopEmbedder } from "./memory/semantic.ts";
 import { claudeJudge, claudeThink } from "./engines/judge.ts";
 import { startMemoryReview } from "./core/memory-review.ts";
-import { parisDay, startDailyJournal, writeJournalNow } from "./core/daily-journal.ts";
+import { localDay, startDailyJournal, writeJournalNow } from "./core/daily-journal.ts";
 import { startTopics, topicsOf } from "./obsidian/topics.ts";
 import { startWorktreeSweep } from "./dev/cleanup.ts";
 import type { Quota } from "./engines/quota.ts";
@@ -35,6 +35,7 @@ import { defaultDriver, extensionBridge } from "./browser/extension.ts";
 import { BrowserService, setBrowser } from "./browser/service.ts";
 import { MacMessages } from "./imessage/backend.ts";
 import { MessagesService, setMessages } from "./imessage/service.ts";
+import { setSlack, SlackService, slackToken } from "./slack/slack.ts";
 import { installAgentQuestions } from "./dev/agent-question-triage.ts";
 import { retitleBacklog } from "./dev/titles.ts";
 import { connectIMessage } from "./gateway/imessage.ts";
@@ -60,6 +61,8 @@ import { createPinger } from "./core/ping.ts";
 import { cachedHealth } from "./core/health.ts";
 import { improveSources, startImproveLoop } from "./core/improve.ts";
 import { deployImprovement, realGit, startImproveDeployLoop } from "./core/improve-deploy.ts";
+import { userTimeZone } from "./core/timezone.ts";
+import { projectsDir } from "./core/projects-dir.ts";
 
 // Le journal ne garde jamais un secret en clair (jeton Telegram dans une erreur réseau, clé d'API…).
 installLogRedaction();
@@ -156,7 +159,11 @@ setBrowser(browser);
 // iMessage : tes conversations (lecture, envoi avec accord) et, si CLARK_IMESSAGE_SELF est réglé, un canal pour parler à Clark.
 const messages = new MessagesService(new MacMessages(), store.db, { self: process.env.CLARK_IMESSAGE_SELF });
 setMessages(messages);
-// Questions des agents de code : Clark tranche ce que le brief permet, le reste part à Charles.
+// Slack : lire tes canaux, chercher, poster avec ton accord (jeton SLACK_USER_TOKEN, lu à chaque usage).
+const slack = new SlackService({ hooks: { approve: (taskId, req) => hub.approveTask(taskId, req), onChange: () => hub.touch() } });
+setSlack(slack);
+if (slackToken()) void slack.refresh();
+// Questions des agents de code : Clark tranche ce que le brief permet, le reste part à l'utilisateur.
 installAgentQuestions(hub);
 // Titres courts des tâches de code encore titrées par le début de leur consigne : une minute après le démarrage, une à la fois.
 setTimeout(() => void retitleBacklog(hub, { pauseMs: 3000 }), 60_000).unref();
@@ -262,7 +269,7 @@ if (vault) {
 }
 
 // Terminal de l'utilisateur (interface web du Mac) : ses commandes, et celles que Clark propose.
-const terminal = new Terminal({ cwd: join(homedir(), "Developer"), onChange: () => hub.touch() });
+const terminal = new Terminal({ cwd: projectsDir(), onChange: () => hub.touch() });
 store.terminal.expireStale(); // celles d'avant le redémarrage : plus personne pour cliquer
 const announced = new Set<number>();
 const terminalWatch = setInterval(() => {
@@ -301,12 +308,13 @@ const web = await startWeb(hub, {
   obsidian: {
     status: () => obsidian,
     syncNow: syncVault,
-    ...(claude.mode !== "none" ? { writeJournal: () => writeJournalNow(hub, parisDay(new Date()), journalThink, vault) } : {}),
+    ...(claude.mode !== "none" ? { writeJournal: () => writeJournalNow(hub, localDay(new Date()), journalThink, vault) } : {}),
   },
   port: config.webPort,
   browser,
   extension: extensionBridge(),
   messages,
+  slack,
   plugins,
   settings,
   notify: notifyStore,
@@ -393,7 +401,7 @@ if (existsSync(watchdogNote)) {
   rmSync(watchdogNote, { force: true });
   // Mémorisé (survit au redémarrage) : la fenêtre d'observation de l'auto-amélioration y voit une régression.
   if (at) store.db.prepare("INSERT INTO app_settings (key, value) VALUES ('last_watchdog_restart', ?) ON CONFLICT DO UPDATE SET value = excluded.value, updated_at = datetime('now')").run(at);
-  void hub.post(OWNER_CHAT, `Je ne répondais plus : la surveillance locale m'a relancé${at ? ` (${new Date(at).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })})` : ""}. Le journal dit peut-être pourquoi (scripts/service.sh logs).`, "system", "health");
+  void hub.post(OWNER_CHAT, `Je ne répondais plus : la surveillance locale m'a relancé${at ? ` (${new Date(at).toLocaleString("fr-FR", { timeZone: userTimeZone() })})` : ""}. Le journal dit peut-être pourquoi (scripts/service.sh logs).`, "system", "health");
 }
 // Alertes de santé (Telegram, selon Réglages › Notifications) et ping externe (CLARK_PING_URL).
 // Boucle d'initiatives : chaque proposition lancée est mesurée contre son critère, puis bilan par catégorie.

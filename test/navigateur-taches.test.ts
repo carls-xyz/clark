@@ -135,7 +135,7 @@ test("service : Échap passe sans accord, Entrée attend l'accord et rien n'est 
   assert.match(esc, /Page : Vercel/);
   assert.deepEqual(d.calls, ["key Escape focus"]);
   const enter = await b.act(1, "press", { key: "Enter", ref: "e1" });
-  assert.match(enter, /Charles a refusé/);
+  assert.match(enter, /[Ll]'utilisateur a refusé/);
   assert.equal(asked.length, 1);
   assert.match(asked[0], /appuyer sur Enter dans « Nom de la base »/);
   assert.deepEqual(d.calls, ["key Escape focus"], "Entrée n'a pas été pressée");

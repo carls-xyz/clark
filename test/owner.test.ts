@@ -34,3 +34,20 @@ test("réglage « Ton prénom » : lettres, accents, tiret et apostrophe ; vide 
   for (const ok of ["", "Léa", "Jean-Marc", "Zoë", "D'Arcy", "Anne Sophie"]) assert.equal(validate(d, ok), null, ok);
   for (const bad of ["<b>", "1Léa", "a".repeat(41), "Léa;rm"]) assert.notEqual(validate(d, bad), null, bad);
 });
+
+test("plus aucun prénom écrit en dur dans le code, sauf la constante qui relit les données d'avant", async () => {
+  const { readdirSync, readFileSync, statSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const walk = (dir: string): string[] => readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? walk(join(dir, f)) : [join(dir, f)]));
+  const hits = walk("src")
+    .filter((f) => /\.(ts|js|html)$/.test(f))
+    .flatMap((f) => readFileSync(f, "utf8").split("\n").map((line, i) => ({ f, i, line })))
+    .filter((x) => /\bCharles\b/.test(x.line) && !x.line.startsWith("export const LEGACY_OWNER = "));
+  assert.deepEqual(hits.map((x) => `${x.f}:${x.i + 1}`), []);
+});
+
+test("une tâche d'avant (« Message de Charles : ») cite toujours la demande, pas la consigne interne", async () => {
+  const { askedText } = await import("../src/tasks/journal.ts");
+  assert.equal(askedText("[Affiché à 9 h]\nnote\n\nMessage de Charles : Rappelle-moi demain"), "Rappelle-moi demain");
+  assert.equal(askedText("[Affiché à 9 h]\nnote\n\nMessage de l'utilisateur : Rappelle-moi demain"), "Rappelle-moi demain");
+});
