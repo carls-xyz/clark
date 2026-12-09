@@ -26,8 +26,9 @@
     "typescript": "^7.0.2"
   },
   "private": true,
+  "license": "MIT",
   "engines": {
-    "node": ">=24"
+    "node": ">=26"
   },
   "bin": {
     "clark": "bin/clark.mjs"

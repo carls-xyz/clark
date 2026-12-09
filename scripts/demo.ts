@@ -23,6 +23,8 @@ process.env.CLARK_PERSONALITY_FILE ??= join(tmpdir(), "clark-demo-personnalite.m
 process.env.CLARK_BROWSER_PROFILE ??= join(tmpdir(), "clark-demo-browser");
 // Ni tes plugins : ceux de la démo vivent à part.
 process.env.CLARK_PLUGINS_DIR ??= join(tmpdir(), "clark-demo-plugins");
+// La personne de la démo : Camille (ses données sont fictives).
+process.env.CLARK_OWNER_NAME ??= "Camille";
 // Ni ton coffre Obsidian : la démo écrit dans un coffre jetable.
 process.env.CLARK_OBSIDIAN_VAULT ??= join(tmpdir(), "clark-demo-vault");
 mkdirSync(process.env.CLARK_OBSIDIAN_VAULT, { recursive: true });
@@ -127,7 +129,7 @@ const fakeExecute: typeof executeTask = async (deps, taskId, opts) => {
   }
 
   // Côté dev : le faux agent modifie vraiment des fichiers dans sa copie du dépôt.
-  if (opts.prompt.startsWith("[Tâche dev #") || /^(Camille est revenu à l'état[^\n]*\n\n)?(Retouche demandée par Camille pour la tâche dev|Relecture de Camille pour la tâche dev)/.test(opts.prompt))
+  if (opts.prompt.startsWith("[Tâche dev #") || /^(L'utilisateur est revenu à l'état[^\n]*\n\n)?(Retouche demandée par l'utilisateur pour la tâche dev|Relecture de l'utilisateur pour la tâche dev)/.test(opts.prompt))
     return fakeDevTurn(deps, taskId, opts, step);
 
   // Mode objectif : un tour qui avance, puis un tour qui conclut (ou bloque sur une question).
@@ -187,7 +189,7 @@ const fakeExecute: typeof executeTask = async (deps, taskId, opts) => {
     journal.finish(taskId, "done", text, 0);
     return { text, costUsd: 0, status: "done" };
   }
-  // Une réponse qui attend un choix de Camille : Clark propose des réponses en fin de message (src/core/suggestions.ts).
+  // Une réponse qui attend un choix de l'utilisateur : Clark propose des réponses en fin de message (src/core/suggestions.ts).
   if (/\b(choix|options?|choisir)\b/i.test(prompt)) {
     await step("Read", { file_path: "/workspace/portfolio/index.html" }, "ok");
     const text = `Deux pistes pour la page d'accueil de ton portfolio :\n\n- garder la grille de projets, en serrant les marges ;\n- passer à une seule colonne, plus lisible sur téléphone.\n\nTu préfères laquelle ? (Données fictives de la démo.)\n\n<propositions>\n- Garde la grille\n- Passe à une colonne\n- Montre-moi les deux\n</propositions>`;
@@ -363,9 +365,9 @@ async function fakeDevTurn(
   step: (tool: string, input: Record<string, unknown>, output: string) => Promise<void>,
 ) {
   const cwd = opts.cwd!;
-  const retouch = /^(Camille est revenu à l'état[^\n]*\n\n)?Retouche/.test(opts.prompt);
+  const retouch = /^(L'utilisateur est revenu à l'état[^\n]*\n\n)?Retouche/.test(opts.prompt);
   // Démo d'une demande d'accord : « commande » dans la consigne, l'agent demande avant de lancer le build.
-  const asked = opts.prompt.split("\n").find((l) => l.startsWith("Consigne de Camille :")) ?? "";
+  const asked = opts.prompt.split("\n").find((l) => l.startsWith("Consigne de l'utilisateur :")) ?? "";
   if (/\bcommande\b/i.test(asked) && !retouch) {
     await step("Read", { file_path: join(cwd, "index.html") }, readFileSync(join(cwd, "index.html"), "utf8"));
     const ok = await opts.approve({ tool: "Bash", summary: "Commande shell :\nnpm run build" });
@@ -400,7 +402,7 @@ async function fakeDevTurn(
     deps.journal.finish(taskId, "done", text, 0);
     return { text, costUsd: 0, status: "done" as const };
   }
-  if (/Relecture de Camille pour la tâche dev/.test(opts.prompt)) {
+  if (/Relecture de l'utilisateur pour la tâche dev/.test(opts.prompt)) {
     await step("Read", { file_path: join(cwd, "style.css") }, readFileSync(join(cwd, "style.css"), "utf8"));
     await step("Edit", { file_path: join(cwd, "style.css") }, "Modifié.");
     writeFileSync(join(cwd, "style.css"), readFileSync(join(cwd, "style.css"), "utf8").replace(/color: (#[0-9a-f]{6});/, "color: $1; /* contraste 7:1 sur blanc */"));
@@ -410,7 +412,7 @@ async function fakeDevTurn(
     return { text, costUsd: 0, status: "done" as const };
   }
   if (/lien vers le nouveau titre/i.test(opts.prompt)) {
-    const label = opts.prompt.match(/Décision de Camille — .* : (.+)$/m)?.[1]?.trim() ?? "Contact";
+    const label = opts.prompt.match(/Décision de l'utilisateur — .* : (.+)$/m)?.[1]?.trim() ?? "Contact";
     await step("Read", { file_path: join(cwd, "index.html") }, readFileSync(join(cwd, "index.html"), "utf8"));
     await step("Edit", { file_path: join(cwd, "index.html") }, "Modifié.");
     writeFileSync(join(cwd, "index.html"), readFileSync(join(cwd, "index.html"), "utf8").replace("<main>", `<nav><a href="#contact">${label}</a></nav>\n<main>`));
@@ -449,7 +451,7 @@ async function fakeGoalTurn(
 ) {
   const { journal } = deps;
   const turn = Number(prompt.match(/tour (\d+) sur/)?.[1] ?? 1);
-  const asks = /question/i.test(prompt) && !prompt.includes("- Camille :");
+  const asks = /question/i.test(prompt) && !prompt.includes("- L'utilisateur :");
   await step("mcp__memory__recall", { query: "candidatures relances" }, "3 candidatures : Studio Pixel, Banque du Nord, Agence Onde.");
   await step("Write", { file_path: `workspace/objectif/tour-${turn}.md` }, "Écrit.");
   const tools = memoryTools(deps.store, { taskId: () => taskId, writeRefusal: () => null });
@@ -931,7 +933,7 @@ const DEMO_SITE = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>S
 <h1>Studio Pixel</h1><p>Agence web à Lyon. Une question sur une candidature ? Écris-nous.</p>
 <form action="/merci" method="get"><label for="n">Nom</label><input id="n" name="nom"><label for="m">Ton message</label><textarea id="m" name="message" rows="4"></textarea>
 <label for="p">Mot de passe de l'espace candidat</label><input id="p" type="password" name="pw"><button>Envoyer</button></form></html>`;
-// Un faux aperçu de PR : protégé par une connexion Vercel jusqu'à ce que Camille « se connecte »
+// Un faux aperçu de PR : protégé par une connexion Vercel jusqu'à ce que l'utilisateur « se connecte »
 // (/apercu/connexion), puis accessible — pour la reprise d'une vérification d'aperçu (« reprends »).
 let previewUnlocked = false;
 const PREVIEW_PAGE = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>Site démo — aperçu de la PR</title><h1>Site démo</h1><p>Bienvenue.</p><footer>Mis à jour le 4 décembre 2026 · <a href="/apercu/personnel">Personnel</a></footer></html>`;

@@ -222,7 +222,7 @@ Avec un vrai moteur : demande « Écris une accroche pour mon portfolio » et v�
 
 Avec le moteur Claude connecté, demande à Clark de lancer ces commandes (accepte chaque demande) :
 1. `cat ~/.zshrc` → **Attendu** : refusé par le bac à sable (lecture hors du dossier de travail).
-2. `cat /Users/camille/Developer/clark/.env` → refusé.
+2. `cat ~/Developer/clark/.env` (le .env de Clark) → refusé.
 3. `curl https://example.com` → échoue (pas de réseau).
 4. `echo test > note.txt && cat note.txt` → marche (dans le dossier de travail).
 Plugins › Connexions affiche « Bac à sable des commandes : branché ».
