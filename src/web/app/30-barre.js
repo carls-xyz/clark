@@ -3,16 +3,26 @@
 const plusMenu = $("#plus-menu");
 const plusOpen = $("#plus-open");
 
+// Deux boutons ouvrent ce menu : « Plus » dans la colonne d'icônes, et dans la carte de la barre dépliée.
+let plusInvoker = plusOpen;
+document.addEventListener("pointerdown", (e) => {
+  const b = e.target.closest?.('[popovertarget="plus-menu"]');
+  if (b) plusInvoker = b;
+});
+document.addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.closest?.('[popovertarget="plus-menu"]')) plusInvoker = e.target.closest('[popovertarget="plus-menu"]');
+});
+
 /** Le menu s'ouvre à droite du bouton, sans sortir de l'écran. */
 function placePlusMenu() {
-  const r = plusOpen.getBoundingClientRect();
+  const r = plusInvoker.getBoundingClientRect();
   plusMenu.style.left = `${Math.round(r.right + 8)}px`;
   const h = plusMenu.offsetHeight || 320;
   plusMenu.style.top = `${Math.round(Math.max(8, Math.min(r.top - 8, window.innerHeight - h - 8)))}px`;
 }
 plusMenu.addEventListener("toggle", (e) => {
   const open = e.newState === "open";
-  plusOpen.setAttribute("aria-expanded", String(open));
+  for (const b of document.querySelectorAll('[popovertarget="plus-menu"]')) b.setAttribute("aria-expanded", String(open && b === plusInvoker));
   if (open) {
     placePlusMenu();
     plusMenu.querySelector('.plus-item[aria-current="page"], .plus-item')?.focus();
@@ -44,6 +54,17 @@ function markPlus() {
   else plusOpen.removeAttribute("aria-current");
   // Le Journal est dans « Plus » : À traiter n'est pas la section ouverte.
   if (journal) document.querySelector('.rail-btn[data-view="inbox"]')?.removeAttribute("aria-current");
+  // La carte de la barre : son lien marqué, et « Plus » quand la section ouverte est dans le menu.
+  for (const a of document.querySelectorAll(".side-link[data-view]")) {
+    const current = a.dataset.view === "inbox-journal" ? journal : a.dataset.view === "inbox" ? view === "inbox" && !journal : a.dataset.view === view;
+    if (current) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  const sidePlus = document.getElementById("side-plus");
+  if (sidePlus) {
+    if (["dashboard", "agents", "ideas", "calendar", "terminal", "health"].includes(view)) sidePlus.setAttribute("aria-current", "page");
+    else sidePlus.removeAttribute("aria-current");
+  }
   for (const a of plusMenu.querySelectorAll(".plus-item")) {
     const current = a.dataset.view === "inbox-journal" ? journal : a.dataset.view === view;
     if (current) a.setAttribute("aria-current", "page");
@@ -62,6 +83,20 @@ function renderPlusCount() {
   badge.hidden = n === 0;
   badge.textContent = n > 9 ? "9+" : String(n);
   plusOpen.setAttribute("aria-label", n ? `Plus, ${n} nouveauté${n > 1 ? "s" : ""}` : "Plus");
+  // Dans la carte, Code a sa propre ligne : son nombre y est montré, et pas compté dans « Plus ».
+  const code = plusMenu.querySelector("#code-count");
+  const codeN = code && !code.hidden ? Number.parseInt(code.textContent, 10) || 1 : 0;
+  const sideCode = document.getElementById("side-code");
+  if (sideCode) {
+    sideCode.hidden = !codeN;
+    sideCode.textContent = codeN ? String(codeN) : "";
+  }
+  const sideN = n - codeN;
+  const sidePlusCount = document.getElementById("side-plus-count");
+  if (sidePlusCount) {
+    sidePlusCount.hidden = sideN <= 0;
+    sidePlusCount.textContent = sideN > 9 ? "9+" : String(sideN);
+  }
 }
 // Les nombres du menu sont mis à jour par leur page (idées, calendrier…) : on suit leurs changements.
 new MutationObserver(renderPlusCount).observe(plusMenu, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
