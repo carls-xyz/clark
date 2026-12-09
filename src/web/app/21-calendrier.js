@@ -1,8 +1,8 @@
 // ── Calendrier : veilles, brief du matin et tours d'idées, rangés par jour (hors de ta conversation) ──
 
 const CAL_SEEN_KEY = "clark.calendarSeenAt";
-const parisDay = (d) => d.toLocaleDateString("fr-CA", { timeZone: "Europe/Paris" }); // AAAA-MM-JJ
-let calMonth = parisDay(new Date()).slice(0, 7);
+const localDay = (d) => d.toLocaleDateString("fr-CA", { timeZone: userTz() }); // AAAA-MM-JJ
+let calMonth = localDay(new Date()).slice(0, 7);
 let calDay = null; // jour ouvert (AAAA-MM-JJ)
 let calData = null; // { month, runs }
 let calStamp = null; // dernière exécution connue au moment de la lecture
@@ -115,8 +115,8 @@ function renderCalendar() {
   const stamp = state.calendar?.recent?.[0] ?? "";
   if (!calLoading && (calData?.month !== calMonth || calStamp !== stamp)) void loadCalendar();
 
-  const today = parisDay(new Date());
-  const runs = (calData?.month === calMonth ? calData.runs : []).map((r) => ({ ...r, day: parisDay(parseDate(r.at)) })).filter((r) => r.day.startsWith(calMonth));
+  const today = localDay(new Date());
+  const runs = (calData?.month === calMonth ? calData.runs : []).map((r) => ({ ...r, day: localDay(parseDate(r.at)) })).filter((r) => r.day.startsWith(calMonth));
   const byDay = new Map();
   for (const r of runs) byDay.set(r.day, [...(byDay.get(r.day) ?? []), r]);
   // Jour ouvert : celui choisi, sinon aujourd'hui (s'il est dans le mois), sinon le dernier jour avec une veille.
@@ -203,8 +203,8 @@ $("#calendar").addEventListener("click", async (e) => {
     return;
   }
   if (e.target.closest("[data-cal-today]")) {
-    calMonth = parisDay(new Date()).slice(0, 7);
-    calDay = parisDay(new Date());
+    calMonth = localDay(new Date()).slice(0, 7);
+    calDay = localDay(new Date());
     renderCalendar();
     return;
   }

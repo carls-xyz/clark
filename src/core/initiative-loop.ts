@@ -1,6 +1,6 @@
 import type { Hub } from "./hub.ts";
 import { CATEGORY_LABEL, DECLINE_LABEL, type CategoryStats, type Initiative, type Outcome } from "./initiatives.ts";
-import { parisParts } from "../scheduler/automations.ts";
+import { localParts } from "../scheduler/automations.ts";
 
 /**
  * La boucle d'initiatives : observer (tour de veille) → proposer (avec un critère de réussite) → décider
@@ -158,7 +158,7 @@ export function startInitiativeLoop(hub: Hub, judge?: (prompt: string) => Promis
     try {
       const n = await measureInitiatives(hub, judge);
       if (n) hub.touch();
-      const p = parisParts(now());
+      const p = localParts(now());
       const done = store.db.prepare("SELECT value FROM app_settings WHERE key = 'initiatives_bilan_day'").get() as { value: string } | undefined;
       if (p.weekday === 7 && p.hour >= BILAN_HOUR && done?.value !== p.date) {
         store.db.prepare("INSERT INTO app_settings (key, value) VALUES ('initiatives_bilan_day', ?) ON CONFLICT DO UPDATE SET value = excluded.value, updated_at = datetime('now')").run(p.date);

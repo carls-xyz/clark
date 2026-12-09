@@ -1,4 +1,5 @@
 import { googleFetch } from "./auth.ts";
+import { userTimeZone } from "../core/timezone.ts";
 
 /** Google Agenda : les événements de tes agendas affichés, sur une période ; et créer un événement, après ton accord. */
 const API = "https://www.googleapis.com/calendar/v3";
@@ -33,11 +34,11 @@ export async function listEvents(from: Date, to: Date, fetchImpl?: typeof fetch)
 
 export type NewEvent = { title: string; date: string; start?: string; end?: string; location?: string; description?: string };
 
-/** Crée un événement dans l'agenda principal, à l'heure de Paris. Journée entière sans heure de début. */
+/** Crée un événement dans l'agenda principal, à l'heure locale. Journée entière sans heure de début. */
 export async function createEvent(e: NewEvent, fetchImpl?: typeof fetch): Promise<{ id: string; link: string }> {
   const nextDay = (d: string) => new Date(Date.parse(`${d}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
   const when = e.start
-    ? { start: { dateTime: `${e.date}T${e.start}:00`, timeZone: "Europe/Paris" }, end: { dateTime: `${e.date}T${e.end ?? addHour(e.start)}:00`, timeZone: "Europe/Paris" } }
+    ? { start: { dateTime: `${e.date}T${e.start}:00`, timeZone: userTimeZone() }, end: { dateTime: `${e.date}T${e.end ?? addHour(e.start)}:00`, timeZone: userTimeZone() } }
     : { start: { date: e.date }, end: { date: nextDay(e.date) } };
   const r = await googleFetch<{ id: string; htmlLink?: string }>(
     `${API}/calendars/primary/events`,
@@ -58,10 +59,10 @@ export function formatEvents(events: CalendarEvent[]): string {
   const fmt = (iso: string, allDay: boolean) =>
     allDay
       ? new Date(`${iso}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })
-      : new Date(iso).toLocaleString("fr-FR", { timeZone: "Europe/Paris", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      : new Date(iso).toLocaleString("fr-FR", { timeZone: userTimeZone(), weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return events
     .map((e) => {
-      const when = e.allDay ? `${fmt(e.start, true)} (journée)` : `${fmt(e.start, false)} → ${new Date(e.end).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" })}`;
+      const when = e.allDay ? `${fmt(e.start, true)} (journée)` : `${fmt(e.start, false)} → ${new Date(e.end).toLocaleTimeString("fr-FR", { timeZone: userTimeZone(), hour: "2-digit", minute: "2-digit" })}`;
       const extra = [e.location && `lieu : ${e.location}`, e.attendees.length && `avec : ${e.attendees.join(", ")}`, e.calendar !== "principal" && `agenda : ${e.calendar}`].filter(Boolean).join(" ; ");
       return `- ${when} — ${e.title}${extra ? ` (${extra})` : ""}${e.description ? `\n  ${e.description.replace(/\s+/g, " ")}` : ""}`;
     })

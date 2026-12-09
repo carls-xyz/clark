@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { BrowserContext, Page } from "playwright-core";
 import { paths } from "../config.ts";
 import { SNAPSHOT, hasText } from "./page-script.ts";
+import { userTimeZone } from "../core/timezone.ts";
 
 /** Un élément de la page, tel que Clark le voit et tel que les règles d'accord le jugent. */
 export type ElementInfo = {
@@ -126,7 +127,7 @@ export class ChromeDriver implements BrowserDriver {
       headless: !visible,
       viewport: { ...VIEWPORT },
       locale: "fr-FR",
-      timezoneId: "Europe/Paris",
+      timezoneId: userTimeZone(),
       acceptDownloads: false,
     });
     this.shown = visible;

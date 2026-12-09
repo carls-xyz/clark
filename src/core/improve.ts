@@ -9,6 +9,7 @@ import type { AlertState } from "./alerts.ts";
 import { OWNER_CHAT } from "./conversation.ts";
 import type { Hub } from "./hub.ts";
 import type { startDevGroup } from "../dev/groups.ts";
+import { userTimeZone } from "./timezone.ts";
 
 /**
  * Auto-amélioration encadrée de Clark : détecter, puis proposer.
@@ -114,8 +115,8 @@ export type ImproveSources = {
   silent: (now: Date) => DayReading[];
 };
 
-/** Un jour à Paris (AAAA-MM-JJ). */
-const parisDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Europe/Paris" });
+/** Un jour en heure locale (AAAA-MM-JJ). */
+const localDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: userTimeZone() });
 
 /** AAAA-MM-JJ décalé de n jours (midi UTC : insensible au changement d'heure). */
 function addDays(day: string, n: number): string {
@@ -126,7 +127,7 @@ function addDays(day: string, n: number): string {
 
 /** Les jours de la fenêtre se terminant à `now`, du plus ancien au plus récent. */
 function windowOf(now: Date, days: number): string[] {
-  const today = parisDay(now);
+  const today = localDay(now);
   const out: string[] = [];
   for (let i = days - 1; i >= 0; i--) out.push(addDays(today, -i));
   return out;
@@ -562,7 +563,7 @@ export class ImproveStore {
 
   /** Réserve une proposition et son quota journalier dans la même transaction. */
   propose(now: Date): Improvement | undefined {
-    const day = parisDay(now);
+    const day = localDay(now);
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const last = this.db.prepare("SELECT value FROM app_settings WHERE key = 'improve_proposed_day'").get() as { value: string } | undefined;
@@ -835,7 +836,7 @@ function firstExample(f: Pick<Improvement, "examples">): string {
  * Renvoie les détections appliquées.
  */
 export function refreshFiches(store: ImproveStore, now: Date): Detection[] {
-  const fromDay = addDays(parisDay(now), -(IMPROVE_WINDOW_DAYS - 1));
+  const fromDay = addDays(localDay(now), -(IMPROVE_WINDOW_DAYS - 1));
   const detections = detect(store.histories(fromDay), { now });
   const applied: Detection[] = [];
   for (const d of detections) {
@@ -852,7 +853,7 @@ export function refreshFiches(store: ImproveStore, now: Date): Detection[] {
  * Suit les erreurs du journal sans horodatage par ligne, par POSITION de lecture : on garde l'offset
  * d'octets déjà consommés et, à chaque passage, on ne lit QUE ce qui a été ajouté depuis (lignes
  * complètes, jusqu'au dernier saut de ligne). Chaque ligne d'erreur n'est donc comptée qu'une fois,
- * le jour où elle est lue, et cumulée dans le jour courant (remis à zéro à minuit, à Paris).
+ * le jour où elle est lue, et cumulée dans le jour courant (remis à zéro à minuit, heure locale).
  *
  * Une BAISSE du total n'est jamais un redémarrage (on ne relit pas d'anciennes lignes) : des lignes
  * ordinaires qui repoussent de vieilles erreurs hors d'une fenêtre ne recomptent rien. Un vrai
@@ -878,7 +879,7 @@ function makeErrorSource(logFile: string): (now: Date) => DayReading[] {
   let head: Buffer | null = null;
   const HEAD_BYTES = 256;
   return (now: Date) => {
-    const today = parisDay(now);
+    const today = localDay(now);
     if (day !== null && today !== day) attributed = new Map(); // nouveau jour : on repart de zéro
     day = today;
 
@@ -973,7 +974,7 @@ export function improveSources(opts: {
         if (userStopped(r.result)) continue; // arrêt voulu par l'utilisateur : pas un échec
         const at = parseSqlUtc(r.updated_at);
         if (!at) continue;
-        const day = parisDay(at);
+        const day = localDay(at);
         if (!win.has(day)) continue;
         // Signature = étiquette + cause, calculée en mémoire (hash non réversible). Pour une cause qui
         // porte une raison variable, ou une cause inconnue, le texte du résultat entre aussi dans le
@@ -995,7 +996,7 @@ export function improveSources(opts: {
         if (ev.kind !== "alerte") continue;
         const at = new Date(ev.at);
         if (Number.isNaN(at.getTime())) continue;
-        const day = parisDay(at);
+        const day = localDay(at);
         if (!win.has(day)) continue;
         // Signature depuis le texte brut (en mémoire, hash non réversible) ; exemple seulement par catégorie.
         const signature = errorSignature(ev.text);
@@ -1027,7 +1028,7 @@ function makeSilentSource(stalled: () => { taskId: number; since: number }[]): (
     for (const s of stalled()) {
       const at = new Date(s.since);
       if (Number.isNaN(at.getTime())) continue;
-      const day = parisDay(at);
+      const day = localDay(at);
       const key = `${s.taskId}\u0000${s.since}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -1035,7 +1036,7 @@ function makeSilentSource(stalled: () => { taskId: number; since: number }[]): (
     }
     // Purge des jours sortis de la fenêtre (et des épisodes qu'ils portaient).
     for (const day of [...byDay.keys()]) if (!win.has(day)) byDay.delete(day);
-    for (const key of [...seen]) if (!win.has(parisDay(new Date(Number(key.split("\u0000")[1]))))) seen.delete(key);
+    for (const key of [...seen]) if (!win.has(localDay(new Date(Number(key.split("\u0000")[1]))))) seen.delete(key);
     return [...byDay].filter(([day]) => win.has(day)).map(([day, count]) => ({ day, source: "silent" as const, signature, count, example: "Agent silencieux" }));
   };
 }

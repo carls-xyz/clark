@@ -6,7 +6,7 @@ import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { parseReview, reviewDue, runReview } from "../src/core/memory-review.ts";
 import { remindersOf } from "../src/core/reminders.ts";
-import { memoryTools, parisToUtc } from "../src/memory/tools.ts";
+import { memoryTools, localToUtc } from "../src/memory/tools.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
 
@@ -98,7 +98,7 @@ test("rappels : seulement à ta demande, à l'heure de Paris", () => {
   assert.match(fromCharles.remind_me.run({ text: "Relancer Studio Pixel", at: "2099-01-05T09:00" }), /^Rappel #1 prévu/);
   assert.equal(remindersOf(store.db).pending()[0].due_at, "2099-01-05 08:00:00", "9 h à Paris en hiver = 8 h UTC");
   assert.match(fromCharles.create_automation.run({ name: "Point du matin", prompt: "Fais le point de mes relances", frequency: "daily", time: "08:30" }), /créée et active/);
-  assert.equal(parisToUtc("2026-07-01T09:00")?.toISOString(), "2026-07-01T07:00:00.000Z", "été : UTC+2");
+  assert.equal(localToUtc("2026-07-01T09:00")?.toISOString(), "2026-07-01T07:00:00.000Z", "été : UTC+2");
 });
 
 test("git : un verrou momentané est réessayé au lieu d'échouer", async () => {

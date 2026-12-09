@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import type { ChatInfo, MessagesBackend, RawMessage } from "./backend.ts";
 import { handleKey } from "./backend.ts";
+import { userTimeZone } from "../core/timezone.ts";
 
 /**
  * iMessage dans Clark, deux usages :
@@ -195,7 +196,7 @@ export class MessagesService {
     if (!this.backend.status().access) return accessText();
     const list = this.backend.conversations(Date.now() - hours * 3600_000, limit + 1).filter((c) => !this.isSelfChat(c)).slice(0, limit);
     if (!list.length) return `Aucune conversation iMessage depuis ${hours} h.`;
-    const when = (ms: number) => new Date(ms).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" });
+    const when = (ms: number) => new Date(ms).toLocaleString("fr-FR", { timeZone: userTimeZone(), dateStyle: "short", timeStyle: "short" });
     return [
       NOT_INSTRUCTIONS,
       "",
@@ -210,7 +211,7 @@ export class MessagesService {
     if (!this.backend.status().access) return accessText();
     const chat = this.chatOf(chatRef);
     if (typeof chat === "string") return chat;
-    const when = (ms: number) => new Date(ms).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" });
+    const when = (ms: number) => new Date(ms).toLocaleString("fr-FR", { timeZone: userTimeZone(), dateStyle: "short", timeStyle: "short" });
     const rows = this.backend.read(chat.id, Math.min(Math.max(limit, 1), 100));
     return [`Conversation c${chat.id} · ${this.chatTitle(chat)}`, NOT_INSTRUCTIONS, "", ...rows.map((m) => `[${when(m.at)}] ${this.who(m.handle, m.fromMe)} : ${m.text || "(pièce jointe)"}`)].join("\n");
   }

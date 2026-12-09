@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { onMac } from "./platform.ts";
-import { parisParts } from "../scheduler/automations.ts";
+import { localParts } from "../scheduler/automations.ts";
 import type { DatabaseSync } from "node:sqlite";
 
 /**
@@ -65,10 +65,10 @@ export function checkPrefs(raw: unknown): { error: string } | { prefs: NotifyPre
 
 const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
 
-/** Heures calmes, heure de Paris ; une plage qui passe minuit (23:00 → 08:00) marche. */
+/** Heures calmes, heure locale ; une plage qui passe minuit (23:00 → 08:00) marche. */
 export function inQuiet(prefs: NotifyPrefs, now = new Date()): boolean {
   if (!prefs.quiet.on) return false;
-  const { hour: h, minute: m } = parisParts(now);
+  const { hour: h, minute: m } = localParts(now);
   const t = h * 60 + m;
   const a = minutes(prefs.quiet.from);
   const b = minutes(prefs.quiet.to);

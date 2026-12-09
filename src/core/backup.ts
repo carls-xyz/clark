@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { hostname, tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { parisParts } from "../scheduler/automations.ts";
+import { localParts } from "../scheduler/automations.ts";
 
 /**
  * Sauvegardes.
@@ -235,7 +235,7 @@ export async function remoteBackup(opts: { root: string; db: DatabaseSync; cfg: 
   try {
     prepareBundle({ root: opts.root, db: opts.db, out, google: (opts.env ?? process.env).CLARK_BACKUP_GOOGLE?.trim().toLowerCase() !== "off", commit: opts.commit, now });
     await run(["backup", out, "--tag", "clark", "--host", hostname(), "--quiet"], env);
-    const sunday = parisParts(now).weekday === 7;
+    const sunday = localParts(now).weekday === 7;
     await run(["forget", "--tag", "clark", "--group-by", "host,tags", ...RETENTION, ...(sunday ? ["--prune"] : []), "--quiet"], env);
     const list = JSON.parse(await run(["snapshots", "--tag", "clark", "--json"], env)) as unknown[];
     return Array.isArray(list) ? list.length : null;
@@ -306,12 +306,12 @@ export function drillDay(env: NodeJS.ProcessEnv = process.env): number | null {
 export const REMOTE_RETRY_MS = 30 * 60_000;
 export const REMOTE_MAX_TRIES = 4;
 
-/** Le créneau de la sauvegarde distante qu'on doit avoir fait : 3 h 30 aujourd'hui s'il est passé, sinon hier (heure de Paris). */
+/** Le créneau de la sauvegarde distante qu'on doit avoir fait : 3 h 30 aujourd'hui s'il est passé, sinon hier (heure locale). */
 export function remoteSlot(now: Date): string {
-  const p = parisParts(now);
+  const p = localParts(now);
   const passed = p.hour > BACKUP_HOUR || (p.hour === BACKUP_HOUR && p.minute >= REMOTE_MINUTE);
   if (passed) return p.date;
-  return parisParts(new Date(now.getTime() - 86_400_000)).date;
+  return localParts(new Date(now.getTime() - 86_400_000)).date;
 }
 
 /**
@@ -327,12 +327,12 @@ export function remoteDue(now: Date, lastOk: string | null, tries: { slot: strin
   return now.getTime() >= start;
 }
 
-/** L'instant du créneau (3 h 30 heure de Paris) du jour donné. */
+/** L'instant du créneau (3 h 30 heure locale) du jour donné. */
 function slotStart(day: string): Date {
-  // 3 h 30 à Paris = 2 h 30 UTC en hiver, 1 h 30 UTC en été : on cherche l'instant qui affiche 03:30 à Paris.
+  // 3 h 30 heure locale (à Paris : 2 h 30 UTC en hiver, 1 h 30 en été) : on cherche l'instant qui affiche 03:30.
   for (const utcHour of [1, 2]) {
     const d = new Date(`${day}T0${utcHour}:${String(REMOTE_MINUTE).padStart(2, "0")}:00Z`);
-    const p = parisParts(d);
+    const p = localParts(d);
     if (p.date === day && p.hour === BACKUP_HOUR && p.minute === REMOTE_MINUTE) return d;
   }
   return new Date(`${day}T02:${REMOTE_MINUTE}:00Z`);
@@ -344,7 +344,7 @@ export function startBackups(db: DatabaseSync, dir: string, opts: { root?: strin
   let drillDone: string | null = null;
   let busy = false;
   const tick = async () => {
-    const p = parisParts(now());
+    const p = localParts(now());
     if (!db.isOpen || busy) return;
     busy = true;
     try {

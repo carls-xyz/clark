@@ -52,10 +52,10 @@ function announceNew(before, now) {
   if (lines.length) $("#announce").textContent = lines.join(" ");
 }
 
-/** Heures calmes, heure de Paris (même règle que le serveur). */
+/** Heures calmes, dans le fuseau de l'utilisateur (même règle que le serveur). */
 function quietNow(prefs) {
   if (!prefs.quiet.on) return false;
-  const [h, m] = new Date().toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hour12: false }).split(":").map(Number);
+  const [h, m] = new Date().toLocaleTimeString("fr-FR", { timeZone: userTz(), hour: "2-digit", minute: "2-digit", hour12: false }).split(":").map(Number);
   const t = h * 60 + m;
   const at = (x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3));
   const a = at(prefs.quiet.from);
