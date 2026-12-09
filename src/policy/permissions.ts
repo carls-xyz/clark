@@ -73,6 +73,10 @@ const READ_ONLY = new Set([
   "mcp__memory__computer_scroll",
   // Lire ses iMessages ne change rien ; envoyer (send_imessage) est une écriture.
   "mcp__memory__messages_recent",
+  // Lire et chercher dans Slack ne change rien ; poster (slack_send) est une écriture.
+  "mcp__memory__slack_channels",
+  "mcp__memory__slack_search",
+  "mcp__memory__slack_read",
   "mcp__memory__messages_read",
   // Relire les conversations passées ne change rien : un agent en lecture seule doit pouvoir retrouver
   // ce qui a été dit (sans ça, une équipe perdait le fil d'une mission à l'autre).

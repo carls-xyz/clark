@@ -35,6 +35,7 @@ import { defaultDriver, extensionBridge } from "./browser/extension.ts";
 import { BrowserService, setBrowser } from "./browser/service.ts";
 import { MacMessages } from "./imessage/backend.ts";
 import { MessagesService, setMessages } from "./imessage/service.ts";
+import { setSlack, SlackService, slackToken } from "./slack/slack.ts";
 import { installAgentQuestions } from "./dev/agent-question-triage.ts";
 import { retitleBacklog } from "./dev/titles.ts";
 import { connectIMessage } from "./gateway/imessage.ts";
@@ -156,6 +157,10 @@ setBrowser(browser);
 // iMessage : tes conversations (lecture, envoi avec accord) et, si CLARK_IMESSAGE_SELF est réglé, un canal pour parler à Clark.
 const messages = new MessagesService(new MacMessages(), store.db, { self: process.env.CLARK_IMESSAGE_SELF });
 setMessages(messages);
+// Slack : lire tes canaux, chercher, poster avec ton accord (jeton SLACK_USER_TOKEN, lu à chaque usage).
+const slack = new SlackService({ hooks: { approve: (taskId, req) => hub.approveTask(taskId, req), onChange: () => hub.touch() } });
+setSlack(slack);
+if (slackToken()) void slack.refresh();
 // Questions des agents de code : Clark tranche ce que le brief permet, le reste part à l'utilisateur.
 installAgentQuestions(hub);
 // Titres courts des tâches de code encore titrées par le début de leur consigne : une minute après le démarrage, une à la fois.
@@ -307,6 +312,7 @@ const web = await startWeb(hub, {
   browser,
   extension: extensionBridge(),
   messages,
+  slack,
   plugins,
   settings,
   notify: notifyStore,

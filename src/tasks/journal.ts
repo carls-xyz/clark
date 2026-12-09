@@ -559,6 +559,14 @@ export function stepView(tool: string, rawInput: string): { kind: StepKind; text
     case "ask_user":
     case "ask_camille": // ancien nom de l'outil, encore dans le journal des tâches d'avant
       return { kind: "message", text: `question à l'utilisateur : ${cut(str("question"), 200)}` };
+    case "slack_channels":
+      return { kind: "message", text: "liste ses canaux Slack" };
+    case "slack_search":
+      return { kind: "message", text: `cherche dans Slack : ${cut(str("query"), 160)}` };
+    case "slack_read":
+      return { kind: "message", text: `lit Slack ${cut(str("channel"), 40)}${str("thread") ? " (un fil)" : ""}` };
+    case "slack_send":
+      return { kind: "message", text: `poste sur Slack ${cut(str("channel"), 40)}` };
     case "send_mail":
       return { kind: "mail", text: `envoie un mail à ${cut(str("to"), 120)}` };
     case "mail_search":
