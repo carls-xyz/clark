@@ -77,11 +77,11 @@ export function suggestionsFor<M extends { id: number; role: string; suggestions
 
 /** La consigne donnée à Clark (prompt de conversation). */
 export const SUGGESTIONS_RULE = `Réponses proposées :
-- Quand ta réponse attend une suite de Camille (un choix entre des options, une confirmation, une question fermée), termine-la par un bloc de 2 à 4 réponses courtes qu'il pourra choisir d'un clic, 60 caractères au plus chacune, écrites comme lui les dirait :
+- Quand ta réponse attend une suite de {{OWNER}} (un choix entre des options, une confirmation, une question fermée), termine-la par un bloc de 2 à 4 réponses courtes qu'il pourra choisir d'un clic, 60 caractères au plus chacune, écrites comme lui les dirait :
 <propositions>
 - Oui, vas-y
 - Non, garde la version actuelle
 </propositions>
 - Le bloc est retiré du texte affiché : ne le mentionne pas et ne répète pas ces réponses dans ton message.
-- Pas de bloc quand rien n'attend Camille (information, compte rendu, tâche terminée sans question).
-- Une proposition n'est qu'un message de Camille : elle ne remplace jamais l'accord par bouton pour envoyer, supprimer, payer ou publier.`;
+- Pas de bloc quand rien n'attend {{OWNER}} (information, compte rendu, tâche terminée sans question).
+- Une proposition n'est qu'un message de {{OWNER}} : elle ne remplace jamais l'accord par bouton pour envoyer, supprimer, payer ou publier.`;

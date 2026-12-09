@@ -96,6 +96,6 @@ test("propositions : la consigne est dans le prompt de conversation", () => {
   const prompt = buildSystemPrompt(store, "/nonexistent-core-dir");
   assert.match(prompt, /<propositions>/);
   assert.match(prompt, /60 caractères au plus/);
-  assert.match(prompt, /Pas de bloc quand rien n'attend Camille/);
+  assert.match(prompt, /Pas de bloc quand rien n'attend l'utilisateur/);
   assert.doesNotMatch(prompt, /\{\{REPONSES_PROPOSEES\}\}/);
 });

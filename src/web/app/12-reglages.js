@@ -3,7 +3,7 @@
 // Rubriques rangées par usage (ce que l'utilisateur veut régler), pas par technique.
 // [clé, titre, ce qu'elle contient, sections affichées]
 const SETTINGS_TABS = [
-  ["toi", "Toi et Clark", "apparence, personnalité, voix, notifications", ["appearance", "bubbles", "personality", "voice", "notify", "set-conversations"]],
+  ["toi", "Toi et Clark", "ton prénom, apparence, personnalité, voix, notifications", ["set-toi", "appearance", "bubbles", "personality", "voice", "notify", "set-conversations"]],
   ["seul", "Ce qu'il fait seul", "autonomie, veilles, automatisations", ["autonomy", "set-veille", "auto", "auto-hist"]],
   ["moteurs", "Moteurs", "Claude, Codex, modèle, quotas", ["engines", "set-moteurs"]],
   ["connexions", "Connexions", "Google, Telegram, Obsidian, outils…", ["connections", "mcp", "plugins"]],
@@ -151,6 +151,7 @@ function settingControl(x) {
       )
       .join("")}</div>`;
   }
+  if (x.type === "name") return `<input id="${id}" data-setting="${x.key}" type="text" autocomplete="given-name" maxlength="40" value="${esc(x.value)}" />`;
   if (x.type === "domains") return `<input id="${id}" data-setting="${x.key}" type="text" spellcheck="false" autocapitalize="off" value="${esc(x.value)}" />`;
   return `<input id="${id}" data-setting="${x.key}" type="${x.type === "hour" ? "text" : "number"}" inputmode="numeric" value="${esc(x.value)}"${x.min !== undefined ? ` min="${x.min}"` : ""}${x.max !== undefined ? ` max="${x.max}"` : ""}${x.type === "number" ? ' step="0.5"' : ""} />`;
 }
@@ -232,6 +233,7 @@ function buildGeneral() {
   const list = (state.settings ?? []).filter((x) => x.section !== "Autonomie");
   // Chaque groupe de réglages devient sa propre section, rangée dans la rubrique où on la cherche.
   const GROUPS = {
+    Toi: ["set-toi", "Toi"],
     Conversations: ["set-conversations", "Conversations"],
     "Veille et brief": ["set-veille", "Veilles et brief du matin"],
     Moteurs: ["set-moteurs", "Fonctionnement des moteurs"],

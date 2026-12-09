@@ -59,7 +59,7 @@ test("rappel ciblé : les souvenirs liés à la demande entrent dans le prompt, 
 test("règle de mémoire : elle suit le réglage, la réponse de l'outil dit si c'est retenu", () => {
   assert.match(memoryRule(), /Tu ne retiens rien seul/);
   process.env.CLARK_AUTO_SOUVENIRS = "lui";
-  assert.match(memoryRule(), /Camille t'a laissé confirmer seul/);
+  assert.match(memoryRule(), /L'utilisateur t'a laissé confirmer seul/);
   assert.doesNotMatch(buildSystemPrompt(new Store(":memory:"), "/nope", DAY), /Tu ne retiens rien seul/);
 });
 
