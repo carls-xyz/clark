@@ -156,7 +156,7 @@ setBrowser(browser);
 // iMessage : tes conversations (lecture, envoi avec accord) et, si CLARK_IMESSAGE_SELF est réglé, un canal pour parler à Clark.
 const messages = new MessagesService(new MacMessages(), store.db, { self: process.env.CLARK_IMESSAGE_SELF });
 setMessages(messages);
-// Questions des agents de code : Clark tranche ce que le brief permet, le reste part à Charles.
+// Questions des agents de code : Clark tranche ce que le brief permet, le reste part à l'utilisateur.
 installAgentQuestions(hub);
 // Titres courts des tâches de code encore titrées par le début de leur consigne : une minute après le démarrage, une à la fois.
 setTimeout(() => void retitleBacklog(hub, { pauseMs: 3000 }), 60_000).unref();

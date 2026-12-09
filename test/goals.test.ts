@@ -87,14 +87,14 @@ test("objectif : Clark enchaîne les tours jusqu'à l'atteindre, dans son propre
 
 test("objectif bloqué : Clark attend, ta réponse part avec le tour suivant", async () => {
   const { hub, store, prompts } = setup((turn, prompt) =>
-    prompt.includes("- Charles : Le 26") ? { status: "done", summary: "Fini avec le 26." } : { status: "blocked", summary: "Le 25 ou le 26 ?" },
+    prompt.includes("- L'utilisateur : Le 26") ? { status: "done", summary: "Fini avec le 26." } : { status: "blocked", summary: "Le 25 ou le 26 ?" },
   );
   const id = createGoal(hub, "Relancer la Banque du Nord après l'entretien", 5);
   await until(() => store.goals.get(id)!.status === "waiting");
   assert.match(store.goals.get(id)!.reason!, /besoin de toi : Le 25 ou le 26/);
   assert.equal(controlGoal(hub, id, "resume", "Le 26, c'est sûr"), "done");
   await until(() => store.goals.get(id)!.status === "done");
-  assert.match(prompts.at(-1)!, /- Charles : Le 26, c'est sûr/);
+  assert.match(prompts.at(-1)!, /- [Ll]'utilisateur : Le 26, c'est sûr/);
   assert.equal(controlGoal(hub, id, "resume"), "already");
 });
 

@@ -5,9 +5,10 @@ import { previewChecksOf } from "./preview-check.ts";
 import { hasChecks } from "./checks.ts";
 import { previewBlocker, previewExpected, readPreview } from "./preview.ts";
 import { prHold } from "./pr-hold.ts";
+import { LEGACY_OWNER } from "../core/owner.ts";
 
 /**
- * Une mission de code vue de l'extérieur : où elle en est, ce qui est réellement vérifié, et si Charles
+ * Une mission de code vue de l'extérieur : où elle en est, ce qui est réellement vérifié, et si l'utilisateur
  * doit intervenir. Tout part des résultats enregistrés (diff, tests lancés par Clark, état de la PR lu sur
  * GitHub, contrôles de l'aperçu faits dans le navigateur), jamais de ce que l'agent affirme.
  *
@@ -18,8 +19,8 @@ import { prHold } from "./pr-hold.ts";
 
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
-/** Ce qu'attend l'agent bloqué, sans la formule « accord de Charles pour ». */
-export const blockedNeed = (s: string) => s.replace(/^\s*(?:l'|un |ton |son )?accord de Charles\s*(?:pour|:)\s*/i, "").trim() || s.trim();
+/** Ce qu'attend l'agent bloqué, sans la formule « accord de l'utilisateur pour ». */
+export const blockedNeed = (s: string) => s.replace(new RegExp(`^\\s*(?:l'|un |ton |son )?accord de (?:l'utilisateur|${LEGACY_OWNER})\\s*(?:pour|:)\\s*`, "i"), "").trim() || s.trim();
 
 // ── Intention : demander où en est une mission, ou la faire changer ──
 
@@ -148,7 +149,7 @@ export type MissionState = {
   todo: string[];
   /** Bloqué : la cause, ce qui débloque, et ce qui restait à faire. */
   blocked: { cause: string; need: string; remaining: string[] } | null;
-  /** L'action attendue de Charles, ou null si rien ne l'attend. */
+  /** L'action attendue de l'utilisateur, ou null si rien ne l'attend. */
   expected: string | null;
   /** Prêt à relire : livré, contrôles de la version proposée, décision et action principale (null sinon). */
   review: MissionReview | null;
@@ -169,7 +170,7 @@ export type MissionReview = {
   stale: string[];
   /** Ce qui reste à vérifier sur cette version. */
   left: string[];
-  /** Ce qui attend la décision de Charles. */
+  /** Ce qui attend la décision de l'utilisateur. */
   decision: string;
   /** L'action principale ; « preview » : lancer l'aperçu de cette version (pas encore démarré). */
   primary: ReviewLink & { action?: "preview" };
@@ -222,7 +223,7 @@ export function blockContext(t: DevTask, cause: string, summary: string | null, 
 
 export const readBlockContext = (t: Pick<DevTask, "block_ctx">) => parse<BlockCtx>(t.block_ctx);
 
-/** L'état d'une tâche : verdict, ce qui est vérifié, ce qui reste, et ce qu'on attend de Charles. */
+/** L'état d'une tâche : verdict, ce qui est vérifié, ce qui reste, et ce qu'on attend de l'utilisateur. */
 export function missionState(hub: Hub, t: DevTask): MissionState {
   const p = hub.deps.store.dev.project(t.project_id);
   const diff = parse<{ files: unknown[]; added: number; removed: number }>(t.diff_stat);

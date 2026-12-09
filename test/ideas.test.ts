@@ -129,7 +129,7 @@ test("consignes : le tour donne les sites, les idées déjà vues et les gardée
   assert.match(p, /\[Tour d'idées\]/);
   assert.match(p, /news\.ycombinator\.com\/show/);
   assert.match(p, /- Vieille idée/);
-  assert.match(p, /Projets que Charles a gardés[^\n]*\n- Idée gardée/);
+  assert.match(p, /Projets que [Ll]'utilisateur a gardés[^\n]*\n- Idée gardée/);
   assert.match(p, /Références design qu'il a gardées[^\n]*\n- Grille de Linear/);
   assert.match(p, /Pour le design :\n- https:\/\/godly\.website\//);
   assert.match(p, /kind « projet » ou « design »/);
@@ -142,7 +142,7 @@ test("consignes : le tour donne les sites, les idées déjà vues et les gardée
   assert.match(d, /idea_report \(id 7\)/);
   assert.match(d, /Source : https:\/\/x\.dev \(GitHub\)/);
 
-  assert.match(heartbeatPrompt([], [], new Date(), undefined, ["Clark sur VPS"]), /Idées de projets que Charles a gardées[\s\S]*- Clark sur VPS/);
+  assert.match(heartbeatPrompt([], [], new Date(), undefined, ["Clark sur VPS"]), /Idées de projets que [Ll]'utilisateur a gardées[\s\S]*- Clark sur VPS/);
   assert.doesNotMatch(heartbeatPrompt([], []), /Idées de projets/);
 });
 

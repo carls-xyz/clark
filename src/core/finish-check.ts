@@ -28,10 +28,10 @@ export function judgePrompt(request: string, steps: { text: string; failed: bool
   const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
   return `Tu vérifies si un assistant a fini le travail demandé. Tu n'as aucun outil ; tu réponds seulement par un bloc JSON.
 
-Demande de Charles :
+Demande de l'utilisateur :
 ${clip(request, 2000)}
 
-${exchanges.length ? `Réponses de Charles pendant la tâche (elles priment sur la demande) :
+${exchanges.length ? `Réponses de l'utilisateur pendant la tâche (elles priment sur la demande) :
 ${exchanges.map((e) => `- À « ${clip(e.question.replace(/\s+/g, " "), 200)} », il a répondu « ${clip(e.answer, 200)} »`).join("\n")}
 
 ` : ""}Dernières actions de l'assistant :
@@ -43,7 +43,7 @@ ${clip(answer, 3000)}
 Réponds :
 - "done" si la demande est traitée, même imparfaitement. Dans le doute, "done". Ne demande ni finition, ni polissage, ni action risquée.
 - "continue" seulement s'il manque clairement une partie demandée que l'assistant peut faire seul maintenant ; liste-la en 3 points courts au plus.
-- "user" s'il attend légitimement une décision ou une information de Charles.
+- "user" s'il attend légitimement une décision ou une information de l'utilisateur.
 - "blocked" s'il ne peut pas avancer (accès, erreur répétée).
 
 \`\`\`json
@@ -68,6 +68,6 @@ export function continuePrompt(missing: string[] | null): string {
   return missing
     ? `[Suite automatique] La vérification de fin indique qu'il manque :
 ${missing.map((m) => `- ${m}`).join("\n")}
-Termine ces points sans redemander à Charles, puis donne la réponse complète. Rien d'irréversible ni d'envoi vers l'extérieur sans son accord habituel.`
-    : `[Suite automatique] Tu as annoncé l'étape suivante sans la faire : fais-la maintenant, sans redemander à Charles, puis donne la réponse complète. Rien d'irréversible ni d'envoi vers l'extérieur sans son accord habituel.`;
+Termine ces points sans redemander à l'utilisateur, puis donne la réponse complète. Rien d'irréversible ni d'envoi vers l'extérieur sans son accord habituel.`
+    : `[Suite automatique] Tu as annoncé l'étape suivante sans la faire : fais-la maintenant, sans redemander à l'utilisateur, puis donne la réponse complète. Rien d'irréversible ni d'envoi vers l'extérieur sans son accord habituel.`;
 }

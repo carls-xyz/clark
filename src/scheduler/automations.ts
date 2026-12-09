@@ -33,7 +33,7 @@ export type Automation = {
   effort: string | null;
   /** Commande de pré-vérification : si elle échoue, l'occurrence est sautée (rien n'est consommé). */
   precheck: string | null;
-  /** 1 : chaque écriture du bloc Clark d'une fiche du coffre attend l'accord de Charles (vault_update_block). */
+  /** 1 : chaque écriture du bloc Clark d'une fiche du coffre attend l'accord de l'utilisateur (vault_update_block). */
   vault_accord: number;
   /** 1 : la tâche tourne en lecture seule (comme le tour de veille) : toute écriture est refusée. */
   read_only: number;
@@ -167,7 +167,7 @@ export type AutomationInput = {
   model?: string | null;
   effort?: string | null;
   precheck?: string | null;
-  /** Accord de Charles avant chaque écriture dans le coffre, quel que soit le réglage « Accords ». */
+  /** Accord de l'utilisateur avant chaque écriture dans le coffre, quel que soit le réglage « Accords ». */
   vaultAccord?: boolean;
   /** Lecture seule : rien ne peut être écrit, créé ni envoyé pendant la tâche. */
   readOnly?: boolean;

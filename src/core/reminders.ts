@@ -47,7 +47,7 @@ export function remindersOf(db: DatabaseSync): Reminders {
 }
 
 /** Sources d'une demande écrite par l'utilisateur lui-même (pas un tour planifié, une proposition, un mail). */
-export const CHARLES_SOURCES = new Set(["web", "telegram", "imessage", "cli"]);
+export const USER_SOURCES = new Set(["web", "telegram", "imessage", "cli"]);
 
 /** Vérifie chaque minute les rappels arrivés à échéance et les envoie (fil + Telegram). */
 export function startReminders(hub: Hub, now: () => Date = () => new Date()): () => void {

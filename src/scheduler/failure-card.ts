@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { ownerName } from "../core/owner.ts";
 import { redactSecrets } from "../core/redact.ts";
 import { stepView, type EndReason, type Step, type StepKind, type Task } from "../tasks/journal.ts";
 import { INTERRUPTED_RUN_NOTE, type AutomationRun } from "./automations.ts";
@@ -189,7 +190,8 @@ function stepText(s: Step): string | null {
   if (PRIVATE_KINDS.has(v.kind)) return PRIVATE_TEXT[v.kind] ?? toolKey(s.tool);
   // La recherche web porte la question de l'utilisateur : seulement le fait.
   if (s.tool === "WebSearch") return "cherche sur le web";
-  return sanitizeLine(v.text.replace(/Charles/g, "l'utilisateur"), LINE_CHARS);
+  const name = ownerName();
+  return sanitizeLine(name ? v.text.split(name).join("l'utilisateur") : v.text, LINE_CHARS);
 }
 
 function stepsOf(db: DatabaseSync, taskId: number): Step[] {

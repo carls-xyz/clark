@@ -148,7 +148,7 @@ const envNoteLine = (id) => {
 
 const TOOLS = [
   ["Mémoire", "recall, propose_memory, propose_correction, forget"],
-  ["Questions et avancement", "ask_charles, report_progress"],
+  ["Questions et avancement", "ask_user, report_progress"],
   ["Propositions", "propose_initiative"],
   ["Idées", "note_idea, idea_report"],
   ["Vidéos", "prepare_social_post"],

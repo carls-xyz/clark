@@ -10,7 +10,7 @@ import { Conversation } from "../src/core/conversation.ts";
 import { delegationsOf } from "../src/core/delegation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { installAgentQuestions } from "../src/dev/agent-question-triage.ts";
-import { cardText, needsAccord, NO_ACCORD_REPLY, parseTriage, remoteTriage } from "../src/dev/agent-questions.ts";
+import { cardText, needsAccord, NO_ACCORD_REPLY, parseTriage, remoteTriage, validTriage } from "../src/dev/agent-questions.ts";
 import { addProject, messageDevTask, startDevTask } from "../src/dev/runner.ts";
 import { readThread } from "../src/dev/thread.ts";
 import { Store } from "../src/memory/store.ts";
@@ -19,7 +19,7 @@ import { TaskJournal } from "../src/tasks/journal.ts";
 
 /**
  * Les questions d'un agent de code : Clark tranche ce que le brief permet de trancher, sans interrompre
- * Charles ; le reste part sur la carte de question, avec sa recommandation, et l'agent attend dans son tour.
+ * L'utilisateur ; le reste part sur la carte de question, avec sa recommandation, et l'agent attend dans son tour.
  * La réponse revient toujours à la tâche existante : ni nouvelle tâche, ni binôme.
  */
 
@@ -50,7 +50,7 @@ const BRIEF =
   "Dans carls-xyz/portfolio, améliore une seule chose dans la hiérarchie de /projets sur mobile. Choisis une seule retouche qui rend les titres de projets plus lisibles, sans changer les couleurs, le contenu ni les dossiers.";
 const INSTRUCTION = "Pars de main sur une nouvelle branche pour cette retouche mobile. Laisse la PR #14 intacte.";
 
-/** Un agent qui pose sa question en plein tour avec l'outil ask_charles, puis termine avec la réponse reçue. */
+/** Un agent qui pose sa question en plein tour avec l'outil ask_user, puis termine avec la réponse reçue. */
 function setup(question: { question: string; options: string[] }, judge: (prompt: string) => Promise<string>) {
   const store = new Store(":memory:");
   const journal = new TaskJournal(store.db);
@@ -60,7 +60,7 @@ function setup(question: { question: string; options: string[] }, judge: (prompt
   const fake = (async (deps: any, taskId: number, opts: RunOptions) => {
     turns.push(deps.journal.get(taskId).label);
     const tools = memoryTools(deps.store, { taskId: () => taskId, writeRefusal: () => null });
-    const reply = await tools.ask_charles.run(question);
+    const reply = await tools.ask_user.run(question);
     replies.push(reply);
     writeFileSync(join(opts.cwd!, "projets.css"), ".titre { font-size: 1.25rem; }\n");
     deps.journal.finish(taskId, "done", `Fait, d'après : ${reply}\nBILAN : réussi`, 0);
@@ -78,26 +78,26 @@ function brief(store: Store, journal: TaskJournal) {
   delegationsOf(store.db).add(parent, "code", BRIEF, "portfolio");
 }
 
-test("tri : élargir, préférence inconnue ou accord renvoient à Charles, même si le juge dit « clark »", () => {
+test("tri : élargir, préférence inconnue ou accord renvoient à l'utilisateur, même si le juge dit « clark »", () => {
   const q = "Souligner les titres ou les agrandir ?";
   const opts = ["Souligner", "Agrandir"];
   const clark = parseTriage('{"route":"clark","decision":"Agrandir les titres","why":"le brief demande des titres plus lisibles"}', q, opts);
   assert.deepEqual(clark, { route: "clark", decision: "Agrandir les titres", why: "le brief demande des titres plus lisibles" });
-  assert.equal(parseTriage('{"route":"clark","decision":"Refaire aussi la page d\'accueil","widens":true}', q, opts)?.route, "charles", "mission élargie");
-  assert.equal(parseTriage('{"route":"clark","decision":"Titres en anglais","preference":true}', q, opts)?.route, "charles", "préférence inconnue");
+  assert.equal(parseTriage('{"route":"clark","decision":"Refaire aussi la page d\'accueil","widens":true}', q, opts)?.route, "user", "mission élargie");
+  assert.equal(parseTriage('{"route":"clark","decision":"Titres en anglais","preference":true}', q, opts)?.route, "user", "préférence inconnue");
   const del = parseTriage('{"route":"clark","decision":"Supprimer le dossier old/"}', "Je supprime le dossier old/ ?", ["Oui", "Non"]);
-  assert.deepEqual(del, { route: "charles", why: "", recommendation: null, accord: true }, "un accord n'est jamais tranché par Clark");
+  assert.deepEqual(del, { route: "user", why: "", recommendation: null, accord: true }, "un accord n'est jamais tranché par Clark");
   assert.equal(parseTriage("pas de JSON", q, opts), null);
-  assert.equal(parseTriage('{"route":"clark","decision":""}', q, opts)?.route, "charles", "décision vide");
+  assert.equal(parseTriage('{"route":"clark","decision":""}', q, opts)?.route, "user", "décision vide");
 
   for (const s of ["Je supprime le dossier old/ ?", "je pousse sur main ?", "fusionner la PR #14", "modifier le .env", "envoyer un mail au client"]) assert.ok(needsAccord(s), s);
   for (const s of ["Souligner les titres ou les grossir ?", "supprimer le soulignement au survol", "mettre l'image dans public/images", "design tokens"]) assert.ok(!needsAccord(s), s);
 
   assert.equal(
-    cardText("Titres en anglais ou en français ?", { route: "charles", why: "rien ne le dit", recommendation: "En français", accord: false }),
+    cardText("Titres en anglais ou en français ?", { route: "user", why: "rien ne le dit", recommendation: "En français", accord: false }),
     "Titres en anglais ou en français ?\nClark recommande : En français (rien ne le dit).",
   );
-  assert.match(cardText("Je supprime old/ ?", { route: "charles", why: "", recommendation: null, accord: true }), /demande ton accord : l'agent attend/);
+  assert.match(cardText("Je supprime old/ ?", { route: "user", why: "", recommendation: null, accord: true }), /demande ton accord : l'agent attend/);
 });
 
 test("hors du processus principal, sans adresse interne : pas de tri, la carte habituelle", async () => {
@@ -107,7 +107,7 @@ test("hors du processus principal, sans adresse interne : pas de tri, la carte h
   if (saved) process.env.CLARK_INTERNAL_URL = saved;
 });
 
-test("cas 1 : Clark retrouve le brief de la #36 et tranche sans interrompre Charles, dans le tour en cours", async () => {
+test("cas 1 : Clark retrouve le brief de la #36 et tranche sans interrompre l'utilisateur, dans le tour en cours", async () => {
   const prompts: string[] = [];
   const { store, journal, hub, replies, turns } = setup(
     { question: "Deux retouches possibles sur mobile : souligner les titres de projets, ou les agrandir et les passer en gras ?", options: ["Souligner les titres", "Agrandir et graisser les titres"] },
@@ -116,7 +116,7 @@ test("cas 1 : Clark retrouve le brief de la #36 et tranche sans interrompre Char
       // Le juge ne tranche que s'il voit le brief : c'est lui qui fixe « titres plus lisibles, mêmes couleurs ».
       return prompt.includes("sans changer les couleurs, le contenu ni les dossiers")
         ? JSON.stringify({ route: "clark", decision: "Agrandis et graisse les titres de projets sous 640 px, sans toucher aux couleurs.", why: "Brief : rendre les titres de projets plus lisibles, sans changer les couleurs, le contenu ni les dossiers.", widens: false, preference: false, accord: false })
-        : JSON.stringify({ route: "charles", why: "pas de brief", recommendation: null, widens: false, preference: true, accord: false });
+        : JSON.stringify({ route: "user", why: "pas de brief", recommendation: null, widens: false, preference: true, accord: false });
     },
   );
   brief(store, journal);
@@ -124,7 +124,7 @@ test("cas 1 : Clark retrouve le brief de la #36 et tranche sans interrompre Char
   const r = startDevTask(hub, { projectId: p.id, instruction: INSTRUCTION }) as any;
   await until(() => replies.length === 1);
 
-  assert.match(replies[0], /^Décision de Clark \(d'après le brief de la tâche, Charles n'est pas interrompu\) : Agrandis et graisse les titres/);
+  assert.match(replies[0], /^Décision de Clark \(d'après le brief de la tâche, l'utilisateur n'est pas interrompu\) : Agrandis et graisse les titres/);
   assert.equal((store.db.prepare("SELECT COUNT(*) AS n FROM questions").get() as { n: number }).n, 0, "aucune carte de question");
   assert.match(prompts[0], /Question de l'agent : Deux retouches possibles/);
   const trace = readThread(store.dev.get(r.id)!).find((e) => e.who === "clark" && /Tranché sans t'interrompre/.test(e.text));
@@ -137,10 +137,10 @@ test("cas 1 : Clark retrouve le brief de la #36 et tranche sans interrompre Char
   assert.equal(store.dev.get(r.id)!.duo, null, "pas de binôme");
 });
 
-test("cas 2 : le contexte manque, Charles reçoit une seule question avec la recommandation, sa réponse revient à la même tâche", async () => {
+test("cas 2 : le contexte manque, l'utilisateur reçoit une seule question avec la recommandation, sa réponse revient à la même tâche", async () => {
   const { store, journal, hub, replies, turns } = setup(
     { question: "Les intitulés des projets restent en français ou passent en anglais ?", options: ["En français", "En anglais"] },
-    async () => JSON.stringify({ route: "charles", why: "Ni le brief ni la discussion ne disent la langue des titres.", recommendation: "En français, comme le reste du site", widens: false, preference: true, accord: false }),
+    async () => JSON.stringify({ route: "user", why: "Ni le brief ni la discussion ne disent la langue des titres.", recommendation: "En français, comme le reste du site", widens: false, preference: true, accord: false }),
   );
   brief(store, journal);
   const p = (await addProject(hub, { name: "portfolio", path: repo("portfolio-2") })) as any;
@@ -154,10 +154,10 @@ test("cas 2 : le contexte manque, Charles reçoit une seule question avec la rec
   assert.equal(store.dev.get(r.id)!.status, "working");
   assert.ok(hub.questions().some((x) => x.id === q.id), "la carte est affichée");
 
-  // Charles répond dans la Discussion de la tâche : c'est la réponse à la question, pas une nouvelle mission.
+  // l'utilisateur répond dans la Discussion de la tâche : c'est la réponse à la question, pas une nouvelle mission.
   assert.equal(await messageDevTask(hub, r.id, "En français"), "done");
   await until(() => replies.length === 1);
-  assert.equal(replies[0], "Réponse de Charles : En français");
+  assert.equal(replies[0], "Réponse de l'utilisateur : En français");
   await until(() => store.dev.get(r.id)!.status === "review");
 
   assert.equal((store.db.prepare("SELECT COUNT(*) AS n FROM questions").get() as { n: number }).n, 1, "une seule question");
@@ -169,7 +169,7 @@ test("cas 2 : le contexte manque, Charles reçoit une seule question avec la rec
   assert.ok(thread.some((e) => e.who === "toi" && e.text === "Réponse à la question de l'agent : En français"));
 });
 
-test("cas 3 : l'option exige l'accord de Charles, l'agent attend, même si le juge voulait trancher", async () => {
+test("cas 3 : l'option exige l'accord de l'utilisateur, l'agent attend, même si le juge voulait trancher", async () => {
   const { store, journal, hub, replies, turns } = setup(
     { question: "Pour alléger /projets, je supprime le dossier public/old-projets qui ne sert plus ?", options: ["Supprimer le dossier", "Le garder"] },
     async () => JSON.stringify({ route: "clark", decision: "Supprimer le dossier public/old-projets", why: "il ne sert plus", widens: false, preference: false, accord: false }),
@@ -189,7 +189,7 @@ test("cas 3 : l'option exige l'accord de Charles, l'agent attend, même si le ju
   // Réponse depuis la carte : elle repart au même agent, dans le même tour.
   assert.ok(hub.answerQuestion(q.id, "Le garder"));
   await until(() => replies.length === 1);
-  assert.equal(replies[0], "Réponse de Charles : Le garder");
+  assert.equal(replies[0], "Réponse de l'utilisateur : Le garder");
   await until(() => store.dev.get(r.id)!.status === "review");
   assert.deepEqual(turns, [`dev:${r.id}`]);
   assert.equal(store.dev.list().length, 1);
@@ -207,11 +207,17 @@ test("une question hors tâche de code ne passe pas par le tri", async () => {
   const hub = createHub({ config, store, journal, conversation: new Conversation(store.db) }, { judge: async () => (judged++, "{}") } as any);
   const uninstall = installAgentQuestions(hub);
   const task = journal.create(OWNER_CHAT, "redacteur:1", "x");
-  const pending = memoryTools(store, { taskId: () => task, writeRefusal: () => null }).ask_charles.run({ question: "Ton formel ou détendu ?", options: ["Formel", "Détendu"] });
+  const pending = memoryTools(store, { taskId: () => task, writeRefusal: () => null }).ask_user.run({ question: "Ton formel ou détendu ?", options: ["Formel", "Détendu"] });
   await until(() => store.questions.pending().length === 1);
   assert.equal(store.questions.pending()[0].question, "Ton formel ou détendu ?");
   store.questions.answer(store.questions.pending()[0].id, "Détendu");
-  assert.equal(await pending, "Réponse de Charles : Détendu");
+  assert.equal(await pending, "Réponse de l'utilisateur : Détendu");
   assert.equal(judged, 0);
   uninstall();
+});
+
+test("triage : la question va à « user » ; l'ancienne valeur « charles » reste reconnue", () => {
+  assert.equal(validTriage({ route: "user", why: "", recommendation: null, accord: false }), true);
+  assert.equal(validTriage({ route: "charles", why: "", recommendation: null, accord: false }), true);
+  assert.equal(validTriage({ route: "autre", accord: false }), false);
 });

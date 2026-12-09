@@ -10,7 +10,7 @@ import { clarkWriteRefusal, listNotes, notePath } from "./vault.ts";
  *     … ce que Clark tient à jour …
  *     <!-- clark:portfolio:fin -->
  *
- * Autour, les notes de Charles : Clark n'y touche jamais. La mise à jour remplace uniquement les
+ * Autour, les notes de l'utilisateur : Clark n'y touche jamais. La mise à jour remplace uniquement les
  * octets entre la fin de la ligne du marqueur de début et le début de la ligne du marqueur de fin.
  *
  * Garanties :
@@ -59,7 +59,7 @@ export function locateBlock(bytes: Buffer, wanted?: string): Located | { error: 
   const text = bytes.toString("latin1");
   const marks = [...text.matchAll(BLOCK_MARKER)].map((m) => ({ name: m[1], kind: m[2] as "debut" | "fin", at: m.index!, len: m[0].length }));
   const names = [...new Set(marks.map((m) => m.name))];
-  if (!marks.length) return { error: "Refusé : pas de marqueurs « <!-- clark:NOM:debut --> » et « <!-- clark:NOM:fin --> » dans la note. Rien n'est écrit : demande à Charles où placer le bloc." };
+  if (!marks.length) return { error: "Refusé : pas de marqueurs « <!-- clark:NOM:debut --> » et « <!-- clark:NOM:fin --> » dans la note. Rien n'est écrit : demande à l'utilisateur où placer le bloc." };
   const name = wanted?.trim() || (names.length === 1 ? names[0] : null);
   if (!name) return { error: `Refusé : plusieurs blocs dans la note (${names.map((n) => `clark:${n}`).join(", ")}). Précise lequel (block). Rien n'est écrit.` };
   const mine = marks.filter((m) => m.name === name);
@@ -68,12 +68,12 @@ export function locateBlock(bytes: Buffer, wanted?: string): Located | { error: 
   if (!starts.length || !ends.length)
     return { error: `Refusé : marqueur ${!starts.length ? "de début" : "de fin"} absent pour le bloc clark:${name} (il faut « <!-- clark:${name}:debut --> » puis « <!-- clark:${name}:fin --> »). Rien n'est écrit.` };
   if (starts.length > 1 || ends.length > 1)
-    return { error: `Refusé : marqueurs du bloc clark:${name} en double (${starts.length} début, ${ends.length} fin). Je ne sais pas quel bloc remplacer. Rien n'est écrit : demande à Charles de garder une seule paire.` };
+    return { error: `Refusé : marqueurs du bloc clark:${name} en double (${starts.length} début, ${ends.length} fin). Je ne sais pas quel bloc remplacer. Rien n'est écrit : demande à l'utilisateur de garder une seule paire.` };
   const [s, e] = [starts[0], ends[0]];
   if (e.at < s.at) return { error: `Refusé : marqueurs du bloc clark:${name} dans le mauvais ordre (la fin est avant le début). Rien n'est écrit.` };
 
   // Chaque marqueur seul sur sa ligne (espaces tolérés) : le bloc se remplace alors ligne à ligne,
-  // sans jamais couper une ligne de Charles.
+  // sans jamais couper une ligne de l'utilisateur.
   const lineStart = (i: number) => text.lastIndexOf("\n", i - 1) + 1;
   const lineEnd = (i: number) => {
     const n = text.indexOf("\n", i);
@@ -173,7 +173,7 @@ export function updateProjectBlock(
   if (fresh.equals(bytes.subarray(at.start, at.end)))
     return { status: "unchanged", path, name: at.name, fingerprint: current, message: `Bloc clark:${at.name} déjà à jour dans ${path} : rien n'est réécrit.` };
   // Essai à blanc : tout est vérifié (empreinte, marqueurs, contenu), rien n'est écrit. Sert à demander l'accord
-  // de Charles seulement quand il y a vraiment quelque chose à écrire.
+  // de l'utilisateur seulement quand il y a vraiment quelque chose à écrire.
   if (opts.dryRun) return { status: "would-update", path, name: at.name, fingerprint: current, message: `Le bloc clark:${at.name} de ${path} changerait.` };
   const next = Buffer.concat([bytes.subarray(0, at.start), fresh, bytes.subarray(at.end)]);
 
