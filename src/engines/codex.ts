@@ -42,7 +42,7 @@ const VERSION = "0.3.0";
 const ROOTS = [paths.workspace, paths.coreMemory];
 const READ_ACTIONS = new Set(["read", "listFiles", "search"]);
 
-export type EngineStatus = { ready: boolean; account: string | null; problem: string | null };
+export type EngineStatus = { ready: boolean; account: string | null; problem: string | null; chatgpt?: boolean };
 
 export const LOGIN_COMMAND = `CODEX_HOME="${paths.codexHome}" codex login`;
 
@@ -126,6 +126,7 @@ inherit = "core"
 [features]
 memories = false
 
+${providersToml()}
 [mcp_servers.memory]
 command = ${toml(process.execPath)}
 args = [${toml(server)}]
@@ -211,9 +212,80 @@ export function mcpEnvNames(db: string): string[] {
   }
 }
 
-/** L'environnement du processus Codex : liste blanche + variables des serveurs MCP ajoutés. Jamais .env en entier. */
+/**
+ * OpenRouter : un seul compte pour des centaines de modèles (Gemini, Mistral, DeepSeek, Llama, Qwen…).
+ * Codex le pilote comme un fournisseur de plus, au format « Responses » (le seul qu'il accepte encore) :
+ * outils de Clark, bac à sable et accords restent ceux de Codex.
+ */
+export const OPENROUTER = { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", envKey: "OPENROUTER_API_KEY" } as const;
+
+export const openRouterKey = (source: NodeJS.ProcessEnv = process.env) => source[OPENROUTER.envKey]?.trim() ?? "";
+
+/** Le bloc de config.toml qui déclare OpenRouter, seulement quand sa clé est là. */
+export function providersToml(source: NodeJS.ProcessEnv = process.env): string {
+  if (!openRouterKey(source)) return "";
+  return `
+[model_providers.${OPENROUTER.id}]
+name = ${toml(OPENROUTER.name)}
+base_url = ${toml(OPENROUTER.baseUrl)}
+env_key = ${toml(OPENROUTER.envKey)}
+wire_api = "responses"
+`;
+}
+
+/** Les modèles OpenRouter portent ce préfixe dans le sélecteur, pour les distinguer de ceux de ChatGPT. */
+export const OPENROUTER_PREFIX = "openrouter:";
+
+/** « openrouter:google/gemini-x » → modèle « google/gemini-x » chez OpenRouter ; sinon le modèle tel quel, chez ChatGPT. */
+export function splitModel(id: string | null): { model: string | null; provider: string | null } {
+  if (id?.startsWith(OPENROUTER_PREFIX)) return { model: id.slice(OPENROUTER_PREFIX.length), provider: OPENROUTER.id };
+  return { model: id, provider: null };
+}
+
+/** Les modèles OpenRouter retenus dans Réglages (CLARK_OPENROUTER_MODELS, séparés par des virgules). */
+export const openRouterWanted = (source: NodeJS.ProcessEnv = process.env) =>
+  (source.CLARK_OPENROUTER_MODELS ?? "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+/**
+ * Catalogue public d'OpenRouter (sans clé) → les modèles retenus, s'ils savent appeler des outils (Clark
+ * ne marche pas sans). Un modèle retenu qui n'existe pas ou ne sait pas le faire est signalé, pas proposé.
+ */
+export async function openRouterModels(wanted: string[], fetchImpl: typeof fetch = fetch): Promise<{ models: ModelChoice[]; skipped: string[] }> {
+  if (!wanted.length) return { models: [], skipped: [] };
+  const res = await fetchImpl(`${OPENROUTER.baseUrl}/models`, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`OpenRouter : liste des modèles indisponible (${res.status})`);
+  const all = ((await res.json()) as { data?: any[] }).data ?? [];
+  const byId = new Map(all.map((m) => [m.id as string, m]));
+  const models: ModelChoice[] = [];
+  const skipped: string[] = [];
+  for (const id of wanted) {
+    const m = byId.get(id);
+    const params: string[] = m?.supported_parameters ?? [];
+    if (!m || !params.includes("tools")) {
+      skipped.push(id);
+      continue;
+    }
+    models.push({
+      id: `${OPENROUTER_PREFIX}${id}`,
+      name: `${m.name ?? id} · OpenRouter`,
+      description: "",
+      efforts: params.includes("reasoning_effort") ? ["low", "medium", "high"] : [],
+      defaultEffort: null,
+    });
+  }
+  return { models, skipped };
+}
+
+/**
+ * L'environnement du processus Codex : liste blanche, variables des serveurs MCP ajoutés, et la clé
+ * OpenRouter si elle existe. Jamais .env en entier ; ses commandes n'en héritent pas (shell_environment_policy).
+ */
 export function codexProcessEnv(mcpNames: string[], source: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  return agentEnv(Object.fromEntries(mcpNames.map((n) => [n, source[n]])), source);
+  const names = openRouterKey(source) ? [...mcpNames, OPENROUTER.envKey] : mcpNames;
+  return agentEnv(Object.fromEntries(names.map((n) => [n, source[n]])), source);
 }
 
 /**
@@ -251,7 +323,7 @@ export async function memoryStatus(c: { request: (method: string, params: unknow
 }
 
 export function createCodexEngine(
-  opts: { model?: string | null; codexHome?: string; db?: string; transport?: () => Transport; onQuota?: (q: Quota | null) => void; checkTools?: boolean } = {},
+  opts: { model?: string | null; codexHome?: string; db?: string; transport?: () => Transport; onQuota?: (q: Quota | null) => void; checkTools?: boolean; fetch?: typeof fetch } = {},
 ) {
   const codexHome = opts.codexHome ?? paths.codexHome;
   // Variables transmises au processus Codex : la liste blanche, plus celles des serveurs MCP ajoutés
@@ -299,9 +371,10 @@ export function createCodexEngine(
     try {
       const c = await connect();
       const r = await c.request("account/read", {});
-      if (!r?.account) return { ready: false, account: null, problem: "not_logged_in" };
+      if (!r?.account) return openRouterKey() ? { ready: true, account: OPENROUTER.name, problem: null, chatgpt: false } : { ready: false, account: null, problem: "not_logged_in" };
       const a = r.account;
-      return { ready: true, account: a.type === "chatgpt" ? `ChatGPT ${a.planType ?? ""}`.trim() : a.type, problem: null };
+      const label = a.type === "chatgpt" ? `ChatGPT ${a.planType ?? ""}`.trim() : a.type;
+      return { ready: true, account: openRouterKey() ? `${label} + ${OPENROUTER.name}` : label, problem: null, chatgpt: true };
     } catch (err) {
       return { ready: false, account: null, problem: err instanceof Error ? err.message : String(err) };
     }
@@ -351,10 +424,17 @@ export function createCodexEngine(
     }
   };
 
-  /** Les modèles que ton compte ChatGPT peut utiliser dans Codex, avec leurs niveaux de raisonnement. */
+  /**
+   * Les modèles proposés : ceux du compte ChatGPT (s'il est connecté), puis ceux d'OpenRouter retenus
+   * dans Réglages (si sa clé est là). Sans aucun des deux, l'erreur de ChatGPT remonte.
+   */
   const models = async (): Promise<ModelChoice[]> => {
     const c = await connect();
-    return codexModels(await c.request("model/list", { limit: 100 }));
+    const account = await c.request("account/read", {}).catch(() => null);
+    const chatgpt = account?.account ? codexModels(await c.request("model/list", { limit: 100 })) : [];
+    const router = openRouterKey() ? (await openRouterModels(openRouterWanted(), opts.fetch)).models : [];
+    if (!account?.account && !openRouterKey()) return codexModels(await c.request("model/list", { limit: 100 }));
+    return [...chatgpt, ...router];
   };
 
   const execute: typeof executeTask = async (deps: Deps, taskId, run): Promise<RunResult> => {
@@ -383,19 +463,23 @@ export function createCodexEngine(
       client.close();
       client = null;
     }
+    // Modèle et puissance choisis dans l'interface (sinon .env, sinon le défaut de Codex), lus à chaque tâche.
+    // Un modèle « openrouter:… » part chez OpenRouter, avec sa clé ; les autres chez ChatGPT.
+    const choice = store.choices.get("codex");
+    const { model, provider } = splitModel(run.model ?? choice.model ?? opts.model ?? null);
+    const effort = run.effort ?? choice.effort;
+    if (provider && !openRouterKey()) return stop(`Ce modèle passe par OpenRouter, mais sa clé manque : ajoute OPENROUTER_API_KEY dans le .env de Clark, puis réessaie.`);
+
     let c: CodexClient;
     try {
       c = await connect();
-      const account = await c.request("account/read", {});
-      if (!account?.account) return stop(`Je ne suis pas connecté à ChatGPT. Lance cette commande dans un terminal, puis réessaie :\n\n\`${LOGIN_COMMAND}\``);
+      if (!provider) {
+        const account = await c.request("account/read", {});
+        if (!account?.account) return stop(`Je ne suis pas connecté à ChatGPT. Lance cette commande dans un terminal, puis réessaie :\n\n\`${LOGIN_COMMAND}\``);
+      }
     } catch (err) {
       return stop(`Impossible de lancer Codex : ${err instanceof Error ? err.message : String(err)}`);
     }
-
-    // Modèle et puissance choisis dans l'interface (sinon .env, sinon le défaut de Codex), lus à chaque tâche.
-    const choice = store.choices.get("codex");
-    const model = run.model ?? choice.model ?? opts.model ?? null;
-    const effort = run.effort ?? choice.effort;
     const threadOpts = {
       cwd: run.cwd ?? paths.workspace,
       // Tâche de code : les commandes dans le bac à sable passent sans bouton (tests, build) ; seule
@@ -405,6 +489,9 @@ export function createCodexEngine(
       permissions: readOnly ? PERMISSION_PROFILES.read : PERMISSION_PROFILES.write,
       developerInstructions: buildSystemPrompt(store, paths.coreMemory, undefined, run.prompt),
       ...(model ? { model } : {}),
+      // Fournisseur explicite dès qu'OpenRouter existe : un fil repris sur l'autre fournisseur est refusé par
+      // Codex, et la tâche repart sur un fil neuf (mémoire longue intacte) plutôt que d'envoyer le mauvais modèle.
+      ...(provider ? { modelProvider: provider } : openRouterKey() ? { modelProvider: "openai" } : {}),
     };
 
     // Clé de liaison du fil : transmise au serveur de mémoire que Codex lance pour ce fil.
@@ -829,7 +916,8 @@ export async function refreshCodexState(
   } catch (err) {
     hub.setCatalog("codex", null, err instanceof Error ? err.message : String(err));
   }
-  if (s.ready) await codex.pollQuota();
+  // Le quota est celui du compte ChatGPT : rien à relire avec OpenRouter seul (il facture à l'usage).
+  if (s.ready && s.chatgpt !== false) await codex.pollQuota();
   // Codex pas connecté et pas utilisé : on ne le garde pas lancé entre deux relectures.
   if (!s.ready && !opts.keepRunning) codex.close();
 }
