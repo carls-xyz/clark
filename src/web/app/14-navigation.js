@@ -234,7 +234,8 @@ function renderConversationList() {
     : "";
   const searching = listQuery.trim();
   const empty = !accord.length && !running.length && !done.length;
-  return `${searching ? "" : clarkRow()}
+  // Clark n'est plus dans cette liste : il est en tête de l'équipe, dans la carte de la barre.
+  return `
     ${block("Attend ton accord", accord)}
     ${block("En cours", running)}
     ${empty ? `<p class="threads-empty">${searching ? "Aucune tâche ne correspond." : "Aucune tâche de code pour l'instant : demande-en une à Clark."}</p>` : ""}
@@ -264,6 +265,7 @@ function renderThreads() {
   const key = focusKey(nav);
   nav.innerHTML = html;
   restoreFocus(nav, key);
+  renderSide();
 }
 
 // ── Navigation : l'adresse dit ce qui est ouvert (#conversation, #objectif/3, #dev/5…) ──
