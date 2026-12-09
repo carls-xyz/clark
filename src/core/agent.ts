@@ -196,6 +196,7 @@ ${spent.toFixed(2)} $ dépensés ce mois (plafond ${perMonth} $, Réglages › D
     let costUsd = 0;
     let status: TaskStatus = "failed";
     let sessionSeen = false;
+    let resultSeen = false;
 
     const claudeChoice = store.choices.get("claude");
     const sandbox = claudeSandbox(opts.codeTask && opts.cwd ? sharedReadPaths(opts.cwd) : [], { git: Boolean(opts.codeTask) });
@@ -262,6 +263,7 @@ ${spent.toFixed(2)} $ dépensés ce mois (plafond ${perMonth} $, Réglages › D
           reportClaudeLimit(msg.rate_limit_info);
         } else if (msg.type === "result") {
           // Réponse finale : plus de message à glisser, le flux se ferme et le tour se termine.
+          resultSeen = true;
           offSteer();
           input.close();
           // Abonnement : le coût affiché par le SDK est indicatif, rien n'est facturé à l'appel.
@@ -278,10 +280,21 @@ ${spent.toFixed(2)} $ dépensés ce mois (plafond ${perMonth} $, Réglages › D
       }
     } catch (err) {
       if (wasStopped(taskId)) throw new Error("arrêté par l'utilisateur");
-      if (!sessionSeen && resume && opts.mode === "new" && journal.steps(taskId).length === 0) {
-        throw new ResumeFailed(err instanceof Error ? err.message : String(err));
+      // Le SDK rend d'abord le résultat (erreur de l'API, arrêt avant la fin…), puis lève « Claude Code
+      // process exited with code N » quand le processus se termine. Le tour est déjà fini : on garde ce
+      // résultat, qui dit la vraie cause, au lieu d'une « erreur en cours de route » qui la masque.
+      // Seulement cette erreur de sortie, et seulement sans écriture incertaine : sinon failMidRun
+      // (needs_check, vérification avant toute reprise). Journal : libellé fixe et code validé, rien de brut.
+      // Une sortie SANS résultat (vrai plantage) reste une erreur en cours de route : non couverte ici.
+      const exit = resultSeen ? processExitCode(err) : null;
+      if (exit !== null && uncertainSteps(journal.steps(taskId)).length === 0) {
+        console.warn(`[clark] tâche ${taskId} : sortie du processus Claude (code ${exit}) après le résultat, résultat gardé`);
+      } else {
+        if (!sessionSeen && resume && opts.mode === "new" && journal.steps(taskId).length === 0) {
+          throw new ResumeFailed(err instanceof Error ? err.message : String(err));
+        }
+        throw err;
       }
-      throw err;
     } finally {
       offStop();
       offSteer();
@@ -324,6 +337,16 @@ ${spent.toFixed(2)} $ dépensés ce mois (plafond ${perMonth} $, Réglages › D
     }
     return failMidRun(journal, taskId, err, opts.attempt);
   }
+}
+
+/**
+ * Le code de sortie d'une erreur « Claude Code process exited with code N » du SDK (suivie ou non de
+ * « . stderr: … »), ou null pour toute autre erreur. Seul le nombre est rendu, jamais le texte.
+ */
+function processExitCode(err: unknown): number | null {
+  if (!(err instanceof Error)) return null;
+  const m = /^Claude Code process exited with code (\d{1,3})(?:\. stderr: |$)/.exec(err.message);
+  return m ? Number(m[1]) : null;
 }
 
 /** Erreur en cours de route : on ne relance rien automatiquement. */
