@@ -17,6 +17,9 @@ import {
 import { errorSignature } from "../src/core/health.ts";
 import { redactSecrets } from "../src/core/redact.ts";
 
+// Les données « d'avant » de ces tests portent le prénom de l'utilisateur : celui de son réglage.
+process.env.CLARK_OWNER_NAME = "Camille";
+
 /** La signature telle que la source d'erreurs la calcule (ligne sans « [clark] », expurgée). */
 const sigOf = (message: string) => errorSignature(redactSecrets(message).slice(0, 220));
 

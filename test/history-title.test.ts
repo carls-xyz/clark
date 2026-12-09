@@ -3,6 +3,9 @@ import { test } from "node:test";
 import { historyTitle, matchesQuery, NEW_CONVERSATION_NOTE, originOf, sinceNewConversation } from "../src/gateway/web.ts";
 import { Store } from "../src/memory/store.ts";
 
+// Les données « d'avant » de ces tests portent le prénom de l'utilisateur : celui de son réglage.
+process.env.CLARK_OWNER_NAME = "Camille";
+
 test("historique : un titre lisible, jamais la consigne interne de l'agent", () => {
   const store = new Store(":memory:");
   const pid = store.dev.addProject({ name: "site", path: "/tmp/site", baseBranch: "main" });

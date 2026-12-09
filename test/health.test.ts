@@ -12,6 +12,9 @@ import { redactSecrets } from "../src/core/redact.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
 
+// Les données « d'avant » de ces tests portent le prénom de l'utilisateur : celui de son réglage.
+process.env.CLARK_OWNER_NAME = "Camille";
+
 const config: Config = { telegram: null, hasApiKey: true, engine: "claude", codexModel: null, engineAuto: false, heartbeatMinutes: 0, roleEngines: {}, webPort: 0, model: "m", maxUsdPerTask: 1, maxUsdPerDay: 5, briefHour: null };
 const root = mkdtempSync(join(tmpdir(), "clark-health-"));
 after(() => rmSync(root, { recursive: true, force: true }));

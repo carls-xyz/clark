@@ -13,6 +13,9 @@ import { createTelegram } from "../src/gateway/telegram.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
 
+// Les données « d'avant » de ces tests portent le prénom de l'utilisateur : celui de son réglage.
+process.env.CLARK_OWNER_NAME = "Camille";
+
 // ── Domaines sensibles ───────────────────────────────────────────────────
 
 test("sites sensibles : domaine exact ou sous-domaine, noms normalisés, provenance", () => {

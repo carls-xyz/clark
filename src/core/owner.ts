@@ -7,10 +7,28 @@ export function ownerName(): string {
 }
 
 /**
- * L'ancien prénom, écrit en dur avant le réglage : il reste dans les tâches, résultats et journaux d'avant.
- * Sert seulement à relire ces données ; jamais dans une nouvelle consigne.
+ * Le prénom écrit en dur dans les tâches, résultats et journaux d'avant le réglage « Ton prénom » : celui de
+ * ce même utilisateur, donc celui de son réglage, sans prénom dans le code. Sert seulement à relire ces
+ * données, jamais dans une nouvelle consigne. Vide sans prénom réglé : une nouvelle installation n'en a pas.
  */
-export const LEGACY_OWNER = "Camille";
+export function legacyOwner(): string {
+  return ownerName();
+}
+
+/**
+ * L'ancien nom de l'outil « poser une question à l'utilisateur » : ask_ suivi du prénom en minuscules. Il
+ * reste dans le journal des tâches d'avant ; null sans prénom réglé.
+ */
+export function legacyAskTool(): string | null {
+  const name = legacyOwner().toLowerCase();
+  return name ? `ask_${name}` : null;
+}
+
+/** « |Prénom », échappé, à ajouter à une alternative d'expression régulière ; vide sans prénom réglé. */
+export function legacyAlt(): string {
+  const name = legacyOwner();
+  return name ? `|${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}` : "";
+}
 
 /** Le nom à mettre dans les consignes des agents. */
 export function owner(): string {

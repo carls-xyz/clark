@@ -5,7 +5,7 @@ import { previewChecksOf } from "./preview-check.ts";
 import { hasChecks } from "./checks.ts";
 import { previewBlocker, previewExpected, readPreview } from "./preview.ts";
 import { prHold } from "./pr-hold.ts";
-import { LEGACY_OWNER } from "../core/owner.ts";
+import { legacyAlt } from "../core/owner.ts";
 
 /**
  * Une mission de code vue de l'extérieur : où elle en est, ce qui est réellement vérifié, et si l'utilisateur
@@ -20,7 +20,7 @@ import { LEGACY_OWNER } from "../core/owner.ts";
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 /** Ce qu'attend l'agent bloqué, sans la formule « accord de l'utilisateur pour ». */
-export const blockedNeed = (s: string) => s.replace(new RegExp(`^\\s*(?:l'|un |ton |son )?accord de (?:l'utilisateur|${LEGACY_OWNER})\\s*(?:pour|:)\\s*`, "i"), "").trim() || s.trim();
+export const blockedNeed = (s: string) => s.replace(new RegExp(`^\\s*(?:l'|un |ton |son )?accord de (?:l'utilisateur${legacyAlt()})\\s*(?:pour|:)\\s*`, "i"), "").trim() || s.trim();
 
 // ── Intention : demander où en est une mission, ou la faire changer ──
 

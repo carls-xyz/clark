@@ -1,3 +1,5 @@
+import { legacyOwner } from "../core/owner.ts";
+
 /**
  * Les questions d'un agent de code, triées avant d'interrompre l'utilisateur.
  *
@@ -46,7 +48,9 @@ export function validTriage(v: unknown): v is Triage {
   if (!v || typeof v !== "object") return false;
   const t = v as Record<string, unknown>;
   if (t.route === "clark") return typeof t.decision === "string" && t.decision.trim().length > 0;
-  return (t.route === "user" || t.route === "camille") && typeof t.accord === "boolean";
+  // « user », ou le prénom de l'utilisateur en minuscules : la route qu'écrivaient les agents d'avant le réglage.
+  const legacy = legacyOwner().toLowerCase();
+  return (t.route === "user" || (legacy !== "" && t.route === legacy)) && typeof t.accord === "boolean";
 }
 
 /**

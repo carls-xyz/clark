@@ -102,7 +102,7 @@ import type { MessagesService } from "../imessage/service.ts";
 import type { Plugins, Review } from "../plugins/plugins.ts";
 import type { Settings } from "../core/settings.ts";
 import { awakeActive, heldCount, NOTIFY_KINDS, notifyPrefs, type NotifyStore } from "../core/notify.ts";
-import { LEGACY_OWNER } from "../core/owner.ts";
+import { legacyAlt } from "../core/owner.ts";
 import { systemTimeZone, userTimeZone } from "../core/timezone.ts";
 import { notConnectedText as slackNotConnected, SlackError, type SlackService } from "../slack/slack.ts";
 import { runSlack, type SlackAction } from "../memory/tools.ts";
@@ -166,20 +166,20 @@ export function historyTitle(t: Pick<Task, "label" | "prompt"> & { id?: number; 
     const said = store.db.prepare("SELECT text FROM messages WHERE task_id = ? AND role = 'user' ORDER BY id LIMIT 1").get(t.id) as { text: string } | undefined;
     if (said?.text.trim()) return said.text.replace(/\s+/g, " ").trim();
   }
-  const asked = t.prompt.match(new RegExp(`\\nMessage de (?:l'utilisateur|${LEGACY_OWNER}) : «?\\s*([\\s\\S]+?)\\s*»?\\s*$`));
+  const asked = t.prompt.match(new RegExp(`\\nMessage de (?:l'utilisateur${legacyAlt()}) : «?\\s*([\\s\\S]+?)\\s*»?\\s*$`));
   if (asked) return asked[1].replace(/\s+/g, " ").trim();
   if (t.label === "brief") return "Brief du matin";
   if (t.label === "bilan") return "Bilan des propositions";
-  const goal = t.prompt.match(new RegExp(`tour (\\d+) sur \\d+\\]\\nObjectif de (?:l'utilisateur|${LEGACY_OWNER}) : (.*)`));
+  const goal = t.prompt.match(new RegExp(`tour (\\d+) sur \\d+\\]\\nObjectif de (?:l'utilisateur${legacyAlt()}) : (.*)`));
   if (goal) return `Tour ${goal[1]} · ${goal[2]}`;
   const dev = devOfLabel(t.label);
   if (dev) {
     const title = store?.dev.get(dev)?.title ?? `tâche #${dev}`;
     const kind = /^Retouche demandée/.test(t.prompt)
       ? "Retouche"
-      : new RegExp(`^(L'utilisateur|${LEGACY_OWNER}) est revenu`).test(t.prompt)
+      : new RegExp(`^(L'utilisateur${legacyAlt()}) est revenu`).test(t.prompt)
         ? "Reprise depuis un tour précédent"
-        : new RegExp(`^Relecture de (l'utilisateur|${LEGACY_OWNER})`).test(t.prompt)
+        : new RegExp(`^Relecture de (l'utilisateur${legacyAlt()})`).test(t.prompt)
           ? "Commentaires de relecture"
           : "Première version";
     return `${kind} · ${title}`;

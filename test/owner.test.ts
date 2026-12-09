@@ -35,19 +35,42 @@ test("réglage « Ton prénom » : lettres, accents, tiret et apostrophe ; vide 
   for (const bad of ["<b>", "1Léa", "a".repeat(41), "Léa;rm"]) assert.notEqual(validate(d, bad), null, bad);
 });
 
-test("plus aucun prénom écrit en dur dans le code, sauf la constante qui relit les données d'avant", async () => {
+test("plus aucun prénom écrit en dur dans le code : l'ancien vient du réglage", async () => {
   const { readdirSync, readFileSync, statSync } = await import("node:fs");
   const { join } = await import("node:path");
   const walk = (dir: string): string[] => readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? walk(join(dir, f)) : [join(dir, f)]));
   const hits = walk("src")
     .filter((f) => /\.(ts|js|html)$/.test(f))
     .flatMap((f) => readFileSync(f, "utf8").split("\n").map((line, i) => ({ f, i, line })))
-    .filter((x) => /\bCamille\b/.test(x.line) && !x.line.startsWith("export const LEGACY_OWNER = "));
+    .filter((x) => /\bCamille\b/.test(x.line));
   assert.deepEqual(hits.map((x) => `${x.f}:${x.i + 1}`), []);
 });
 
 test("une tâche d'avant (« Message de Camille : ») cite toujours la demande, pas la consigne interne", async () => {
   const { askedText } = await import("../src/tasks/journal.ts");
-  assert.equal(askedText("[Affiché à 9 h]\nnote\n\nMessage de Camille : Rappelle-moi demain"), "Rappelle-moi demain");
+  // Les données d'avant portent le prénom de l'utilisateur : celui de son réglage.
+  process.env.CLARK_OWNER_NAME = "Camille";
+  try {
+    assert.equal(askedText("[Affiché à 9 h]\nnote\n\nMessage de Camille : Rappelle-moi demain"), "Rappelle-moi demain");
+    assert.equal(askedText("[Affiché à 9 h]\nnote\n\nMessage de l'utilisateur : Rappelle-moi demain"), "Rappelle-moi demain");
+  } finally {
+    delete process.env.CLARK_OWNER_NAME;
+  }
+});
+
+test("sans prénom réglé, rien d'ancien à relire : les nouvelles marques marchent, les regex ne s'ouvrent pas à vide", async () => {
+  const { askedText } = await import("../src/tasks/journal.ts");
+  const { legacyAlt } = await import("../src/core/owner.ts");
+  const { userStopped } = await import("../src/core/health.ts");
+  delete process.env.CLARK_OWNER_NAME;
+  assert.equal(legacyAlt(), "");
   assert.equal(askedText("[Affiché à 9 h]\nnote\n\nMessage de l'utilisateur : Rappelle-moi demain"), "Rappelle-moi demain");
+  assert.equal(userStopped("arrêté par l'utilisateur"), true);
+  assert.equal(userStopped("arrêté par "), false);
+  process.env.CLARK_OWNER_NAME = "Jean-Marc (test)";
+  try {
+    assert.equal(legacyAlt(), "|Jean-Marc \\(test\\)", "le prénom est échappé dans l'expression régulière");
+  } finally {
+    delete process.env.CLARK_OWNER_NAME;
+  }
 });

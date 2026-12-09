@@ -17,6 +17,9 @@ import { Store } from "../src/memory/store.ts";
 import { memoryTools } from "../src/memory/tools.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
 
+// Les données « d'avant » de ces tests portent le prénom de l'utilisateur : celui de son réglage.
+process.env.CLARK_OWNER_NAME = "Camille";
+
 /**
  * Les questions d'un agent de code : Clark tranche ce que le brief permet de trancher, sans interrompre
  * L'utilisateur ; le reste part sur la carte de question, avec sa recommandation, et l'agent attend dans son tour.

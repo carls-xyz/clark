@@ -5,7 +5,7 @@ import { effectOf, type Effect, type Tier } from "../policy/permissions.ts";
 import { customAgent } from "../core/custom-agents.ts";
 import { browserAction, browserStepInput, browserStepOutput, type BrowserStepRow } from "../browser/journal.ts";
 import { noteJournalFailure, noteJournalOk } from "./journal-health.ts";
-import { LEGACY_OWNER } from "../core/owner.ts";
+import { legacyAskTool, legacyOwner } from "../core/owner.ts";
 
 export type TaskStatus = "queued" | "running" | "done" | "failed" | "needs_check" | "abandoned";
 /** verified : écriture incertaine dont l'effet a été vérifié par une reprise en lecture seule. */
@@ -549,7 +549,9 @@ export function stepView(tool: string, rawInput: string): { kind: StepKind; text
     }
   };
   const short = (p: string) => cut(p.split("/").slice(-3).join("/"), 120);
-  switch (tool.startsWith("mcp__memory__") ? name : tool) {
+  // L'ancien nom de l'outil de question (ask_ et le prénom), encore dans le journal des tâches d'avant.
+  const asked = tool.startsWith("mcp__memory__") && name === legacyAskTool() ? "ask_user" : null;
+  switch (asked ?? (tool.startsWith("mcp__memory__") ? name : tool)) {
     case "Bash":
       return { kind: "commande", text: `commande : ${cut(str("command"), 300)}` };
     case "run_command":
@@ -557,7 +559,6 @@ export function stepView(tool: string, rawInput: string): { kind: StepKind; text
     case "report_progress":
       return { kind: "autre", text: `point d'étape : ${cut(str("note"), 200)}` };
     case "ask_user":
-    case "ask_camille": // ancien nom de l'outil, encore dans le journal des tâches d'avant
       return { kind: "message", text: `question à l'utilisateur : ${cut(str("question"), 200)}` };
     case "slack_channels":
       return { kind: "message", text: "liste ses canaux Slack" };
@@ -677,11 +678,11 @@ export function describeStep(s: Step): string {
  * Message de l'utilisateur : … ») : c'est ce texte qu'on lui cite, jamais la consigne interne.
  */
 export const MESSAGE_MARK = "\n\nMessage de l'utilisateur : ";
-const LEGACY_MESSAGE_MARK = `\n\nMessage de ${LEGACY_OWNER} : `;
 export function askedText(prompt: string): string {
   if (!prompt.startsWith("[Affiché à ") && !prompt.startsWith("[Sous-conversation ")) return prompt;
   // Les tâches d'avant portent encore l'ancienne marque, avec le prénom.
-  for (const mark of [MESSAGE_MARK, LEGACY_MESSAGE_MARK]) {
+  const legacy = legacyOwner();
+  for (const mark of legacy ? [MESSAGE_MARK, `\n\nMessage de ${legacy} : `] : [MESSAGE_MARK]) {
     const at = prompt.lastIndexOf(mark);
     if (at >= 0) return prompt.slice(at + mark.length);
   }

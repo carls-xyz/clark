@@ -19,6 +19,9 @@ import { snapshot } from "../src/gateway/web.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
 
+// Les données « d'avant » de ces tests portent le prénom de l'utilisateur : celui de son réglage.
+process.env.CLARK_OWNER_NAME = "Camille";
+
 const root = mkdtempSync(join(tmpdir(), "clark-dev-"));
 // Les copies des tests vont dans le dossier temporaire, pas dans le vrai dossier de travail.
 process.env.CLARK_DEV_DIR = join(root, "worktrees");

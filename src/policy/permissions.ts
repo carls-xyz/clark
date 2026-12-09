@@ -5,6 +5,7 @@ import type { Store } from "../memory/store.ts";
 import type { StepStatus, TaskJournal } from "../tasks/journal.ts";
 import { JOURNAL_REFUSAL, noteJournalRefusal } from "../tasks/journal-health.ts";
 import { networkRefusal } from "./network.ts";
+import { legacyAskTool } from "../core/owner.ts";
 
 /** Demande à l'utilisateur (bouton dans l'interface web ou sur Telegram). Résout true s'il valide, false sinon ou au délai dépassé. */
 /** timeoutMs : délai de réponse propre à cette demande (une pause de budget attend plus longtemps). */
@@ -39,7 +40,6 @@ const READ_ONLY = new Set([
   "TodoWrite",
   "mcp__memory__recall",
   "mcp__memory__ask_user",
-  "mcp__memory__ask_camille", // ancien nom : une étape d'avant reste reconnue comme une lecture
   "mcp__memory__report_progress",
   // Dire « rien de neuf » ou « je n'ai pas abouti » ne marque que le tour de l'agent lui-même : sans
   // ça, un tour de veille (en lecture seule) ne pouvait rien signaler et passait toujours pour réussi.
@@ -104,7 +104,10 @@ const trustedMcpTool = (toolName: string) => {
 };
 
 export function effectOf(toolName: string): Effect {
-  return READ_ONLY.has(toolName) || trustedMcpTool(toolName) ? "read" : "write";
+  // L'ancien nom de l'outil de question (ask_ et le prénom) : une étape d'avant reste reconnue comme une lecture.
+  const legacyAsk = legacyAskTool();
+  const oldAsk = legacyAsk !== null && toolName === `mcp__memory__${legacyAsk}`;
+  return READ_ONLY.has(toolName) || oldAsk || trustedMcpTool(toolName) ? "read" : "write";
 }
 
 export function isInside(path: string, roots: string[]): boolean {

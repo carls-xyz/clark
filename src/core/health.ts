@@ -13,7 +13,7 @@ import type { Hub } from "./hub.ts";
 import { platformInfo } from "./platform.ts";
 import { redactSecrets } from "./redact.ts";
 import { askedText } from "../tasks/journal.ts";
-import { LEGACY_OWNER } from "./owner.ts";
+import { legacyAlt } from "./owner.ts";
 
 /**
  * Page Santé : sur un écran, ce qu'il faut pour laisser Clark tourner seul. La file des tâches,
@@ -59,7 +59,7 @@ export const LIMITS = { queuedMinutes: 15, failures24h: 3, failureStreak: 3, too
 const parseAt = (at: string) => Date.parse(`${at.replace(" ", "T")}Z`);
 
 /** Un arrêt voulu par l'utilisateur (bouton « Arrêter ») n'est pas un échec à compter ni à signaler. */
-export const userStopped = (result: string | null | undefined) => new RegExp(`Arrêté à ta demande|arrêté par (l'utilisateur|${LEGACY_OWNER})`).test(result ?? "");
+export const userStopped = (result: string | null | undefined) => new RegExp(`Arrêté à ta demande|arrêté par (l'utilisateur${legacyAlt()})`).test(result ?? "");
 
 type Finished = { id: number; engine: string; status: string; result: string | null; updated_at: string };
 
