@@ -50,15 +50,16 @@ function renderSideTeam() {
     <span class="side-lead-text"><span class="side-lead-name">${esc(clark.name)}</span><span class="side-lead-role">${busy ? "écrit…" : esc(clark.badge ?? "Chef d'orchestre")}</span></span>
     ${unread ? `<span class="side-count" aria-label="${unread} non lu${unread > 1 ? "s" : ""}">${unread}</span>` : ""}
   </a>`;
-  // L'équipe de Clark, puis tes agents perso : chacun avec son bonhomme. Un clic ouvre la page Agents.
-  const team = (state.contacts ?? []).filter((x) => x.role);
-  const mine = (state.customAgents ?? []).map((a) => ({ role: a.role, name: a.name, badge: a.specialty }));
-  const members = [...team, ...mine]
+  // Tes agents perso seulement, chacun avec son bonhomme ; un clic ouvre la page Agents. L'équipe de Clark
+  // (recherche, rédaction, relecture, contenu) n'y est pas : elle ne sert qu'en mode équipe, rarement, et
+  // reste présentée dans la page Agents.
+  const members = (state.customAgents ?? [])
+    .map((a) => ({ role: a.role, name: a.name, badge: a.specialty }))
     .map((m) => `<a class="side-member" href="#agents" title="${esc(`${m.name} · ${m.badge ?? ""}`)}">${sprite(agentRole(m.role), { size: 26 })}<span class="side-member-name">${esc(m.name)}</span></a>`)
     .join("");
-  box.innerHTML = `<div class="side-section-head"><h2 class="side-section-title">Équipe</h2><a class="side-icon side-add" href="#agents" title="Créer un agent" aria-label="Créer un agent"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></a></div>
+  box.innerHTML = `<div class="side-section-head"><h2 class="side-section-title">Agents</h2><a class="side-icon side-add" href="#agents" title="Créer un agent" aria-label="Créer un agent"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></a></div>
     ${lead}
-    <div class="side-members">${members}</div>`;
+    ${members ? `<div class="side-members">${members}</div>` : ""}`;
 }
 
 function renderSideAccount() {
@@ -89,14 +90,6 @@ function renderSide() {
     badge.textContent = waiting ? String(waiting) : "";
   }
 }
-
-// Précédent / suivant : l'historique de la page (les sections sont des adresses #…).
-document.addEventListener("click", (e) => {
-  const b = e.target.closest?.("[data-history]");
-  if (!b) return;
-  if (b.dataset.history === "back") history.back();
-  else history.forward();
-});
 
 // La connexion change sans nouvel état (coupure) : le compte le dit tout de suite.
 new MutationObserver(() => renderSideAccount()).observe(document.getElementById("status"), { attributes: true, attributeFilter: ["data-state"] });

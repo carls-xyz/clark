@@ -64,13 +64,11 @@
               <a class="plus-item" href="#sante" data-view="health"><svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true"><path d="M1.5 8.5h3l1.5-3.5 2.5 7 2-5 1 1.5h3" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg><span class="plus-text"><span class="plus-label">Santé</span><span class="plus-hint">état de Clark</span></span><span class="plus-count" id="health-count" hidden></span></a>
       </div>
         <div class="list-pane">
-          <!-- Barre dépliée, une seule carte (inspirée d'Agentik) : Clark et la navigation, les compteurs,
+          <!-- Barre dépliée, une seule carte (inspirée d'Agentik) : Clark et réduire, les sections, les compteurs,
                l'équipe, les tâches, ton compte. Réduite, la colonne d'icônes reprend la main. -->
           <div class="side-head">
             <a class="side-brand" href="#conversation" aria-label="Clark, la conversation"><span class="mark" aria-hidden="true"></span><span class="side-name">Clark</span></a>
             <div class="side-tools">
-              <button type="button" class="side-icon" data-history="back" title="Page précédente" aria-label="Page précédente"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 8h-9M7 4.5 3.5 8 7 11.5"/></svg></button>
-              <button type="button" class="side-icon" data-history="forward" title="Page suivante" aria-label="Page suivante"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8h9M9 4.5l3.5 3.5L9 11.5"/></svg></button>
               <button type="button" class="side-icon nav-fold" data-nav-set="rail" title="Réduire la barre" aria-label="Réduire la barre"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3" width="11" height="10" rx="2"/><path d="M6.5 3v10"/></svg></button>
               <button type="button" class="side-icon side-close" data-nav-set="closed" title="Fermer la barre" aria-label="Fermer la barre"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>
             </div>
@@ -82,7 +80,7 @@
             <button type="button" class="side-link" id="side-plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu" popovertarget="plus-menu"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="4" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12" cy="8" r=".6"/></svg><span>Plus</span><span class="side-count" id="side-plus-count" hidden></span></button>
           </nav>
           <div class="side-stats" id="side-stats" role="group" aria-label="En ce moment"></div>
-          <section class="side-team" id="side-team" aria-label="L'équipe"></section>
+          <section class="side-team" id="side-team" aria-label="Agents"></section>
           <div class="side-section-head"><h2 class="side-section-title">Tâches de code</h2></div>
           <div class="list-find">
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.3" stroke="currentColor" stroke-width="1.4" fill="none" /><path d="m10.2 10.2 3.3 3.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>
