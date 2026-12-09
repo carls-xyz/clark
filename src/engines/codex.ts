@@ -48,6 +48,9 @@ export const LOGIN_COMMAND = `CODEX_HOME="${paths.codexHome}" codex login`;
 
 const toml = (s: string) => JSON.stringify(s); // une chaîne JSON est une chaîne TOML valide
 
+/** Le Codex qui porte un fil : celui du compte ChatGPT, ou celui réglé sur OpenRouter. */
+export type Lane = "default" | "openrouter";
+
 /**
  * Configuration Codex propre à Clark, réécrite à chaque démarrage. Ta config perso
  * (~/.codex : plugins, computer use, connecteurs, hooks, mémoire Codex) n'est pas chargée :
@@ -323,33 +326,40 @@ export async function memoryStatus(c: { request: (method: string, params: unknow
 }
 
 export function createCodexEngine(
-  opts: { model?: string | null; codexHome?: string; db?: string; transport?: () => Transport; onQuota?: (q: Quota | null) => void; checkTools?: boolean; fetch?: typeof fetch } = {},
+  opts: { model?: string | null; codexHome?: string; db?: string; transport?: (lane: Lane) => Transport; onQuota?: (q: Quota | null) => void; checkTools?: boolean; fetch?: typeof fetch } = {},
 ) {
   const codexHome = opts.codexHome ?? paths.codexHome;
   // Variables transmises au processus Codex : la liste blanche, plus celles des serveurs MCP ajoutés
   // (Codex les leur passe par leur nom). Ses commandes n'en héritent pas (shell_environment_policy).
   let spawnedWith = new Set<string>();
+  // Un Codex par fournisseur : Codex ne lance un tour que chez le fournisseur réglé pour tout son
+  // processus (« This chat uses openrouter, but your current provider is openai »), même quand le fil a
+  // été ouvert chez un autre. Les fils OpenRouter ont donc leur propre Codex, lancé au premier besoin,
+  // avec le même dossier (fils, config) et la même liste blanche.
   const makeTransport =
     opts.transport ??
-    (() => {
+    ((lane: Lane) => {
       const names = mcpEnvNames(opts.db ?? paths.db);
       spawnedWith = new Set(names);
-      return spawnCodex({ codexHome, env: codexProcessEnv(names) });
+      return spawnCodex({ codexHome, env: codexProcessEnv(names), args: lane === "openrouter" ? ["-c", `model_provider=${toml(OPENROUTER.id)}`] : [] });
     });
   const routes = new Map<string, (req: ServerRequest) => Promise<unknown>>();
-  let client: CodexClient | null = null;
-  let starting: Promise<CodexClient> | null = null;
+  const clients = new Map<Lane, CodexClient>();
+  const starting = new Map<Lane, Promise<CodexClient>>();
   let lastQuota: Quota | null = null;
   const publishQuota = (q: Quota | null) => {
     lastQuota = q;
     opts.onQuota?.(q);
   };
 
-  const connect = async (): Promise<CodexClient> => {
-    if (client?.alive) return client;
-    starting ??= (async () => {
+  const connect = async (lane: Lane = "default"): Promise<CodexClient> => {
+    const live = clients.get(lane);
+    if (live?.alive) return live;
+    const pending = starting.get(lane);
+    if (pending) return pending;
+    const launch = (async () => {
       if (!opts.transport) writeCodexConfig(codexHome, opts.db ?? paths.db);
-      const c = new CodexClient(makeTransport());
+      const c = new CodexClient(makeTransport(lane));
       c.onServerRequest(async (req) => {
         const route = routes.get(req.params?.threadId);
         if (!route) throw new RpcError(-32000, "Aucune tâche Clark en cours sur ce fil : refusé.");
@@ -360,10 +370,11 @@ export function createCodexEngine(
         if (n.method === "account/rateLimits/updated") publishQuota(mergeQuota(lastQuota, n.params));
       });
       await c.initialize(VERSION);
-      client = c;
+      clients.set(lane, c);
       return c;
-    })().finally(() => (starting = null));
-    return starting;
+    })().finally(() => starting.delete(lane));
+    starting.set(lane, launch);
+    return launch;
   };
 
   /** Codex est-il lancé et connecté à un compte ? Affiché dans l'interface. */
@@ -458,10 +469,10 @@ export function createCodexEngine(
     // Un serveur MCP ajouté depuis le lancement de Codex déclare une variable qu'il n'a pas reçue : Codex
     // est relancé, seulement s'il ne travaille sur rien d'autre (sinon ce serveur attend la prochaine fois).
     const missing = store.mcp.enabled().flatMap((m) => [...m.envVars, ...(m.tokenVar ? [m.tokenVar] : [])]).filter((n) => process.env[n] && !spawnedWith.has(n));
-    if (missing.length && client?.alive && routes.size === 0 && !opts.transport) {
+    if (missing.length && [...clients.values()].some((x) => x.alive) && routes.size === 0 && !opts.transport) {
       console.log(`[clark] Codex relancé pour transmettre ${missing.join(", ")} à un serveur MCP ajouté`);
-      client.close();
-      client = null;
+      for (const x of clients.values()) x.close();
+      clients.clear();
     }
     // Modèle et puissance choisis dans l'interface (sinon .env, sinon le défaut de Codex), lus à chaque tâche.
     // Un modèle « openrouter:… » part chez OpenRouter, avec sa clé ; les autres chez ChatGPT.
@@ -472,7 +483,7 @@ export function createCodexEngine(
 
     let c: CodexClient;
     try {
-      c = await connect();
+      c = await connect(provider === OPENROUTER.id ? "openrouter" : "default");
       if (!provider) {
         const account = await c.request("account/read", {});
         if (!account?.account) return stop(`Je ne suis pas connecté à ChatGPT. Lance cette commande dans un terminal, puis réessaie :\n\n\`${LOGIN_COMMAND}\``);
@@ -852,8 +863,9 @@ export function createCodexEngine(
     bindings.setTask(binding, null);
 
     if (result.status === "crashed") return failMidRun(journal, taskId, new Error(result.error ?? "Codex s'est arrêté"), run.attempt);
-    // Le tour a consommé du quota : on relit l'état complet (un échec ici n'est pas grave, on réessaiera).
-    quota().catch((err) => console.warn("[clark] quota non relu :", err instanceof Error ? err.message : err));
+    // Le tour a consommé du quota ChatGPT : on relit l'état complet (un échec ici n'est pas grave, on
+    // réessaiera). Un tour OpenRouter n'en consomme pas : il est facturé à l'usage.
+    if (!provider) quota().catch((err) => console.warn("[clark] quota non relu :", err instanceof Error ? err.message : err));
 
     store.addSpend(0, task.label); // abonnement : pas de coût à l'appel, mais la trace du jour compte (brief)
     let text: string;
@@ -888,9 +900,9 @@ export function createCodexEngine(
     models,
     lastQuota: () => lastQuota,
     close() {
-      client?.close();
+      for (const x of clients.values()) x.close();
       // Fermé volontairement : le prochain appel relance un Codex neuf au lieu d'écrire à l'ancien.
-      client = null;
+      clients.clear();
     },
   };
 }

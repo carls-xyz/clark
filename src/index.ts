@@ -361,7 +361,7 @@ if (config.engine === "codex") {
       ? `Clark n'est pas encore connecté à ChatGPT. Lance une fois dans un terminal : ${LOGIN_COMMAND}`
       : `Codex ne démarre pas : ${s.problem}`;
   hub.setEngine({ name: "codex", model: config.codexModel ?? "modèle Codex par défaut", ready: s.ready, account: s.account, problem });
-  if (s.ready) await codex.quota().catch((err) => console.warn("[clark] quota non lu au démarrage :", err instanceof Error ? err.message : err));
+  if (s.ready && s.chatgpt !== false) await codex.quota().catch((err) => console.warn("[clark] quota non lu au démarrage :", err instanceof Error ? err.message : err));
   console.log(s.ready ? `[clark] moteur : Codex (${s.account})` : `[clark] moteur : Codex, ${problem}`);
 } else {
   const problem =

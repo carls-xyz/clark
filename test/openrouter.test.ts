@@ -141,6 +141,25 @@ test("openrouter : un modèle OpenRouter part sans compte ChatGPT, chez le bon f
   assert.equal(sent.find((m) => m.method === "turn/start").params.model, "google/gemini-x");
 });
 
+test("openrouter : ses fils tournent sur un Codex à part, réglé sur OpenRouter, sans relire le quota ChatGPT", async () => {
+  // Codex ne lance un tour que chez le fournisseur réglé pour son processus : un fil OpenRouter sur le
+  // Codex du compte ChatGPT est refusé (« your current provider is openai »).
+  process.env.OPENROUTER_API_KEY = "sk-or-test";
+  const lanes = { default: fakeCodex(noChatgpt), openrouter: fakeCodex(noChatgpt) };
+  const store = new Store(":memory:");
+  const conversation = new Conversation(store.db);
+  const engine = createCodexEngine({ transport: (lane) => lanes[lane].transport });
+  const hub = createHub({ config, store, journal: new TaskJournal(store.db), conversation }, { execute: engine.execute });
+  store.choices.set("codex", { model: "openrouter:google/gemini-x", effort: null });
+  void hub.enqueue(OWNER_CHAT, "Salut", "chat", "web");
+  await until(() => conversation.recent(OWNER_CHAT).some((m) => m.text === "Bonjour depuis OpenRouter."));
+  const methods = (lane: keyof typeof lanes) => lanes[lane].sent.map((m) => m.method);
+  assert.ok(methods("openrouter").includes("thread/start") && methods("openrouter").includes("turn/start"), "fil et tour sur le Codex OpenRouter");
+  assert.ok(!methods("default").includes("thread/start"), "rien sur le Codex ChatGPT");
+  assert.ok(![...methods("default"), ...methods("openrouter")].includes("account/rateLimits/read"), "pas de quota ChatGPT relu");
+  engine.close();
+});
+
 test("openrouter : sans clé, un modèle OpenRouter est refusé avec la marche à suivre", async () => {
   const { transport, sent } = fakeCodex(noChatgpt);
   const { hub, store, conversation } = setup(transport);
