@@ -1026,7 +1026,7 @@ function renderProjectForm() {
     <label for="pf-name">Nom</label>
     <input id="pf-name" name="name" type="text" maxlength="40" autocomplete="off" placeholder="portfolio" />
     <label for="pf-path">Dossier du dépôt git</label>
-    <div class="voice-pick"><input id="pf-path" name="path" type="text" autocomplete="off" placeholder="/Users/charles/Developer/portfolio" /><button type="button" class="btn secondary" data-pick-folder="pf-path">Parcourir…</button></div>
+    <div class="voice-pick"><input id="pf-path" name="path" type="text" autocomplete="off" placeholder="/Users/toi/Developer/mon-site" /><button type="button" class="btn secondary" data-pick-folder="pf-path">Parcourir…</button></div>
     <label for="pf-base">Branche de base <span class="optional">(facultatif : celle du dépôt par défaut)</span></label>
     <input id="pf-base" name="baseBranch" type="text" autocomplete="off" placeholder="main" />
     <label for="pf-test">Commande de test <span class="optional">(facultatif)</span></label>

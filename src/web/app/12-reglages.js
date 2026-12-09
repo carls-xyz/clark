@@ -156,6 +156,7 @@ function settingControl(x) {
     const list = zones.includes(x.value) || !x.value ? zones : [x.value, ...zones];
     return `<select id="${id}" data-setting="${x.key}"><option value="">Celui du Mac (${esc(state.systemTimeZone ?? "?")})</option>${list.map((z) => `<option value="${esc(z)}"${z === x.value ? " selected" : ""}>${esc(z.replace(/_/g, " "))}</option>`).join("")}</select>`;
   }
+  if (x.type === "path") return `<input id="${id}" data-setting="${x.key}" type="text" spellcheck="false" autocapitalize="off" placeholder="~/Developer" value="${esc(x.value)}" />`;
   if (x.type === "name") return `<input id="${id}" data-setting="${x.key}" type="text" autocomplete="given-name" maxlength="40" value="${esc(x.value)}" />`;
   if (x.type === "domains") return `<input id="${id}" data-setting="${x.key}" type="text" spellcheck="false" autocapitalize="off" value="${esc(x.value)}" />`;
   return `<input id="${id}" data-setting="${x.key}" type="${x.type === "hour" ? "text" : "number"}" inputmode="numeric" value="${esc(x.value)}"${x.min !== undefined ? ` min="${x.min}"` : ""}${x.max !== undefined ? ` max="${x.max}"` : ""}${x.type === "number" ? ' step="0.5"' : ""} />`;

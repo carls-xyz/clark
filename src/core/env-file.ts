@@ -22,6 +22,7 @@ export const ENV_VARS: EnvVarDef[] = [
   { name: "GOOGLE_CLIENT_ID", secret: false, apply: "now" },
   { name: "GOOGLE_CLIENT_SECRET", secret: true, apply: "now" },
   { name: "TELEGRAM_BOT_TOKEN", secret: true, apply: "restart" },
+  { name: "SLACK_USER_TOKEN", secret: true, apply: "now" },
   { name: "TELEGRAM_OWNER_ID", secret: false, apply: "restart" },
   { name: "ANTHROPIC_API_KEY", secret: true, apply: "restart" },
   { name: "OPENAI_API_KEY", secret: true, apply: "restart" },

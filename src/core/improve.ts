@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
+import { resolve } from "node:path";
+import { paths } from "../config.ts";
 import { countErrors, errorSignature, userStopped } from "./health.ts";
 import { redactSecrets } from "./redact.ts";
 import type { AlertState } from "./alerts.ts";
@@ -747,8 +749,10 @@ export function proposeOne(hub: Hub, now: Date): Improvement | undefined {
 
 export function launchImprovement(hub: Hub, fiche: Improvement, now: Date, start: typeof startDevGroup): ReturnType<typeof startDevGroup> {
   const { store } = hub.deps;
-  const project = store.dev.projects().find((p) => p.name === "clark");
-  if (!project) return { ok: false, error: "Projet dev « clark » introuvable." } as const;
+  // Le projet de Clark lui-même : celui dont le dossier est le sien (quel que soit son nom), sinon « clark ».
+  const projects = store.dev.projects();
+  const project = projects.find((p) => resolve(p.path) === resolve(paths.root)) ?? projects.find((p) => p.name === "clark");
+  if (!project) return { ok: false, error: "Le projet de Clark lui-même n'est pas dans tes projets de code : ajoute son dossier dans Code › Projets." } as const;
   const { measurement } = improvementProposal(fiche);
   const examples = (JSON.parse(fiche.examples) as string[]).join("\n");
   const result = start(hub, {
