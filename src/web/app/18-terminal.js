@@ -7,7 +7,7 @@ let termLoading = false;
 const termHistory = [];
 let termHistoryAt = -1;
 
-/** ~/Developer/clark plutôt que /Users/camille/Developer/clark. */
+/** ~/Developer/clark plutôt que /Users/toi/Developer/clark. */
 function shortPath(path) {
   const m = path.match(/^\/Users\/[^/]+/);
   const h = m ? m[0] : "";

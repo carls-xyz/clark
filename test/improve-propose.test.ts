@@ -70,12 +70,12 @@ test("le sommeil dure trois jours et un ancien bouton ne peut pas décider sur l
   assert.equal(proposeOne(hub, new Date(end + 86_400_000)), undefined);
 });
 
-test("Lancer exige le projet clark et lie la fiche à un binôme sans pilote automatique", async () => {
+test("Lancer exige le projet de Clark (son dossier, ou à défaut le nom « clark ») et lie la fiche à un binôme sans pilote automatique", async () => {
   const { hub, store, add } = setup();
   add("timeout", 5);
   add("autre", 4);
   const fiche = proposeOne(hub, NOW)!;
-  assert.deepEqual(await hub.decideImprovement(fiche.id, "launch"), { error: "Projet dev « clark » introuvable." });
+  assert.deepEqual(await hub.decideImprovement(fiche.id, "launch"), { error: "Le projet de Clark lui-même n'est pas dans tes projets de code : ajoute son dossier dans Code › Projets." });
   assert.equal(store.improve.get(fiche.id)?.status, "proposed");
 
   store.dev.addProject({ name: "autre", path: "/autre", baseBranch: "main" });

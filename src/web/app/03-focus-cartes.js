@@ -75,19 +75,27 @@ function markSeen() {
 }
 document.addEventListener("visibilitychange", markSeen);
 
-// ── Premier lancement : trois réglages (moteur, Google, coffre), puis la première demande ──
+// ── Premier lancement : toi, le moteur, puis Google et les notes (facultatifs), puis la première demande ──
 const WELCOME_KEY = "clark.accueil.masque";
-const WELCOME_EXAMPLES = ["Fais le point sur mes mails de la semaine", "Prépare ma semaine avec mon agenda", "Lance une tâche de code sur mon portfolio"];
+const WELCOME_EXAMPLES = ["Fais le point sur mes mails de la semaine", "Prépare ma semaine avec mon agenda", "Lance une tâche de code sur un de mes projets"];
 
 function welcomeSteps() {
   const engine = (state.engines ?? []).find((e) => e.ready !== false && e.main) ?? (state.engines ?? []).find((e) => e.ready !== false);
   const g = state.google ?? {};
   const vault = state.obsidian?.vault ?? null;
+  const name = (state.settings ?? []).find((x) => x.key === "ownerName")?.value ?? "";
   return [
+    {
+      done: Boolean(name),
+      title: name ? `Bonjour ${name}` : "Toi",
+      detail: name ? "Clark te nomme ainsi dans ses consignes. Ton fuseau horaire se règle au même endroit." : "Ton prénom (et ton fuseau horaire) : Clark s'en sert pour ses consignes, ses routines et ses rappels.",
+      action: "Renseigner",
+      href: "#reglages/toi",
+    },
     {
       done: Boolean(engine),
       title: engine ? "Moteur connecté" : "Connecter un moteur",
-      detail: engine ? `${engine.name === "codex" ? "Codex" : "Claude"}${engine.account ? `, ${engine.account}` : ""}. Tu pourras en ajouter un autre dans les Réglages.` : "Claude ou Codex, avec ton abonnement : c'est lui qui réfléchit et répond.",
+      detail: engine ? `${engine.name === "codex" ? "Codex" : "Claude"}${engine.account ? `, ${engine.account}` : ""}. Tu pourras en ajouter un autre dans les Réglages.` : "Claude ou Codex, avec ton abonnement ou une clé d'API : c'est lui qui réfléchit et répond.",
       action: "Connecter",
       href: "#reglages/moteurs",
     },
@@ -123,7 +131,7 @@ function renderWelcome() {
   return `<section class="welcome" aria-labelledby="welcome-title">
     <span class="welcome-mark">${sprite("clark", { size: 48 })}</span>
     <h2 class="welcome-title" id="welcome-title">Clark est presque prêt</h2>
-    <p class="welcome-lead">Ton agent personnel, sur ton Mac. Trois réglages, et il peut lire tes mails, ton agenda et tes notes pour travailler avec toi.</p>
+    <p class="welcome-lead">Ton agent personnel, sur ton Mac. Quelques réglages, une fois, et il peut lire tes mails, ton agenda et tes notes pour travailler avec toi.</p>
     <div class="welcome-card">
       <div class="welcome-progress-head"><span>À régler une fois</span><span class="welcome-count">${done} sur ${steps.length}</span></div>
       <div class="welcome-bar" role="progressbar" aria-label="Réglages faits" aria-valuemin="0" aria-valuemax="${steps.length}" aria-valuenow="${done}"><span data-pct="${Math.round((done / steps.length) * 100)}"></span></div>
