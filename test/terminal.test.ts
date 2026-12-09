@@ -19,12 +19,12 @@ const done = (t: Terminal, id: number) => until(() => t.get(id)?.status !== "run
 test("terminal : une commande tourne, sa sortie et son code reviennent, « cd » est suivi", async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "clark-term-")));
   const t = new Terminal({ cwd: dir });
-  const a = t.run("echo bonjour; printf '\\033[31mrouge\\033[0m'", { by: "charles" }) as TerminalRun;
+  const a = t.run("echo bonjour; printf '\\033[31mrouge\\033[0m'", { by: "user" }) as TerminalRun;
   await done(t, a.id);
   assert.equal(a.status, "done");
   assert.equal(a.exitCode, 0);
   assert.equal(a.output, "bonjour\nrouge", "couleurs retirées, marque du dossier cachée");
-  const b = t.run("mkdir sous && cd sous", { by: "charles" }) as TerminalRun;
+  const b = t.run("mkdir sous && cd sous", { by: "user" }) as TerminalRun;
   await done(t, b.id);
   assert.equal(t.cwd, join(dir, "sous"), "ton dossier suit ton cd");
   const c = t.run("cd / && exit 3", { by: "clark", cwd: dir }) as TerminalRun;
@@ -36,8 +36,8 @@ test("terminal : une commande tourne, sa sortie et son code reviennent, « cd »
 
 test("terminal : une seule commande à la fois, et « Arrêter » coupe tout ce qu'elle a lancé", async () => {
   const t = new Terminal({ cwd: tmpdir() });
-  const a = t.run("sleep 30", { by: "charles" }) as TerminalRun;
-  assert.match(String(t.run("echo deux", { by: "charles" })), /tourne déjà/);
+  const a = t.run("sleep 30", { by: "user" }) as TerminalRun;
+  assert.match(String(t.run("echo deux", { by: "user" })), /tourne déjà/);
   assert.ok(t.stop(a.id));
   await done(t, a.id);
   assert.equal(a.status, "stopped");

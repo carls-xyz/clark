@@ -61,7 +61,7 @@ const reply = async (run: () => ToolResult | Promise<ToolResult>): Promise<Reply
   }
 };
 
-const { propose_memory, recall, propose_correction, forget, ask_charles, report_progress, prepare_social_post, propose_initiative } = tools;
+const { propose_memory, recall, propose_correction, forget, ask_user, report_progress, prepare_social_post, propose_initiative } = tools;
 registerTool("delegate", { description: tools.delegate.description, inputSchema: tools.delegate.shape }, async (a) => reply(() => tools.delegate.run(a)));
 registerTool("start_code_task", { description: tools.start_code_task.description, inputSchema: tools.start_code_task.shape }, async (a) => reply(() => tools.start_code_task.run(a)));
 registerTool("confirm_plan", { description: tools.confirm_plan.description, inputSchema: tools.confirm_plan.shape }, async (a) => reply(() => tools.confirm_plan.run(a)));
@@ -78,7 +78,7 @@ registerTool("prepare_social_post", { description: prepare_social_post.descripti
   reply(() => prepare_social_post.run(a)),
 );
 registerTool("report_progress", { description: report_progress.description, inputSchema: report_progress.shape }, async (a) => reply(() => report_progress.run(a)));
-registerTool("ask_charles", { description: ask_charles.description, inputSchema: ask_charles.shape }, async (a) => reply(() => ask_charles.run(a)));
+registerTool("ask_user", { description: ask_user.description, inputSchema: ask_user.shape }, async (a) => reply(() => ask_user.run(a)));
 registerTool("propose_memory", { description: propose_memory.description, inputSchema: propose_memory.shape }, async (a) => reply(() => propose_memory.run(a)));
 registerTool("recall", { description: recall.description, inputSchema: recall.shape }, async (a) => reply(() => recall.run(a)));
 registerTool("propose_correction", { description: propose_correction.description, inputSchema: propose_correction.shape }, async (a) =>

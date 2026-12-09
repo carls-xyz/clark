@@ -760,8 +760,8 @@ ${examples}
 ${measurement}
 
 Ajoute un TEST qui reproduit le problème et passe après le correctif. Critère : la signature d'erreur ne doit plus réapparaître.
-Lis AGENTS.md. Aucun secret dans les fichiers versionnés, les logs ou les messages. Respecte la lecture seule et les accords de Charles. Aucun ajout silencieux de permission. Clark ne modifie jamais ses propres permissions de lui-même.
-Garde le pilote automatique désactivé. La PR attend les accords de Charles et le binôme ne la fusionne jamais.`,
+Lis AGENTS.md. Aucun secret dans les fichiers versionnés, les logs ou les messages. Respecte la lecture seule et les accords de l'utilisateur. Aucun ajout silencieux de permission. Clark ne modifie jamais ses propres permissions de lui-même.
+Garde le pilote automatique désactivé. La PR attend les accords de l'utilisateur et le binôme ne la fusionne jamais.`,
   });
   // Les groupes et leurs sous-tâches sont créés avec autopilot = 0 (valeur par défaut du DevStore).
   if (result.ok === true) store.improve.decide(fiche.id, "launched", now, result.id);

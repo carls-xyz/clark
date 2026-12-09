@@ -36,7 +36,7 @@ export const journalFailure = (): JournalFailure | null => (failure ? { ...failu
 export const JOURNAL_REFUSAL =
   "Refusé : le journal de Clark ne peut pas écrire en ce moment (base verrouillée, disque plein ou erreur SQLite). " +
   "Aucune action qui modifie quelque chose ne passe tant qu'elle ne peut pas être notée avant. " +
-  "Tu peux encore lire et chercher ; sinon arrête-toi et dis à Charles que le journal est en panne (page Santé).";
+  "Tu peux encore lire et chercher ; sinon arrête-toi et dis à l'utilisateur que le journal est en panne (page Santé).";
 
 /**
  * Le journal peut-il écrire pour cette tâche ? Pour le serveur de mémoire de Codex, qui tourne dans son

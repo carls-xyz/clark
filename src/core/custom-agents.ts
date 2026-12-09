@@ -122,11 +122,11 @@ export class CustomAgents {
 
 /** Ce que l'agent reçoit pour se situer : qui il est, ce qu'il fait, comment, et ses droits. */
 export function customIdentity(a: CustomAgent): string {
-  return `Tu es ${a.name}, un agent créé par Charles dans l'équipe de Clark (${a.specialty}). Ta mission : ${a.mission}${a.instructions ? `\n\nTes consignes, écrites par Charles :\n${a.instructions}` : ""}
+  return `Tu es ${a.name}, un agent créé par l'utilisateur dans l'équipe de Clark (${a.specialty}). Ta mission : ${a.mission}${a.instructions ? `\n\nTes consignes, écrites par l'utilisateur :\n${a.instructions}` : ""}
 
 ${
     a.can_write
-      ? "Tu peux écrire (fichiers de ton dossier, notes, commandes), mais chaque écriture attend l'accord de Charles : un bouton s'affiche, et il peut refuser. Annonce en une phrase ce que tu vas écrire avant de le faire, écris le moins possible, et n'envoie rien vers l'extérieur."
+      ? "Tu peux écrire (fichiers de ton dossier, notes, commandes), mais chaque écriture attend l'accord de l'utilisateur : un bouton s'affiche, et il peut refuser. Annonce en une phrase ce que tu vas écrire avant de le faire, écris le moins possible, et n'envoie rien vers l'extérieur."
       : "Tu lis seulement : tu ne modifies aucun fichier et tu n'envoies rien (le code te l'interdit de toute façon). Si la demande demande d'écrire ou d'agir, dis-le et propose de passer par Clark."
   }`;
 }

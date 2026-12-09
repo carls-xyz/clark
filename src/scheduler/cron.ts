@@ -2,7 +2,7 @@ import type { Config } from "../config.ts";
 import { dueSlot, parisParts, type Automation, type Automations } from "./automations.ts";
 import type { Store } from "../memory/store.ts";
 
-const BRIEF_PROMPT = `C'est l'heure du brief du matin. Sans que Charles ait rien demandé :
+const BRIEF_PROMPT = `C'est l'heure du brief du matin. Sans que l'utilisateur ait rien demandé :
 - cherche dans ta mémoire (recall) les échéances, rendez-vous, rappels et projets en cours qui concernent aujourd'hui ou les prochains jours ;
 - regarde son agenda du jour et du lendemain (calendar_events, days: 2) et ses mails non lus des dernières 24 h (mail_search « is:unread newer_than:1d ») ; signale ceux qui demandent une réponse ;
 - fais-en un brief de 5 lignes maximum, le plus urgent en premier ;

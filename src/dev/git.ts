@@ -211,7 +211,7 @@ Résous chaque conflit :
 - lis les deux versions (entre <<<<<<<, ======= et >>>>>>>) et le code autour, pour comprendre l'intention de chacune ;
 - garde les deux intentions quand c'est possible ; si elles s'excluent, choisis la plus récente et dis-le ;
 - retire tous les marqueurs, et vérifie qu'il n'en reste aucun dans le dépôt ;
-- ne touche à rien d'autre ; n'utilise pas git (Clark termine la fusion quand Charles accepte).
+- ne touche à rien d'autre ; n'utilise pas git (Clark termine la fusion quand l'utilisateur accepte).
 Dans ton résumé : fichier par fichier, ce que tu as gardé et pourquoi.`;
 }
 

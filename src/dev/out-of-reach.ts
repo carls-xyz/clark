@@ -21,7 +21,7 @@ export function outOfReach(reason: string | null | undefined, currentId: number,
   return null;
 }
 
-/** Ce que le fil dit à Charles, à la place de « Autoriser et reprendre ». */
+/** Ce que le fil dit à l'utilisateur, à la place de « Autoriser et reprendre ». */
 export function outOfReachMessage(o: OutOfReach, reason: string, project: string): string {
   if (o.kind === "project") {
     const other = o.project ? `le projet « ${o.project.name} »` : "un autre projet";

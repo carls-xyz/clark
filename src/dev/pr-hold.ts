@@ -2,15 +2,15 @@ import type { Hub } from "../core/hub.ts";
 import type { DevTask } from "./store.ts";
 
 /**
- * « Laisse la PR ouverte pour ma relecture » : la consigne de Charles prime sur la fusion automatique
+ * « Laisse la PR ouverte pour ma relecture » : la consigne de l'utilisateur prime sur la fusion automatique
  * (projet en fusion auto, ou autonomie « Tâches de code » sur « tout »). Elle est retenue sur la tâche ou
  * le groupe qui porte la PR (colonne pr_hold), donc relue après un redémarrage, et vaut pour toutes les
- * versions de la PR : retouche, réparation de CI, CI de nouveau verte. Seul Charles fusionne alors, de
+ * versions de la PR : retouche, réparation de CI, CI de nouveau verte. Seul l'utilisateur fusionne alors, de
  * son clic. Clark peut encore réparer la PR (une CI rouge, un conflit) : il ne la fusionne pas.
  *
  * pr_hold : null → rien de retenu, mais la consigne d'origine est relue (une tâche d'avant la colonne,
- * ou dont la consigne le disait déjà) ; « off » → Charles a rendu la main à Clark ; sinon, la phrase
- * de Charles qui l'a demandé.
+ * ou dont la consigne le disait déjà) ; « off » → l'utilisateur a rendu la main à Clark ; sinon, la phrase
+ * de l'utilisateur qui l'a demandé.
  */
 
 export type PrRef = { kind: "task" | "group"; id: number };
@@ -37,7 +37,7 @@ const HOLD = [
   /\bc'est\s+moi\s+qui\s+(?:la\s+)?(?:fusionne|merge)/,
 ];
 
-/** La consigne (ou le message) demande que la PR reste ouverte pour la relecture de Charles. */
+/** La consigne (ou le message) demande que la PR reste ouverte pour la relecture de l'utilisateur. */
 export function wantsPrOpen(text: string | null | undefined): boolean {
   if (!text) return false;
   const n = fold(text);
@@ -58,7 +58,7 @@ function row(hub: Hub, ref: PrRef): { pr_hold: string | null; instruction: strin
   return item ? { pr_hold: item.pr_hold ?? null, instruction: item.instruction } : null;
 }
 
-/** La consigne retenue pour cette PR (la phrase de Charles), ou null si Clark peut la fusionner seul. */
+/** La consigne retenue pour cette PR (la phrase de l'utilisateur), ou null si Clark peut la fusionner seul. */
 export function prHold(hub: Hub, ref: PrRef): string | null {
   const r = row(hub, ref);
   if (!r || r.pr_hold === "off") return null;
@@ -66,7 +66,7 @@ export function prHold(hub: Hub, ref: PrRef): string | null {
   return wantsPrOpen(r.instruction) ? holdQuote(r.instruction) : null;
 }
 
-/** Retient la consigne (la phrase de Charles), ou la lève (null : Clark peut de nouveau fusionner seul). */
+/** Retient la consigne (la phrase de l'utilisateur), ou la lève (null : Clark peut de nouveau fusionner seul). */
 export function setPrHold(hub: Hub, ref: PrRef, reason: string | null) {
   const { store } = hub.deps;
   const value = reason ? reason : "off";
@@ -84,7 +84,7 @@ export function prOwners(t: Pick<DevTask, "id" | "pr_of" | "group_id">): PrRef[]
 }
 
 /**
- * Un texte de Charles pour cette tâche (consigne, message du fil, retouche) : s'il demande de laisser la PR
+ * Un texte de l'utilisateur pour cette tâche (consigne, message du fil, retouche) : s'il demande de laisser la PR
  * ouverte, c'est retenu sur la tâche et sur ce qui porte sa PR. true : retenu.
  */
 export function notePrHold(hub: Hub, t: Pick<DevTask, "id" | "pr_of" | "group_id">, text: string): boolean {

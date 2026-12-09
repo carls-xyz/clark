@@ -33,7 +33,7 @@ export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
       return delegations.finish(
         d.id,
         "failed",
-        projects.length ? `Précise le projet (${list}).` : "Aucun projet de code n'est ajouté dans Clark : propose à Charles d'en ajouter un dans Dev › Projets.",
+        projects.length ? `Précise le projet (${list}).` : "Aucun projet de code n'est ajouté dans Clark : propose à l'utilisateur d'en ajouter un dans Dev › Projets.",
       );
     }
     // Une PR que Clark suit (conflit, CI) : le travail se fait sur sa branche, et accepter met la PR à jour.
@@ -63,7 +63,7 @@ export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
       return delegations.finish(d.id, "done", `Rien lancé : ${open.text}`);
     }
     if (open.kind === "ask")
-      return delegations.finish(d.id, "done", `Rien lancé. ${open.question} Pose la question à Charles (ask_charles, réponses : ${open.options.join(", ")}), puis relance la mission en citant le numéro de la PR.`);
+      return delegations.finish(d.id, "done", `Rien lancé. ${open.question} Pose la question à l'utilisateur (ask_user, réponses : ${open.options.join(", ")}), puis relance la mission en citant le numéro de la PR.`);
     if (open.kind === "fix") {
       const tracked = store.dev.watchedPrs().find((x) => x.project_id === match[0].id && x.url === open.pr.url);
       const f = startDevTask(hub, { projectId: match[0].id, instruction: d.mission, onBranch: open.pr.branch, prUrl: open.pr.url, ...(tracked ? { prOf: `${tracked.kind}:${tracked.id}` } : {}) });
@@ -79,7 +79,7 @@ export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
     if (candidates.length > 1) {
       const list = candidates.slice(0, 4);
       const question = `Plusieurs tâches portent déjà une mission proche : ${list.map((t) => missionLine(hub, t)).join(", ")}. Laquelle continuer, ou une nouvelle tâche ?`;
-      return delegations.finish(d.id, "done", `Rien lancé. ${question} Pose la question à Charles (ask_charles, réponses : ${[...list.map((t) => `Tâche #${t.id}`), "Une nouvelle tâche"].join(", ")}), puis relance la mission en citant le numéro choisi (ou « nouvelle tâche, un seul agent »).`);
+      return delegations.finish(d.id, "done", `Rien lancé. ${question} Pose la question à l'utilisateur (ask_user, réponses : ${[...list.map((t) => `Tâche #${t.id}`), "Une nouvelle tâche"].join(", ")}), puis relance la mission en citant le numéro choisi (ou « nouvelle tâche, un seul agent »).`);
     }
     const existing = candidates.length === 1 && !/\bnouvelle t[aâ]che\b/i.test(d.mission) && !wantsFreshBranch(d.mission) ? candidates[0] : null;
     if (existing) {
@@ -97,7 +97,7 @@ export async function runDelegation(hub: Hub, d: Delegation): Promise<void> {
     delegations.setChild(d.id, r.id);
     const who = route === "binome" ? "en binôme (Claude et Codex, dans une seule copie)" : "avec un agent";
     await hub.postAs(parent.chat_id, `Je m'y mets ${who} : tâche de code #${r.id} sur ${match[0].name}, sur sa propre branche. Tu relis le diff avant de garder quoi que ce soit.`, "code", parent.id);
-    return delegations.finish(d.id, "done", `Tâche de code #${r.id} lancée ${who} sur ${match[0].name}. Elle travaille en arrière-plan ; Charles sera prévenu quand elle sera prête à relire.`);
+    return delegations.finish(d.id, "done", `Tâche de code #${r.id} lancée ${who} sur ${match[0].name}. Elle travaille en arrière-plan ; l'utilisateur sera prévenu quand elle sera prête à relire.`);
   }
   const role = d.role;
   // Un agent perso lit seulement (fixé par le code) ; un agent supprimé entre-temps ne part pas.

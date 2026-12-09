@@ -72,7 +72,7 @@ function setup() {
   const prompts: string[] = [];
   const execute = (async (deps: any, taskId: number, opts: RunOptions) => {
     prompts.push(opts.prompt);
-    const chat = opts.prompt.match(/Charles t'écrit dans le fil de la tâche dev #\d+ :\n« ([^»]+) »/);
+    const chat = opts.prompt.match(/L'utilisateur t'écrit dans le fil de la tâche dev #\d+ :\n« ([^»]+) »/);
     if (chat) writeFileSync(join(opts.cwd!, "suite.txt"), `${chat[1]}\n`);
     else writeFileSync(join(opts.cwd!, "style.css"), ".muted {\n  color: #595959;\n}\n");
     deps.journal.finish(taskId, "done", "Fait.\nBILAN : réussi", 0);
@@ -177,7 +177,7 @@ test("conversation : deux PR ouvertes correspondent : une question avant d'agir,
   await runDelegation(hub, delegations.claim()!);
   const d = delegations.get(id)!;
   assert.match(d.result ?? "", /Plusieurs PR ouvertes peuvent correspondre sur portfolio : #5 .*#4 /);
-  assert.match(d.result ?? "", /ask_charles, réponses : PR #5, PR #4/);
+  assert.match(d.result ?? "", /ask_user, réponses : PR #5, PR #4/);
   assert.equal(prompts.length, turns, "aucun relais");
   assert.equal(store.dev.list().length, tasks, "aucune tâche de code créée");
   assert.equal(Object.keys(ghState().prs).length, 2);
@@ -267,7 +267,7 @@ test("une question sur une tâche acceptée : réponse tirée des faits, sans ro
   await until(() => readThread(store.dev.get(id)!).some((e) => e.kind === "reponse"));
   assert.equal(store.dev.get(id)!.status, "accepted", "pas rouverte");
   assert.equal(prompts.length, turns + 1, "un seul tour, la réponse");
-  assert.match(prompts.at(-1)!, /^\[Question de Charles sur la tâche dev #\d+\]/);
+  assert.match(prompts.at(-1)!, /^\[Question de [Ll]'utilisateur sur la tâche dev #\d+\]/);
   assert.match(prompts.at(-1)!, /Pas de PR, rien n'est poussé sur GitHub/);
 });
 

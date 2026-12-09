@@ -1,20 +1,20 @@
 /**
- * Les questions d'un agent de code, triées avant d'interrompre Charles.
+ * Les questions d'un agent de code, triées avant d'interrompre l'utilisateur.
  *
  * - Détail d'implémentation réversible que la consigne fixe assez : l'agent tranche seul (règle de son prompt).
  * - Arbitrage à l'intérieur du brief (contexte qui manque, choix entre deux options compatibles) : Clark relit
  *   la consigne et les échanges liés à la tâche ; s'il peut trancher, sa décision revient à l'agent dans le
  *   même appel (donc dans le tour en cours) et une trace courte s'ajoute à la Discussion.
- * - Décision de Charles (mission élargie, préférence inconnue, accord nécessaire) : la carte de question
+ * - Décision de l'utilisateur (mission élargie, préférence inconnue, accord nécessaire) : la carte de question
  *   habituelle, avec les options et la recommandation de Clark. L'agent attend ; les règles d'accord restent.
  *
- * Ce fichier ne dépend pas du hub : l'outil ask_charles l'appelle aussi depuis le serveur MCP de Codex, qui
+ * Ce fichier ne dépend pas du hub : l'outil ask_user l'appelle aussi depuis le serveur MCP de Codex, qui
  * demande alors le tri à Clark par son adresse interne.
  */
 
 export type Triage =
   | { route: "clark"; decision: string; why: string }
-  | { route: "charles"; why: string; recommendation: string | null; accord: boolean };
+  | { route: "user"; why: string; recommendation: string | null; accord: boolean };
 
 export type TriageCall = (q: { taskId: number; question: string; options: string[] }) => Promise<Triage | null>;
 
@@ -23,7 +23,7 @@ let current: TriageCall | null = null;
 export const setLocalTriage = (f: TriageCall | null) => void (current = f);
 export const localTriage = () => current;
 
-/** Délai du tri : au-delà, la question part telle quelle à Charles. */
+/** Délai du tri : au-delà, la question part telle quelle à l'utilisateur. */
 export const TRIAGE_TIMEOUT_MS = 45_000;
 
 /** Hors du processus principal : le tri est demandé à Clark. Échec ou silence : null, la carte habituelle. */
@@ -46,11 +46,11 @@ export function validTriage(v: unknown): v is Triage {
   if (!v || typeof v !== "object") return false;
   const t = v as Record<string, unknown>;
   if (t.route === "clark") return typeof t.decision === "string" && t.decision.trim().length > 0;
-  return t.route === "charles" && typeof t.accord === "boolean";
+  return (t.route === "user" || t.route === "charles") && typeof t.accord === "boolean";
 }
 
 /**
- * Ce qui demande l'accord de Charles quel que soit le brief : supprimer, pousser sur la branche principale
+ * Ce qui demande l'accord de l'utilisateur quel que soit le brief : supprimer, pousser sur la branche principale
  * ou en force, fusionner, publier, envoyer, payer, toucher aux secrets. Clark ne le décide jamais à sa place.
  */
 const ACCORD = [
@@ -101,15 +101,15 @@ ${options.length ? `Options proposées : ${options.map((o, i) => `${i + 1}. ${o}
 
 Décide qui tranche.
 - "clark" : la consigne, le brief ou la discussion suffisent pour choisir. Un choix entre options compatibles avec le brief, ou un contexte que ces textes donnent. Ta décision tient dans le brief, ne change pas la mission et ne demande aucun accord.
-- "charles" : le choix élargit la mission (plus de fichiers, de pages ou de comportements que demandé), dépend d'une préférence de Charles que rien n'indique, ou demande son accord (supprimer, pousser, fusionner, publier, envoyer, payer, secrets). Dans le doute, "charles".
+- "user" : le choix élargit la mission (plus de fichiers, de pages ou de comportements que demandé), dépend d'une préférence de l'utilisateur que rien n'indique, ou demande son accord (supprimer, pousser, fusionner, publier, envoyer, payer, secrets). Dans le doute, "user".
 
 Réponds uniquement par ce JSON :
-{"route":"clark"|"charles","decision":"le choix et comment l'appliquer, en une ou deux phrases (route clark)","why":"la phrase du brief ou de la discussion qui fonde le choix, ou ce qui manque","recommendation":"l'option que tu conseillerais à Charles, ou null","widens":true|false,"preference":true|false,"accord":true|false}`;
+{"route":"clark"|"user","decision":"le choix et comment l'appliquer, en une ou deux phrases (route clark)","why":"la phrase du brief ou de la discussion qui fonde le choix, ou ce qui manque","recommendation":"l'option que tu conseillerais à l'utilisateur, ou null","widens":true|false,"preference":true|false,"accord":true|false}`;
 }
 
 /**
  * La réponse du juge, ramenée aux règles : élargir la mission, une préférence inconnue ou un accord renvoient
- * toujours à Charles, même si le juge a dit « clark ». Illisible : null (la carte habituelle).
+ * toujours à l'utilisateur, même si le juge a dit « clark ». Illisible : null (la carte habituelle).
  */
 export function parseTriage(raw: string, question: string, options: string[]): Triage | null {
   const m = raw.match(/\{[\s\S]*\}/);
@@ -125,13 +125,13 @@ export function parseTriage(raw: string, question: string, options: string[]): T
   const why = str("why");
   const recommendation = str("recommendation") && str("recommendation") !== "null" ? str("recommendation") : null;
   const accord = v.accord === true || needsAccord(question, ...options, decision);
-  const toCharles = v.route !== "clark" || v.widens === true || v.preference === true || accord || !decision;
-  if (toCharles) return { route: "charles", why, recommendation, accord };
+  const toUser = v.route !== "clark" || v.widens === true || v.preference === true || accord || !decision;
+  if (toUser) return { route: "user", why, recommendation, accord };
   return { route: "clark", decision: clip(decision, 600), why: clip(why, 300) };
 }
 
 /** Le texte de la carte : la question, puis la recommandation de Clark et, s'il le faut, l'accord. */
-export function cardText(question: string, t: Extract<Triage, { route: "charles" }>): string {
+export function cardText(question: string, t: Extract<Triage, { route: "user" }>): string {
   const lines = [question.trim()];
   if (t.recommendation) lines.push(`Clark recommande : ${t.recommendation}${t.why ? ` (${clip(t.why, 160)})` : ""}.`);
   else if (t.why) lines.push(`Ce qui manque : ${clip(t.why, 200)}.`);
@@ -141,8 +141,8 @@ export function cardText(question: string, t: Extract<Triage, { route: "charles"
 
 /** Ce que l'agent reçoit quand Clark tranche (dans le même appel, donc dans le tour en cours). */
 export const clarkDecisionReply = (t: Extract<Triage, { route: "clark" }>) =>
-  `Décision de Clark (d'après le brief de la tâche, Charles n'est pas interrompu) : ${t.decision}${t.why ? `\nFondement : ${t.why}` : ""}\nApplique-la et continue.`;
+  `Décision de Clark (d'après le brief de la tâche, l'utilisateur n'est pas interrompu) : ${t.decision}${t.why ? `\nFondement : ${t.why}` : ""}\nApplique-la et continue.`;
 
-/** Sans réponse de Charles à une question qui demandait son accord : l'option reste interdite. */
+/** Sans réponse de l'utilisateur à une question qui demandait son accord : l'option reste interdite. */
 export const NO_ACCORD_REPLY =
-  "Pas de réponse de Charles dans les 30 minutes : son accord n'est pas donné. N'applique pas cette option. Termine ce qui reste possible dans le brief sans elle, ou arrête-toi avec « BILAN : bloqué — accord de Charles sur : … ».";
+  "Pas de réponse de l'utilisateur dans les 30 minutes : son accord n'est pas donné. N'applique pas cette option. Termine ce qui reste possible dans le brief sans elle, ou arrête-toi avec « BILAN : bloqué — accord de l'utilisateur sur : … ».";

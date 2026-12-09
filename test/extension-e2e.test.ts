@@ -90,7 +90,7 @@ test("bout en bout : la vraie extension, dans Chromium, remplit et envoie un for
     const sent = await browser.act(1, "click", { ref: ref("Envoyer") });
     assert.equal(asked.length, 1);
     assert.match(asked[0], /cliquer « Envoyer » \(envoie un formulaire\)/);
-    assert.match(sent, /Accord de Charles reçu/);
+    assert.match(sent, /Accord de l'utilisateur reçu/);
     assert.match(sent, /Merci Charles/);
 
     // L'onglet est celui de Clark, dans le Chromium ; Échap et la liste des onglets passent par l'extension.

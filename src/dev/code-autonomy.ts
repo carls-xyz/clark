@@ -1,6 +1,6 @@
 /**
  * Autonomie des tâches de code (Réglages › Autonomie › Tâches de code, CLARK_AUTO_CODE) :
- * - toi : Charles accepte chaque tâche (le pilote automatique reste un choix au lancement) ;
+ * - toi : l'utilisateur accepte chaque tâche (le pilote automatique reste un choix au lancement) ;
  * - accepte : Clark accepte seul une version relue et verte, réunit les groupes et ouvre la PR ;
  * - tout : en plus, il répare seul ses PR (CI rouge, conflit, changements demandés, 2 essais au plus
  *   par genre et par PR) et les fusionne quand rien ne l'empêche — jamais une PR marquée « ⚠️ Sensible ».

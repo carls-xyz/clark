@@ -151,7 +151,7 @@ test("points de reprise : un par tour ; revenir au tour 1 retire ce qui vient ap
   // La retouche suivante part du tour 1, et l'agent le sait.
   assert.equal(retouchDevTask(hub, t.id, "Ajoute b.txt autrement"), "done");
   await until(() => store.dev.get(t.id)!.rounds === 3 && store.dev.get(t.id)!.status === "review");
-  assert.match(runs.at(-1)!.prompt, /^Charles est revenu à l'état de ton tour 1 : les changements de ton tour 2 sont annulés/);
+  assert.match(runs.at(-1)!.prompt, /^[Ll]'utilisateur est revenu à l'état de ton tour 1 : les changements de ton tour 2 sont annulés/);
   assert.equal(store.dev.get(t.id)!.agent_note, null, "dit une seule fois");
 
   assert.deepEqual(await restoreDevRound(hub, t.id, 9), { error: "Pas de point de reprise pour le tour 9." });

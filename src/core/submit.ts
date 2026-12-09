@@ -60,7 +60,7 @@ export function submitRequest(hub: Hub, text: string, opts: { source: "web" | "t
     const recent = conv
       .messagesOf(conv.current(OWNER_CHAT), 12)
       .filter((m) => m.role !== "system")
-      .map((m) => ({ who: m.role === "user" ? "Charles" : (m.agent ? (CATALOG as Record<string, { name: string }>)[m.agent]?.name : null) ?? "Clark", text: m.text }));
+      .map((m) => ({ who: m.role === "user" ? "L'utilisateur" : (m.agent ? (CATALOG as Record<string, { name: string }>)[m.agent]?.name : null) ?? "Clark", text: m.text }));
     const parent = hub.deps.journal.create(OWNER_CHAT, "groupe", prompt);
     hub.deps.journal.setSource(parent, opts.source);
     conv.add({ chatId: OWNER_CHAT, role: "user", text: opts.display ?? (expanded ? text.trim() : prompt), taskId: parent, source: opts.source });

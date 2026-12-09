@@ -120,7 +120,7 @@ test("iMessage, outils : conversations avec noms, ta conversation avec toi-même
   assert.match(svc.read("c9"), /ton canal/);
   assert.match(svc.read("c77"), /introuvable/);
 
-  assert.match(await svc.send(1, "c1", "Jeudi 14 h, parfait."), /Charles a refusé/);
+  assert.match(await svc.send(1, "c1", "Jeudi 14 h, parfait."), /[Ll]'utilisateur a refusé/);
   assert.equal(backend.sent.length, 0);
   assert.equal(asked[0], "iMessage à Julie Moreau (+33612345678) :\n\nJeudi 14 h, parfait.");
   ok = true;

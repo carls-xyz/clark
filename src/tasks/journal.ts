@@ -5,6 +5,7 @@ import { effectOf, type Effect, type Tier } from "../policy/permissions.ts";
 import { customAgent } from "../core/custom-agents.ts";
 import { browserAction, browserStepInput, browserStepOutput, type BrowserStepRow } from "../browser/journal.ts";
 import { noteJournalFailure, noteJournalOk } from "./journal-health.ts";
+import { LEGACY_OWNER } from "../core/owner.ts";
 
 export type TaskStatus = "queued" | "running" | "done" | "failed" | "needs_check" | "abandoned";
 /** verified : écriture incertaine dont l'effet a été vérifié par une reprise en lecture seule. */
@@ -142,7 +143,7 @@ export class TaskJournal {
     }
   }
 
-  /** Un échec regardé par Charles (« Vu » dans Santé). Faux : pas un échec, ou déjà vu. */
+  /** Un échec regardé par l'utilisateur (« Vu » dans Santé). Faux : pas un échec, ou déjà vu. */
   markFailureSeen(id: number): boolean {
     const r = this.db
       .prepare("UPDATE tasks SET failure_seen_at = datetime('now') WHERE id = ? AND status IN ('failed', 'needs_check', 'abandoned') AND failure_seen_at IS NULL")
@@ -555,8 +556,9 @@ export function stepView(tool: string, rawInput: string): { kind: StepKind; text
       return { kind: "commande", text: `commande : ${cut(str("command"), 300)}` };
     case "report_progress":
       return { kind: "autre", text: `point d'étape : ${cut(str("note"), 200)}` };
-    case "ask_charles":
-      return { kind: "message", text: `question à Charles : ${cut(str("question"), 200)}` };
+    case "ask_user":
+    case "ask_charles": // ancien nom de l'outil, encore dans le journal des tâches d'avant
+      return { kind: "message", text: `question à l'utilisateur : ${cut(str("question"), 200)}` };
     case "send_mail":
       return { kind: "mail", text: `envoie un mail à ${cut(str("to"), 120)}` };
     case "mail_search":
@@ -664,12 +666,18 @@ export function describeStep(s: Step): string {
 
 /**
  * Ce que l'utilisateur a demandé, sans les notes ajoutées devant pour l'agent (« [Affiché à …] …
- * Message de Charles : … ») : c'est ce texte qu'on lui cite, jamais la consigne interne.
+ * Message de l'utilisateur : … ») : c'est ce texte qu'on lui cite, jamais la consigne interne.
  */
-export const MESSAGE_MARK = "\n\nMessage de Charles : ";
+export const MESSAGE_MARK = "\n\nMessage de l'utilisateur : ";
+const LEGACY_MESSAGE_MARK = `\n\nMessage de ${LEGACY_OWNER} : `;
 export function askedText(prompt: string): string {
-  const at = prompt.startsWith("[Affiché à ") || prompt.startsWith("[Sous-conversation ") ? prompt.lastIndexOf(MESSAGE_MARK) : -1;
-  return at >= 0 ? prompt.slice(at + MESSAGE_MARK.length) : prompt;
+  if (!prompt.startsWith("[Affiché à ") && !prompt.startsWith("[Sous-conversation ")) return prompt;
+  // Les tâches d'avant portent encore l'ancienne marque, avec le prénom.
+  for (const mark of [MESSAGE_MARK, LEGACY_MESSAGE_MARK]) {
+    const at = prompt.lastIndexOf(mark);
+    if (at >= 0) return prompt.slice(at + mark.length);
+  }
+  return prompt;
 }
 
 /** Texte de l'alerte « à vérifier », affiché avec les boutons Reprendre / Abandonner. */
@@ -690,7 +698,7 @@ export function resumePrompt(task: Task, done: Step[], uncertain: Step[] = []): 
   ];
   if (uncertain.length) {
     lines.push(
-      `Ces écritures ont peut-être déjà eu lieu, sans résultat enregistré :\n${uncertain.map((s) => `- ${describeStep(s)}`).join("\n")}\nVérifie d'abord leur effet par une lecture (fichier, recall) avant de les refaire. Si l'une demandait une validation de Charles, redemande-la.`,
+      `Ces écritures ont peut-être déjà eu lieu, sans résultat enregistré :\n${uncertain.map((s) => `- ${describeStep(s)}`).join("\n")}\nVérifie d'abord leur effet par une lecture (fichier, recall) avant de les refaire. Si l'une demandait une validation de l'utilisateur, redemande-la.`,
     );
   }
   lines.push(
@@ -711,7 +719,7 @@ export function verifyPrompt(task: Task, uncertain: Step[]): string {
     `Réponds avec exactement une ligne par écriture, sous cette forme :
 #1 : FAIT — ce que tu as observé
 #2 : PAS FAIT — ce que tu as observé
-États possibles : FAIT, PAS FAIT, PARTIEL, INDÉTERMINÉ. Si tu ne peux pas établir l'état avec certitude, écris INDÉTERMINÉ : Charles décidera.`,
+États possibles : FAIT, PAS FAIT, PARTIEL, INDÉTERMINÉ. Si tu ne peux pas établir l'état avec certitude, écris INDÉTERMINÉ : l'utilisateur décidera.`,
   ].join("\n\n");
 }
 
@@ -748,6 +756,6 @@ export function continuePrompt(task: Task, done: Step[], findings: { step: Step;
     `Demande d'origine : « ${task.prompt.slice(0, 1500)} »`,
     done.length ? `Étapes déjà terminées :\n${done.map((s) => `- ${describeStep(s)}`).join("\n")}` : "Aucune étape n'était terminée.",
     `Constat sur les écritures coupées :\n${findings.map((f) => `- ${describeStep(f.step)} : ${f.state.toUpperCase()}${f.detail ? ` (${f.detail})` : ""}`).join("\n")}`,
-    "Reprends à partir de là : ne refais pas ce qui est FAIT, termine ce qui est PARTIEL, fais ce qui est PAS FAIT. Si une écriture demandait une validation de Charles, redemande-la.",
+    "Reprends à partir de là : ne refais pas ce qui est FAIT, termine ce qui est PARTIEL, fais ce qui est PAS FAIT. Si une écriture demandait une validation de l'utilisateur, redemande-la.",
   ].join("\n\n");
 }

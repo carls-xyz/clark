@@ -143,7 +143,7 @@ test("tâche dev : retouche dans la même copie et la même session, puis Jeter 
   assert.equal(retouchDevTask(hub, r.id, "Mets v2 à la place"), "done");
   assert.equal(retouchDevTask(hub, r.id, "encore"), "already", "pas deux retouches en même temps");
   await until(() => store.dev.get(r.id)!.status === "review" && store.dev.get(r.id)!.rounds === 2);
-  assert.match(runs[1].prompt, /^Retouche demandée par Charles/);
+  assert.match(runs[1].prompt, /^Retouche demandée par [Ll]'utilisateur/);
   assert.equal(runs[1].cwd, runs[0].cwd);
   assert.ok(runs[1].resume?.startsWith("session-"), "reprend la session de l'agent");
   assert.match((await devPatch(hub, r.id))!, /\+v2/);
@@ -366,7 +366,7 @@ test("groupe : une sous-tâche attend celle dont elle dépend ET ta décision, p
   assert.equal(resolveGate(hub, gate.id, "Contact"), "already", "une décision ne se prend qu'une fois");
   await until(() => store.dev.get(page.id)!.status === "review");
   const pageTask = store.dev.get(page.id)!;
-  assert.match(prompts.at(-1)!, /Décision de Charles — Titre de la page \? : Me contacter/);
+  assert.match(prompts.at(-1)!, /Décision de [Ll]'utilisateur — Titre de la page \? : Me contacter/);
   assert.match(prompts.at(-1)!, new RegExp(`contient déjà le travail accepté de : #${api.id}`));
   // Sa copie contient le travail de l'API, mais son diff ne montre que le sien.
   assert.equal(sh(pageTask.worktree, "show", "HEAD:api.txt"), "API");
@@ -709,7 +709,7 @@ test("agent bloqué (« BILAN : bloqué — … ») : Clark montre ce qu'il atte
   const before = runs.length;
   assert.equal(unblockDevTask(hub, r.id), "done");
   await until(() => runs.length > before);
-  assert.match(runs.at(-1)!.prompt, /Charles donne son accord pour : modifier src\/index\.ts\. C'est autorisé, même hors des fichiers prévus/);
+  assert.match(runs.at(-1)!.prompt, /[Ll]'utilisateur donne son accord pour : modifier src\/index\.ts\. C'est autorisé, même hors des fichiers prévus/);
   await until(() => store.dev.get(r.id)!.status === "review");
   assert.equal(store.dev.get(r.id)!.blocked_on, null);
   assert.equal(store.dev.get(r.id)!.error, null);
@@ -862,7 +862,7 @@ test("tâche arrêtée avant que sa copie soit prête : « Reprendre » la relan
   const before = runs.length;
   assert.equal(await resumeDevTask(hub, r.id), "done");
   await until(() => runs.length > before);
-  assert.match(runs.at(-1)!.prompt, /Consigne de Charles : Ajoute a\.txt avec le mot fait/, "l'agent reçoit sa consigne");
+  assert.match(runs.at(-1)!.prompt, /Consigne de [Ll]'utilisateur : Ajoute a\.txt avec le mot fait/, "l'agent reçoit sa consigne");
   assert.doesNotMatch(runs.at(-1)!.prompt, /Reprends où tu en étais/);
   await until(() => store.dev.get(r.id)!.status === "review");
   assert.ok(store.dev.get(r.id)!.base_commit, "copie recréée, avec son point de départ");
@@ -874,8 +874,8 @@ test("dépendances : une sous-tâche dont la dépendance a été fusionnée en �
   const { hub, store } = setup((cwd, prompt) => {
     n++;
     // La consigne d'une tâche cite celles dont elle dépend : on regarde la plus récente d'abord.
-    if (/Consigne de Charles : Tâche C/.test(prompt)) writeFileSync(join(cwd, "c.txt"), "C\n");
-    else if (/Consigne de Charles : Tâche B/.test(prompt)) writeFileSync(join(cwd, "b.txt"), "B\n");
+    if (/Consigne de l'utilisateur : Tâche C/.test(prompt)) writeFileSync(join(cwd, "c.txt"), "C\n");
+    else if (/Consigne de l'utilisateur : Tâche B/.test(prompt)) writeFileSync(join(cwd, "b.txt"), "B\n");
     else writeFileSync(join(cwd, "app.txt"), "ligne 1\nA\n");
     return {};
   });
@@ -983,8 +983,8 @@ test("binôme en relais : deux plans, plan commun validé, Claude puis Codex éc
       calls.push({ engine, kind, access: opts.access, cwd: opts.cwd, resume: opts.resume });
       let text = "";
       if (kind === "plan") text = `Plan de ${engine} : a.txt puis b.txt.`;
-      else if (kind === "plan commun") text = "PLAN COMMUN : écrire a.txt puis b.txt\nPART CLAUDE : a.txt\nPART CODEX : b.txt, et relire a.txt\nDÉSACCORDS : aucun\nQUESTION POUR CHARLES : aucune";
-      else if (kind === "validation du plan commun") text = "ACCORD\nDÉSACCORDS : aucun\nQUESTION POUR CHARLES : aucune";
+      else if (kind === "plan commun") text = "PLAN COMMUN : écrire a.txt puis b.txt\nPART CLAUDE : a.txt\nPART CODEX : b.txt, et relire a.txt\nDÉSACCORDS : aucun\nQUESTION POUR L'UTILISATEUR : aucune";
+      else if (kind === "validation du plan commun") text = "ACCORD\nDÉSACCORDS : aucun\nQUESTION POUR L'UTILISATEUR : aucune";
       else if (kind === "premier relais") {
         writeFileSync(join(opts.cwd!, "a.txt"), "A\n");
         text = "CARNET : a.txt écrit.\nBILAN : réussi";
@@ -1052,8 +1052,8 @@ test("binôme en relais vérifié « prêt » : les tests de Clark portent sur l
   const fake = (async (deps: any, taskId: number, opts: RunOptions) => {
     const kind = (opts.prompt.match(/^\[Binôme — ([^\]]+)\]/)?.[1] ?? "?").replace(/^ton plan$/, "plan");
     let text = "";
-    if (kind === "plan commun") text = "PLAN COMMUN : écrire a.txt\nDÉSACCORDS : aucun\nQUESTION POUR CHARLES : aucune";
-    else if (kind === "validation du plan commun") text = "ACCORD\nDÉSACCORDS : aucun\nQUESTION POUR CHARLES : aucune";
+    if (kind === "plan commun") text = "PLAN COMMUN : écrire a.txt\nDÉSACCORDS : aucun\nQUESTION POUR L'UTILISATEUR : aucune";
+    else if (kind === "validation du plan commun") text = "ACCORD\nDÉSACCORDS : aucun\nQUESTION POUR L'UTILISATEUR : aucune";
     else if (kind === "premier relais" || kind === "second relais") {
       writeFileSync(join(opts.cwd!, "a.txt"), "A\n");
       text = "CARNET : a.txt.\nBILAN : réussi";
@@ -1085,8 +1085,8 @@ test("binôme en relais : une question de produit arrête avant le code ; la ré
       prompts.push(p);
       const kind = p.match(/^\[Binôme — ([^\]]+)\]/)?.[1] ?? "?";
       let text = "BILAN : réussi";
-      if (kind === "plan commun") text = "PLAN COMMUN : un fichier\nPART CLAUDE : le fichier\nPART CODEX : les tests\nDÉSACCORDS : aucun\nQUESTION POUR CHARLES : Le fichier doit-il s'appeler x.txt ou y.txt ?";
-      else if (kind === "validation du plan commun") text = "ACCORD\nQUESTION POUR CHARLES : aucune";
+      if (kind === "plan commun") text = "PLAN COMMUN : un fichier\nPART CLAUDE : le fichier\nPART CODEX : les tests\nDÉSACCORDS : aucun\nQUESTION POUR L'UTILISATEUR : Le fichier doit-il s'appeler x.txt ou y.txt ?";
+      else if (kind === "validation du plan commun") text = "ACCORD\nQUESTION POUR L'UTILISATEUR : aucune";
       else if (kind === "vérification du travail intégré") text = "VERDICT : prêt";
       else if (kind === "premier relais") writeFileSync(join(opts.cwd!, "y.txt"), "ok\n");
       deps.journal.finish(taskId, "done", text, 0);
@@ -1102,14 +1102,14 @@ test("binôme en relais : une question de produit arrête avant le code ; la ré
 
   assert.equal(retouchDevTask(hub, r.id, "y.txt"), "done");
   await until(() => store.dev.get(r.id)!.status === "review", 30_000);
-  assert.match(prompts.find((x) => x.startsWith("[Binôme — premier relais]"))!, /Réponse de Charles à votre question : y\.txt/);
+  assert.match(prompts.find((x) => x.startsWith("[Binôme — premier relais]"))!, /Réponse de [Ll]'utilisateur à votre question : y\.txt/);
   assert.equal(store.dev.get(r.id)!.blocked_on, null);
 });
 
 test("fil d'une tâche : une question obtient une réponse sans toucher la copie ; un message attend le prochain tour", async () => {
   const dir = repo("fil");
   const { hub, store, runs } = setup((cwd, prompt) => {
-    if (prompt.startsWith("[Question de Charles")) return { result: "J'ai choisi un fichier séparé pour garder app.txt court." };
+    if (prompt.startsWith("[Question de l'utilisateur")) return { result: "J'ai choisi un fichier séparé pour garder app.txt court." };
     writeFileSync(join(cwd, "hello.txt"), "hello\n");
     return { result: "J'ai ajouté hello.txt.\nBILAN : réussi" };
   });
@@ -1134,7 +1134,7 @@ test("fil d'une tâche : une question obtient une réponse sans toucher la copie
   assert.ok("error" in (noteDevTask(hub, r.id, "Garde le style du projet") as any), "rien à attendre : la tâche ne travaille pas");
   store.dev.update(r.id, { status: "working" });
   assert.equal(noteDevTask(hub, r.id, "Garde le style du projet"), "done");
-  assert.match(takePendingMessages(hub, r.id)!, /Messages de Charles pendant le travail[\s\S]*- Garde le style du projet/);
+  assert.match(takePendingMessages(hub, r.id)!, /Messages de [Ll]'utilisateur pendant le travail[\s\S]*- Garde le style du projet/);
   assert.equal(takePendingMessages(hub, r.id), null, "transmis une seule fois");
   store.dev.update(r.id, { status: "review" });
 });
@@ -1151,8 +1151,8 @@ test("binôme en relais : « Laisse-les choisir » n'est pas une réponse, et la
       prompts.push(p);
       const kind = p.match(/^\[Binôme — ([^\]]+)\]/)?.[1] ?? "?";
       let text = "CARNET : fait.\nBILAN : réussi";
-      if (kind === "plan commun") text = "PLAN COMMUN : un fichier\nPART CLAUDE : le fichier\nPART CODEX : relire\nDÉSACCORDS : aucun\nQUESTION POUR CHARLES : x.txt ou y.txt ?";
-      else if (kind === "validation du plan commun") text = "ACCORD\nQUESTION POUR CHARLES : aucune";
+      if (kind === "plan commun") text = "PLAN COMMUN : un fichier\nPART CLAUDE : le fichier\nPART CODEX : relire\nDÉSACCORDS : aucun\nQUESTION POUR L'UTILISATEUR : x.txt ou y.txt ?";
+      else if (kind === "validation du plan commun") text = "ACCORD\nQUESTION POUR L'UTILISATEUR : aucune";
       else if (kind === "vérification du travail intégré") text = "VERDICT : prêt";
       else if (kind === "premier relais") writeFileSync(join(opts.cwd!, "x.txt"), "ok\n");
       deps.journal.finish(taskId, "done", text, 0);
@@ -1170,8 +1170,8 @@ test("binôme en relais : « Laisse-les choisir » n'est pas une réponse, et la
   const { readThread } = await import("../src/dev/thread.ts");
   const t = store.dev.get(r.id)!;
   const view = duoView(t)!;
-  assert.ok(view.notebook.some((e) => e.text === "Charles vous laisse choisir."));
-  assert.ok(!view.notebook.some((e) => /Réponse de Charles/.test(e.text)), "aucune fausse réponse dans le carnet");
+  assert.ok(view.notebook.some((e) => e.text === "L'utilisateur vous laisse choisir."));
+  assert.ok(!view.notebook.some((e) => /Réponse de [Ll]'utilisateur/.test(e.text)), "aucune fausse réponse dans le carnet");
   assert.match(prompts.find((x) => x.startsWith("[Binôme — premier relais]"))!, /Pas de préférence : choisissez/);
   assert.equal(view.phase, "done");
   const synth = readThread(t).find((e) => e.kind === "synthese")!;
@@ -1188,8 +1188,8 @@ test("binôme fini : une retouche est un tour ordinaire et la tâche revient « 
     (async (deps: any, taskId: number, opts: RunOptions) => {
       const kind = opts.prompt.match(/^\[Binôme — ([^\]]+)\]/)?.[1] ?? "retouche";
       let text = "CARNET : fait.\nBILAN : réussi";
-      if (kind === "plan commun") text = "PLAN COMMUN : un fichier\nPART CLAUDE : le fichier\nPART CODEX : relire\nDÉSACCORDS : aucun\nQUESTION POUR CHARLES : aucune";
-      else if (kind === "validation du plan commun") text = "ACCORD\nQUESTION POUR CHARLES : aucune";
+      if (kind === "plan commun") text = "PLAN COMMUN : un fichier\nPART CLAUDE : le fichier\nPART CODEX : relire\nDÉSACCORDS : aucun\nQUESTION POUR L'UTILISATEUR : aucune";
+      else if (kind === "validation du plan commun") text = "ACCORD\nQUESTION POUR L'UTILISATEUR : aucune";
       else if (kind === "vérification du travail intégré") text = "VERDICT : prêt";
       else if (kind === "premier relais") writeFileSync(join(opts.cwd!, "x.txt"), "ok\n");
       else if (kind === "retouche") text = "Rien à changer.\nBILAN : réussi";
@@ -1216,8 +1216,8 @@ test("binôme fini puis accepté : la suite demandée dans le fil est un seul to
     const kind = opts.prompt.match(/^\[Binôme — ([^\]]+)\]/)?.[1] ?? "tour ordinaire";
     kinds.push(kind);
     let text = "CARNET : fait.\nBILAN : réussi";
-    if (kind === "plan commun") text = "PLAN COMMUN : un fichier\nDÉSACCORDS : aucun\nQUESTION POUR CHARLES : aucune";
-    else if (kind === "validation du plan commun") text = "ACCORD\nQUESTION POUR CHARLES : aucune";
+    if (kind === "plan commun") text = "PLAN COMMUN : un fichier\nDÉSACCORDS : aucun\nQUESTION POUR L'UTILISATEUR : aucune";
+    else if (kind === "validation du plan commun") text = "ACCORD\nQUESTION POUR L'UTILISATEUR : aucune";
     else if (kind === "vérification du travail intégré") text = "VERDICT : prêt";
     else if (kind === "premier relais") writeFileSync(join(opts.cwd!, "x.txt"), "ok\n");
     else if (kind === "tour ordinaire") {
@@ -1266,7 +1266,7 @@ test("précision pendant le tour : glissée dans le tour en cours de l'agent, pa
   assert.equal(await messageDevTask(hub, t.id, "ah, et garde le titre en bleu"), "done");
   await until(() => store.dev.get(t.id)!.status === "review");
   assert.equal(turns, 1, "un seul tour : la précision est entrée dedans");
-  assert.match(got[0], /^\[Message de Charles pendant que tu travailles\]\nah, et garde le titre en bleu/);
+  assert.match(got[0], /^\[Message de [Ll]'utilisateur pendant que tu travailles\]\nah, et garde le titre en bleu/);
   const thread = readThread(store.dev.get(t.id)!);
   assert.ok(thread.some((e) => e.who === "toi" && e.text === "ah, et garde le titre en bleu" && !e.pending), "dans le fil, sans attendre un tour suivant");
   assert.equal(readFileSync(join(store.dev.get(t.id)!.worktree, "titre.txt"), "utf8"), "bleu\n");
@@ -1363,7 +1363,7 @@ test("changer de projet : l'agent dit « mauvais projet », Clark propose le bon
   const pb = (await addProject(hub, { name: "site", path: b })) as any;
   const t = startDevTask(hub, { projectId: pa.id, instruction: "Sur le site, corrige la page d'accueil" }) as any;
   await until(() => ["review", "failed"].includes(store.dev.get(t.id)!.status));
-  assert.match(prompts[0].prompt, /Projets de Charles dans Clark, autres que celui-ci : « site »/);
+  assert.match(prompts[0].prompt, /Projets de [Ll]'utilisateur dans Clark, autres que celui-ci : « site »/);
   const first = store.dev.get(t.id)!;
   const view = snapshot(hub).dev.tasks.find((x: any) => x.id === t.id);
   assert.deepEqual(view?.suggestProject, { id: pb.id, name: "site" });
@@ -1485,7 +1485,7 @@ test("agent bloqué, réglage Accords « tout seul » : Clark donne lui-même l'
     const p = (await addProject(hub, { name: "accord", path: dir })) as any;
     const t = startDevTask(hub, { projectId: p.id, instruction: "Range les utilitaires" }) as any;
     await until(() => store.dev.get(t.id)!.status === "review");
-    assert.match(prompts[1], /Charles donne son accord pour : modifier src\/utils\.ts, hors du plan/);
+    assert.match(prompts[1], /[Ll]'utilisateur donne son accord pour : modifier src\/utils\.ts, hors du plan/);
     assert.ok(JSON.parse(store.dev.get(t.id)!.thread ?? "[]").some((e: any) => /^Repris seul \(réglage Accords\)/.test(e.text)));
   } finally {
     delete process.env.CLARK_AUTO_ACCORDS;
@@ -1606,7 +1606,7 @@ test("question pendant le travail : réponse tout de suite, à côté, sans atte
   const prompts: string[] = [];
   const execute = (async (deps: any, taskId: number, opts: RunOptions) => {
     prompts.push(opts.prompt);
-    if (opts.prompt.startsWith("[Question de Charles")) {
+    if (opts.prompt.startsWith("[Question de l'utilisateur")) {
       deps.journal.finish(taskId, "done", "Non : rien n'est poussé, la tâche n'est pas encore acceptée.", 0);
       return { text: "Non.", costUsd: 0, status: "done" };
     }
