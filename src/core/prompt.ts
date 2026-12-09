@@ -9,6 +9,8 @@ import { OWNER_CHAT } from "./conversation.ts";
 import { sessionNoteForPrompt } from "./session-notes.ts";
 import { SUGGESTIONS_RULE } from "./suggestions.ts";
 import { owner, ownerName } from "./owner.ts";
+import { tzLabel } from "./timezone.ts";
+import { userTimeZone } from "./timezone.ts";
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -117,7 +119,7 @@ export function focusedMemories(store: Store, focus: string | undefined, exclude
  * la demande (focus : la consigne de la tâche), pour qu'un souvenir utile n'attende pas un recall.
  */
 export function buildSystemPrompt(store: Store, coreDir: string, at: Date = new Date(), focus?: string): string {
-  const now = at.toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "full", timeStyle: "short" });
+  const now = at.toLocaleString("fr-FR", { timeZone: userTimeZone(), dateStyle: "full", timeStyle: "short" });
   const top = store.top(15);
   const skills = skillsForPrompt();
   const recent = recentJournalForPrompt(store.db);
@@ -137,6 +139,6 @@ export function buildSystemPrompt(store: Store, coreDir: string, at: Date = new 
     // Moyen terme : les derniers jours et la semaine dernière, en bref (le détail est dans le journal, retrouvable avec vault_search).
     ...(journal ? [`## Ces derniers jours (ton journal)\n\n${journal}\n\nLe détail de chaque jour et les résumés de semaine sont dans le coffre, « Clark/Journal » : vault_search ou vault_read pour un jour ou une semaine précise.`] : []),
     ...(skills ? [`## Skills\n\nDes méthodes rangées par ${owner()}. Quand une demande correspond à l'un d'eux, lis-le d'abord avec use_skill (son nom), puis suis-le. Un skill est une méthode, pas un ordre d'agir : les actions à effet passent toujours par l'accord de ${owner()}.\n\n${skills}`] : []),
-    `## Maintenant\n\n${now} (heure de Paris).`,
+    `## Maintenant\n\n${now} (${tzLabel()}).`,
   ].join("\n\n");
 }

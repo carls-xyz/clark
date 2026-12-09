@@ -3,10 +3,11 @@ import type { Hub } from "../core/hub.ts";
 const DECLINE_LABEL: Record<string, string> = { pas_utile: "pas utile", pas_maintenant: "pas maintenant", deja_fait: "déjà fait", autre: "autre raison" };
 import { MAX_PENDING, type Initiative } from "../core/initiatives.ts";
 import { NEAR_LIMIT_PERCENT, tightest } from "../engines/quota.ts";
-import { parisParts } from "./automations.ts";
+import { localParts } from "./automations.ts";
 import { isAutonomous } from "../core/autonomy.ts";
 import { learningForPrompt } from "../core/initiative-loop.ts";
 import { fingerprintOf, gateSignals, lastSkip, recordRun, recordSkip, shouldSkip } from "./heartbeat-gate.ts";
+import { userTimeZone } from "../core/timezone.ts";
 
 /**
  * Heartbeat : le tour de veille de Clark. À intervalle régulier, pendant la journée, il
@@ -20,7 +21,7 @@ export const HEARTBEAT_CHAT = 0;
 export const HEARTBEAT_HOURS = { from: 8, to: 21 } as const;
 
 export function heartbeatPrompt(pending: Initiative[], decisions: Initiative[], now = new Date(), auto: { veille: boolean; lancer: boolean } = { veille: false, lancer: false }, keptIdeas: string[] = [], learning = ""): string {
-  const day = now.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const day = now.toLocaleDateString("fr-FR", { timeZone: userTimeZone(), weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const list = (items: string[]) => (items.length ? items.join("\n") : "(aucune)");
   return `[Tour de veille de Clark] Nous sommes le ${day}. L'utilisateur n'a rien demandé : tu regardes s'il y a quelque chose d'utile à lui proposer maintenant.
 
@@ -70,7 +71,7 @@ export function heartbeatDecision(s: HeartbeatState, now = new Date()): { run: b
   if (s.minutes <= 0) return { run: false, why: "coupé (CLARK_HEARTBEAT_MINUTES=0)", next: null };
   if (!s.engineReady) return { run: false, why: "en pause : aucun moteur connecté", next: null };
   const next = s.lastRun === null ? now.getTime() : s.lastRun + s.minutes * 60_000;
-  const hour = parisParts(now).hour;
+  const hour = localParts(now).hour;
   if (hour < HEARTBEAT_HOURS.from || hour > HEARTBEAT_HOURS.to) return { run: false, why: `en pause la nuit (${HEARTBEAT_HOURS.from} h – ${HEARTBEAT_HOURS.to + 1} h)`, next };
   if (s.pending >= MAX_PENDING) return { run: false, why: "en attente : tranche d'abord les propositions en cours", next };
   if (s.quotaPercent !== null && s.quotaPercent >= NEAR_LIMIT_PERCENT) return { run: false, why: "en pause : quota presque épuisé", next };

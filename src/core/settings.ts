@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { ENGINE_ROLES, parseRoleEngines, type Config } from "../config.ts";
 import { DEFAULT_NET_DOMAINS, invalidDomains } from "../policy/network.ts";
+import { validTimeZone } from "./timezone.ts";
 
 /**
  * Les réglages de Clark modifiables dans l'interface (Réglages › Général). Chacun correspond à
@@ -14,7 +15,7 @@ export type SettingDef = {
   label: string;
   hint: string;
   section: "Toi" | "Conversations" | "Veille et brief" | "Dev" | "Moteurs" | "Dépense" | "Sécurité" | "Autonomie";
-  type: "int" | "number" | "bool" | "hour" | "select" | "roles" | "domains" | "name";
+  type: "int" | "number" | "bool" | "hour" | "select" | "roles" | "domains" | "name" | "tz";
   min?: number;
   max?: number;
   options?: [string, string][];
@@ -25,6 +26,7 @@ export type SettingDef = {
 };
 
 export const SETTINGS: SettingDef[] = [
+  { key: "timeZone", env: "CLARK_TZ", label: "Fuseau horaire", hint: "Pour les heures des routines, des rappels et de l'agenda, et les dates qu'il écrit. Vide : celui du Mac.", section: "Toi", type: "tz", fallback: "", apply: "now" },
   { key: "ownerName", env: "CLARK_OWNER_NAME", label: "Ton prénom", hint: "Clark s'en sert pour te nommer dans ses consignes et celles de ses agents. Vide : il parle de « l'utilisateur ».", section: "Toi", type: "name", fallback: "", apply: "now" },
   { key: "newConversation", env: "CLARK_NEW_CONVERSATION_HOURS", label: "Contexte neuf après", hint: "Heures sans échange : à ton message suivant, Clark repart d'un contexte neuf, dans la même conversation (sa mémoire longue reste). 0 : jamais.", section: "Conversations", type: "int", min: 0, max: 168, fallback: "4", apply: "now" },
   { key: "heartbeat", env: "CLARK_HEARTBEAT_MINUTES", label: "Tour de veille", hint: "Toutes les N minutes, de 8 h à 21 h. 0 : coupé.", section: "Veille et brief", type: "int", min: 0, max: 1440, fallback: "120", apply: "now" },
@@ -201,6 +203,8 @@ export function validate(d: SettingDef, v: string): string | null {
       if ((d.min !== undefined && n < d.min) || (d.max !== undefined && n > d.max)) return `${d.label} : entre ${d.min} et ${d.max}.`;
       return null;
     }
+    case "tz":
+      return v === "" || validTimeZone(v) ? null : `${d.label} : un fuseau comme Europe/Paris ou America/New_York, ou vide.`;
     case "name":
       return v === "" || (v.length <= 40 && /^[\p{L}][\p{L}\p{M} '’-]*$/u.test(v)) ? null : `${d.label} : des lettres seulement (40 au plus), ou vide.`;
     case "hour":

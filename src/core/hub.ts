@@ -35,6 +35,7 @@ import { isAutomationChat } from "../scheduler/automations.ts";
 import { DECLINE_LABEL, SNOOZE_DAYS, type DeclineKind } from "./initiatives.ts";
 import { createSleepWatch, type SleepWatch } from "./sleep.ts";
 import { IMPROVE_SNOOZE_DAYS, launchImprovement, type ImprovementAction } from "./improve.ts";
+import { userTimeZone } from "./timezone.ts";
 
 export { OWNER_CHAT } from "./conversation.ts";
 
@@ -682,7 +683,7 @@ export function createHub(
     const tight = tightest(q);
     // Refus seulement sur des chiffres actuels. Remise à zéro passée sans relecture possible : on lance.
     if (q?.reached && !stale) {
-      const readAt = q.readAt ? new Date(q.readAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }) : "?";
+      const readAt = q.readAt ? new Date(q.readAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: userTimeZone() }) : "?";
       const text = rechecked
         ? `Quota ${label} atteint, je viens de le revérifier : je ne lance pas l'équipe, elle échouerait au premier agent. Remise à zéro ${formatReset(tight?.resetsAt ?? null)}.`
         : `Quota ${label} atteint d'après la dernière lecture (à ${readAt}). Je n'ai pas pu le revérifier : ${label} ne répond pas. Je ne lance pas l'équipe avant la remise à zéro annoncée, ${formatReset(tight?.resetsAt ?? null)}. Tu peux réessayer plus tôt si tu penses que le quota est revenu.`;

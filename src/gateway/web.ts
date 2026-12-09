@@ -27,7 +27,7 @@ import { listEvents } from "../google/calendar.ts";
 import { NEW_CONVERSATION_NOTE } from "../core/conversation.ts";
 import { allContacts } from "../core/contacts.ts";
 import { CustomAgents, customAgents } from "../core/custom-agents.ts";
-import { canActAlone, decisionsOf, isAutonomous, maxPerDay, parisDayStart, undoDecision } from "../core/autonomy.ts";
+import { canActAlone, decisionsOf, isAutonomous, maxPerDay, localDayStart, undoDecision } from "../core/autonomy.ts";
 import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, readdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -103,6 +103,7 @@ import type { Plugins, Review } from "../plugins/plugins.ts";
 import type { Settings } from "../core/settings.ts";
 import { awakeActive, heldCount, NOTIFY_KINDS, notifyPrefs, type NotifyStore } from "../core/notify.ts";
 import { LEGACY_OWNER } from "../core/owner.ts";
+import { systemTimeZone, userTimeZone } from "../core/timezone.ts";
 
 /** Aperçu d'un message dans la liste : le texte seul, sans la mise en forme markdown. */
 export function plainPreview(text: string): string {
@@ -443,7 +444,7 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       veille: isAutonomous("veille"),
       lancer: isAutonomous("lancer"),
       souvenir: isAutonomous("souvenir"),
-      today: decisionsOf(store.db).since(parisDayStart()).length,
+      today: decisionsOf(store.db).since(localDayStart()).length,
       max: maxPerDay(),
       now: canActAlone(decisionsOf(store.db)),
     },
@@ -610,6 +611,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
     browser: opts.browser ? { ...opts.browser.state(), mode: browserMode(), extension: opts.extension?.status() ?? null } : null,
     // iMessage : accès à la base de Messages, et canal (ta conversation avec toi-même).
     imessage: opts.messages?.status() ?? null,
+    timeZone: userTimeZone(),
+    systemTimeZone: systemTimeZone(),
     // Le système où tourne Clark, et ce qui y manque hors Mac (iMessage, fenêtre de choix…).
     system: platformInfo(),
     // Accès depuis le téléphone (Tailscale) : adresses autorisées, comptes, et ce que Tailscale dit de cette machine.
@@ -781,7 +784,7 @@ export function automationHistoryPage(hub: Hub, days: HistoryPeriod, page: numbe
  * Un mois du calendrier (« AAAA-MM ») : les exécutions des automatisations rangées dans
  * le calendrier, les briefs du matin et les tours d'idées, avec leur état et leur compte
  * rendu. Les dates sont en UTC : on prend un jour de marge de chaque côté, l'interface
- * range par jour en heure de Paris.
+ * range par jour en heure locale.
  */
 export function calendarMonth(hub: Hub, month: string) {
   const { store, journal } = hub.deps;

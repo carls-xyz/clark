@@ -38,7 +38,8 @@ import { localMessages, NO_ACCESS } from "../imessage/service.ts";
 import { cardText, clarkDecisionReply, localTriage, NO_ACCORD_REPLY, remoteTriage, type TriageCall } from "../dev/agent-questions.ts";
 import { USER_SOURCES, remindersOf, toSql } from "../core/reminders.ts";
 import { agentLabel, delegationsOf } from "../core/delegation.ts";
-import { parisParts } from "../scheduler/automations.ts";
+import { localParts } from "../scheduler/automations.ts";
+import { tzLabel } from "../core/timezone.ts";
 
 /** Attente d'une réponse au plan avant de démarrer seul (CLARK_PLAN_WAIT_MIN, 3 min par défaut). */
 const PLAN_WAIT_MS = () => (Number(process.env.CLARK_PLAN_WAIT_MIN) > 0 ? Number(process.env.CLARK_PLAN_WAIT_MIN) : 3) * 60_000;
@@ -48,13 +49,13 @@ const clipText = (s: string, n: number) => {
   return one.length > n ? `${one.slice(0, n)}…` : one;
 };
 
-/** « 2026-11-20T09:00 », heure de Paris → instant UTC (null si invalide). */
-export function parisToUtc(local: string): Date | null {
+/** « 2026-11-20T09:00 », heure locale → instant UTC (null si invalide). */
+export function localToUtc(local: string): Date | null {
   const m = local.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
   if (!m) return null;
   const [y, mo, d, h, mi] = m.slice(1).map(Number);
   const guess = Date.UTC(y, mo - 1, d, h, mi);
-  const p = parisParts(new Date(guess));
+  const p = localParts(new Date(guess));
   const [py, pm, pd] = p.date.split("-").map(Number);
   const shown = Date.UTC(py, pm - 1, pd, p.hour, p.minute);
   const out = new Date(guess - (shown - guess));
@@ -546,16 +547,16 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
     },
     remind_me: {
       description:
-        "Crée un rappel ponctuel pour l'utilisateur (« rappelle-moi demain à 9 h de… »), envoyé à l'heure dite dans la conversation et sur Telegram. Seulement quand l'utilisateur le demande lui-même. « at » en heure de Paris : AAAA-MM-JJTHH:MM.",
+        `Crée un rappel ponctuel pour l'utilisateur (« rappelle-moi demain à 9 h de… »), envoyé à l'heure dite dans la conversation et sur Telegram. Seulement quand l'utilisateur le demande lui-même. « at » en ${tzLabel()} : AAAA-MM-JJTHH:MM.`,
       shape: { text: z.string().min(3).max(300), at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/) },
       run({ text, at }: { text: string; at: string }) {
         guard(); // seconde barrière : le refus en lecture seule ne repose pas que sur le moteur
         const refusal = notFromUser();
         if (refusal) return refusal;
-        const due = parisToUtc(at);
-        if (!due || due.getTime() < Date.now() - 60_000) return "Heure invalide ou déjà passée : donne une date future, heure de Paris (AAAA-MM-JJTHH:MM).";
+        const due = localToUtc(at);
+        if (!due || due.getTime() < Date.now() - 60_000) return `Heure invalide ou déjà passée : donne une date future, ${tzLabel()} (AAAA-MM-JJTHH:MM).`;
         const id = remindersOf(store.db).add(text, toSql(due), ctx.taskId());
-        return `Rappel #${id} prévu le ${at.replace("T", " à ")} (heure de Paris). Dis-le à l'utilisateur.`;
+        return `Rappel #${id} prévu le ${at.replace("T", " à ")} (${tzLabel()}). Dis-le à l'utilisateur.`;
       },
     },
     create_automation: {
@@ -565,7 +566,7 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         name: z.string().min(2).max(80),
         prompt: z.string().min(5).max(2000).describe("La consigne exacte à exécuter à chaque passage"),
         frequency: z.enum(["daily", "weekdays", "weekly", "hourly"]),
-        time: z.string().regex(/^\d{2}:\d{2}$/).describe("HH:MM, heure de Paris (pour hourly : seules les minutes comptent)"),
+        time: z.string().regex(/^\d{2}:\d{2}$/).describe(`HH:MM, ${tzLabel()} (pour hourly : seules les minutes comptent)`),
         weekday: z.number().int().min(1).max(7).optional().describe("Pour weekly : 1 = lundi … 7 = dimanche"),
       },
       run(args: { name: string; prompt: string; frequency: "daily" | "weekdays" | "weekly" | "hourly"; time: string; weekday?: number }) {
@@ -711,23 +712,23 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
       },
       async run({ from, days }: { from?: string; days?: number }) {
         needGoogle();
-        // De minuit à minuit, heure de Paris : le décalage suit l'heure d'été (UTC+2) et d'hiver (UTC+1).
-        const first = from ?? parisParts(new Date()).date;
+        // De minuit à minuit, heure locale : le décalage suit l'heure d'été (UTC+2) et d'hiver (UTC+1).
+        const first = from ?? localParts(new Date()).date;
         const [y, m, d] = first.split("-").map(Number);
         const last = new Date(Date.UTC(y, m - 1, d + (days ?? 7))).toISOString().slice(0, 10);
-        const start = parisToUtc(`${first}T00:00`);
-        const end = parisToUtc(`${last}T00:00`);
+        const start = localToUtc(`${first}T00:00`);
+        const end = localToUtc(`${last}T00:00`);
         if (!start || !end) return "Refusé : date invalide.";
         return formatEvents(await google.events(start, end));
       },
     },
     create_event: {
       description:
-        "Ajoute un événement à l'agenda Google de l'utilisateur (agenda principal, heure de Paris). Il voit l'événement exact (titre, jour, heures, lieu) et choisit Créer ou Refuser ; tu attends sa décision (30 minutes au plus). Sans heure de début : journée entière. Sans heure de fin : une heure.",
+        `Ajoute un événement à l'agenda Google de l'utilisateur (agenda principal, ${tzLabel()}). Il voit l'événement exact (titre, jour, heures, lieu) et choisit Créer ou Refuser ; tu attends sa décision (30 minutes au plus). Sans heure de début : journée entière. Sans heure de fin : une heure.`,
       shape: {
         title: z.string().min(1).max(200),
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Jour (AAAA-MM-JJ)"),
-        start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe("Heure de début (HH:MM), heure de Paris"),
+        start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe(`Heure de début (HH:MM), ${tzLabel()}`),
         end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().describe("Heure de fin (HH:MM)"),
         location: z.string().max(300).optional(),
         description: z.string().max(2000).optional(),

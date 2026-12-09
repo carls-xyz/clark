@@ -172,7 +172,7 @@ let journalBusy = false;
 let journalMsg = null; // { text, error }
 
 /** Le jour (AAAA-MM-JJ) en toutes lettres : « 21 novembre ». */
-const journalDayLabel = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "Europe/Paris" });
+const journalDayLabel = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: userTz() });
 
 /** Obsidian : la mémoire de Clark en notes liées dans ton coffre, et sa recherche par le sens. */
 function renderObsidianPlugin() {

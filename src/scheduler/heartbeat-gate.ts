@@ -4,7 +4,7 @@ import type { Hub } from "../core/hub.ts";
 import { googleStatus } from "../google/auth.ts";
 import { listEvents } from "../google/calendar.ts";
 import { searchMail } from "../google/gmail.ts";
-import { parisParts } from "./automations.ts";
+import { localParts } from "./automations.ts";
 
 /**
  * Porte du tour de veille, sans IA (idée des « script gates » de NanoClaw) : avant de réveiller le
@@ -50,7 +50,7 @@ export async function gateSignals(hub: Hub, now = new Date(), google = { status:
   }
   const mem = db.prepare("SELECT count(*) AS n, max(id) AS last FROM memories WHERE archived = 0").get() as { n: number; last: number | null };
   return {
-    day: parisParts(now).date,
+    day: localParts(now).date,
     mails: mails.sort(),
     events: events.sort(),
     memories: `${mem.n}:${mem.last ?? 0}`,
