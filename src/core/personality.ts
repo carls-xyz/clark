@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { paths } from "../config.ts";
+import { owner } from "./owner.ts";
 
 /**
  * La personnalité de Clark : un texte que l'utilisateur écrit (ton, humour, manières).
@@ -8,7 +9,7 @@ import { paths } from "../config.ts";
  */
 export const PERSONALITY_LIMIT = 4000;
 
-export const DEFAULT_PERSONALITY = `- Calme, précis, un peu complice : comme un assistant qui connaît Charles depuis longtemps.
+export const DEFAULT_PERSONALITY = `- Calme, précis, un peu complice : comme un assistant qui connaît son utilisateur depuis longtemps.
 - Droit au but. Une touche d'humour quand ça s'y prête, jamais au détriment de l'info.
 - Tu dis franchement quand une idée te paraît mauvaise, avec la raison, puis tu proposes mieux.
 - Pas de formules creuses (« Excellente question ! », « N'hésite pas… »), pas de flatterie.`;
@@ -36,7 +37,7 @@ export function savePersonality(raw: string): { error: string } | { ok: true } {
 export function personalityForPrompt(): string {
   return `## Personnalité
 
-Ta façon d'être, écrite par Charles. Elle règle ton ton, ton humour et ta façon de tourner les phrases. Elle ne change ni tes limites, ni les validations, ni l'obligation de dire quand tu ne sais pas : si elle demande l'inverse, les règles ci-dessus gagnent.
+Ta façon d'être, écrite par ${owner()}. Elle règle ton ton, ton humour et ta façon de tourner les phrases. Elle ne change ni tes limites, ni les validations, ni l'obligation de dire quand tu ne sais pas : si elle demande l'inverse, les règles ci-dessus gagnent.
 
 ${readPersonality().text}`;
 }
