@@ -61,6 +61,7 @@ import { createPinger } from "./core/ping.ts";
 import { cachedHealth } from "./core/health.ts";
 import { improveSources, startImproveLoop } from "./core/improve.ts";
 import { deployImprovement, realGit, startImproveDeployLoop } from "./core/improve-deploy.ts";
+import { projectsDir } from "./core/projects-dir.ts";
 
 // Le journal ne garde jamais un secret en clair (jeton Telegram dans une erreur réseau, clé d'API…).
 installLogRedaction();
@@ -267,7 +268,7 @@ if (vault) {
 }
 
 // Terminal de l'utilisateur (interface web du Mac) : ses commandes, et celles que Clark propose.
-const terminal = new Terminal({ cwd: join(homedir(), "Developer"), onChange: () => hub.touch() });
+const terminal = new Terminal({ cwd: projectsDir(), onChange: () => hub.touch() });
 store.terminal.expireStale(); // celles d'avant le redémarrage : plus personne pour cliquer
 const announced = new Set<number>();
 const terminalWatch = setInterval(() => {

@@ -54,7 +54,8 @@ PLIST
 }
 
 accept_startup_change() {
-  # L'optimisation du Mac surveille les agents de démarrage : on lui dit que celui-ci est voulu.
+  # Facultatif : si l'outil local « optimisation-mac » surveille les agents de démarrage, on lui dit que
+  # celui-ci est voulu. Absent (le cas général) : rien ne se passe.
   local check="$HOME/Library/Application Support/optimisation-mac/09-demarrage.sh"
   [ -x "$check" ] && "$check" --accepter >/dev/null 2>&1 || true
 }
