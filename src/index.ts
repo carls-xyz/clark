@@ -26,7 +26,7 @@ import { relatedNotes, setRelatedFinder } from "./obsidian/related.ts";
 import { semanticOf, stopEmbedder } from "./memory/semantic.ts";
 import { claudeJudge, claudeThink } from "./engines/judge.ts";
 import { startMemoryReview } from "./core/memory-review.ts";
-import { parisDay, startDailyJournal, writeJournalNow } from "./core/daily-journal.ts";
+import { localDay, startDailyJournal, writeJournalNow } from "./core/daily-journal.ts";
 import { startTopics, topicsOf } from "./obsidian/topics.ts";
 import { startWorktreeSweep } from "./dev/cleanup.ts";
 import type { Quota } from "./engines/quota.ts";
@@ -61,6 +61,7 @@ import { createPinger } from "./core/ping.ts";
 import { cachedHealth } from "./core/health.ts";
 import { improveSources, startImproveLoop } from "./core/improve.ts";
 import { deployImprovement, realGit, startImproveDeployLoop } from "./core/improve-deploy.ts";
+import { userTimeZone } from "./core/timezone.ts";
 import { projectsDir } from "./core/projects-dir.ts";
 
 // Le journal ne garde jamais un secret en clair (jeton Telegram dans une erreur réseau, clé d'API…).
@@ -307,7 +308,7 @@ const web = await startWeb(hub, {
   obsidian: {
     status: () => obsidian,
     syncNow: syncVault,
-    ...(claude.mode !== "none" ? { writeJournal: () => writeJournalNow(hub, parisDay(new Date()), journalThink, vault) } : {}),
+    ...(claude.mode !== "none" ? { writeJournal: () => writeJournalNow(hub, localDay(new Date()), journalThink, vault) } : {}),
   },
   port: config.webPort,
   browser,
@@ -400,7 +401,7 @@ if (existsSync(watchdogNote)) {
   rmSync(watchdogNote, { force: true });
   // Mémorisé (survit au redémarrage) : la fenêtre d'observation de l'auto-amélioration y voit une régression.
   if (at) store.db.prepare("INSERT INTO app_settings (key, value) VALUES ('last_watchdog_restart', ?) ON CONFLICT DO UPDATE SET value = excluded.value, updated_at = datetime('now')").run(at);
-  void hub.post(OWNER_CHAT, `Je ne répondais plus : la surveillance locale m'a relancé${at ? ` (${new Date(at).toLocaleString("fr-FR", { timeZone: "Europe/Paris" })})` : ""}. Le journal dit peut-être pourquoi (scripts/service.sh logs).`, "system", "health");
+  void hub.post(OWNER_CHAT, `Je ne répondais plus : la surveillance locale m'a relancé${at ? ` (${new Date(at).toLocaleString("fr-FR", { timeZone: userTimeZone() })})` : ""}. Le journal dit peut-être pourquoi (scripts/service.sh logs).`, "system", "health");
 }
 // Alertes de santé (Telegram, selon Réglages › Notifications) et ping externe (CLARK_PING_URL).
 // Boucle d'initiatives : chaque proposition lancée est mesurée contre son critère, puis bilan par catégorie.

@@ -3,7 +3,7 @@ import { enabled as semanticEnabled, semanticOf } from "./semantic.ts";
 import type { Hub } from "../core/hub.ts";
 import { OWNER_CHAT } from "../core/hub.ts";
 import { decisionsOf } from "../core/autonomy.ts";
-import { parisParts } from "../scheduler/automations.ts";
+import { localParts } from "../scheduler/automations.ts";
 import type { Memory } from "./store.ts";
 
 /**
@@ -118,7 +118,7 @@ export async function maintainMemory(hub: Hub, today = new Date().toLocaleDateSt
   return report;
 }
 
-/** Une fois par semaine, de jour (9 h – 21 h à Paris), quand rien ne presse. */
+/** Une fois par semaine, de jour (9 h – 21 h, heure locale), quand rien ne presse. */
 /** Un passage des requêtes de contrôle (control-checks.ts), avec la recherche par le sens si elle est active. */
 export async function checkMemory(hub: Hub) {
   const store = hub.deps.store;
@@ -135,7 +135,7 @@ export function startMemoryMaintenance(hub: Hub, now: () => Date = () => new Dat
   /** L'entretien s'il est dû ; renvoie vrai s'il a tourné (les contrôles passent alors avec lui). */
   const tick = async (): Promise<boolean> => {
     const at = now();
-    const hour = parisParts(at).hour;
+    const hour = localParts(at).hour;
     if (busy || hour < 9 || hour >= 21) return false;
     const last = decisions.meta(META);
     if (last && at.getTime() - Date.parse(last) < MAINTENANCE_EVERY_DAYS * 86400000) return false;

@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { MEMORY_KINDS, type MemoryKind } from "../memory/store.ts";
 import { decisionsOf } from "./autonomy.ts";
 import { OWNER_CHAT, type Hub } from "./hub.ts";
+import { userTimeZone } from "./timezone.ts";
 
 /**
  * Relecture de mémoire en arrière-plan (idée reprise d'OpenBot, rien de copié). Clark ne retient
@@ -138,7 +139,7 @@ export async function runReview(hub: Hub, think: (prompt: string) => Promise<str
   if (answers.lastApproval) meta.setMeta("memory_review_last_approval", String(answers.lastApproval));
   const answer = await think(reviewPrompt(messages, known, refused));
   const items = parseReview(answer);
-  const day = now.toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "long" });
+  const day = now.toLocaleDateString("fr-FR", { timeZone: userTimeZone(), day: "numeric", month: "long" });
   let n = 0;
   for (const it of items) {
     const replaces = it.replaces !== null && known.some((k) => k.id === it.replaces) ? it.replaces : undefined;

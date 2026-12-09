@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Store } from "../memory/store.ts";
 import { MEMORY_KINDS, type MemoryKind } from "../memory/store.ts";
 import { FRESH_CONTEXT_NOTE, NEW_CONVERSATION_NOTE, type Conversation, type Message } from "./conversation.ts";
+import { userTimeZone } from "./timezone.ts";
 
 /**
  * Mémoire de séance. Une seule conversation avec Clark : après une longue pause, il repart d'un
@@ -96,7 +97,7 @@ export async function summarizeSession(
   if (!note) return null;
   ensureSessionNotes(deps.store.db);
   deps.store.db.prepare("INSERT INTO session_notes (chat_id, conversation_id, until_message, note) VALUES (?, ?, ?, ?)").run(chatId, convId, t.until, JSON.stringify(note));
-  const day = at.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" });
+  const day = at.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: userTimeZone() });
   for (const s of note.souvenirs) {
     try {
       deps.store.propose({ kind: s.kind, content: s.content, source: `Résumé de la séance du ${day} avec l'utilisateur`, importance: 2 });
@@ -113,7 +114,7 @@ export function sessionNoteForPrompt(db: DatabaseSync, chatId: number): string {
     .get(chatId) as { note: string; created_at: string } | undefined;
   if (!row) return "";
   const n = JSON.parse(row.note) as SessionNote;
-  const when = new Date(`${row.created_at.replace(" ", "T")}Z`).toLocaleString("fr-FR", { weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+  const when = new Date(`${row.created_at.replace(" ", "T")}Z`).toLocaleString("fr-FR", { weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: userTimeZone() });
   const bullets = (title: string, items: string[]) => (items.length ? `\n\n${title} :\n${items.map((i) => `- ${i}`).join("\n")}` : "");
   return `Résumé de la séance qui s'est terminée ${when} (ta session d'agent est neuve, le fil de la conversation, lui, continue) :\n\n${n.resume}${bullets("Décidé", n.decide)}${bullets("Encore ouvert", n.ouvert)}`;
 }

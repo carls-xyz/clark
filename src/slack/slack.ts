@@ -1,3 +1,5 @@
+import { userTimeZone } from "../core/timezone.ts";
+
 /**
  * Slack dans Clark : ses outils pour lire tes canaux et tes messages privés, chercher dedans, et poster
  * une réponse, seulement après ton accord sur le texte exact. Ce n'est pas un canal pour parler à Clark.
@@ -144,7 +146,7 @@ export class SlackService {
   }
 
   private when(ts: string): string {
-    return new Date(Number(ts) * 1000).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" });
+    return new Date(Number(ts) * 1000).toLocaleString("fr-FR", { timeZone: userTimeZone(), dateStyle: "short", timeStyle: "short" });
   }
 
   /** Tes canaux et messages privés, avec leur référence (C…, D…, G…). */

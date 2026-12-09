@@ -7,7 +7,7 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import { OWNER_CHAT } from "./conversation.ts";
 import { addDays, dayBounds } from "./daily-journal.ts";
-import { parisParts } from "../scheduler/automations.ts";
+import { localParts } from "../scheduler/automations.ts";
 import { CLARK_DIR, listNotes } from "../obsidian/vault.ts";
 
 const run = promisify(execFile);
@@ -29,15 +29,15 @@ export type DayRow = { day: string } & Record<Metric, number>;
 export type SourceStatus = { ok: boolean; detail: string | null };
 export type Sources = Record<"clark" | "github" | "obsidian" | "agenda", SourceStatus>;
 
-/** Les jours de `from` à `to` inclus (AAAA-MM-JJ, heure de Paris). */
+/** Les jours de `from` à `to` inclus (AAAA-MM-JJ, heure locale). */
 export function daysBetween(from: string, to: string): string[] {
   const out: string[] = [];
   for (let d = from; d <= to && out.length < 1000; d = addDays(d, 1)) out.push(d);
   return out;
 }
 
-/** Un horodatage de la base (UTC « AAAA-MM-JJ HH:MM:SS ») ramené au jour de Paris. */
-export const dbDay = (at: string) => parisParts(new Date(`${at.replace(" ", "T")}Z`)).date;
+/** Un horodatage de la base (UTC « AAAA-MM-JJ HH:MM:SS ») ramené au jour local. */
+export const dbDay = (at: string) => localParts(new Date(`${at.replace(" ", "T")}Z`)).date;
 
 const emptyRow = (day: string): DayRow => ({ day, ...(Object.fromEntries(METRIC_KEYS.map((k) => [k, 0])) as Record<Metric, number>) });
 
@@ -84,7 +84,7 @@ export function vaultActivity(root: string | null, from: string, to: string): { 
   try {
     for (const rel of listNotes(root)) {
       if (rel === CLARK_DIR || rel.startsWith(`${CLARK_DIR}/`)) continue;
-      const day = parisParts(statSync(join(root, rel)).mtime).date;
+      const day = localParts(statSync(join(root, rel)).mtime).date;
       if (day < from || day > to) continue;
       days.set(day, (days.get(day) ?? 0) + 1);
     }
@@ -98,7 +98,7 @@ export type CommitSearch = (args: string[]) => Promise<string>;
 const realGh: CommitSearch = async (args) =>
   (await run(process.env.CLARK_GH_BIN?.trim() || "gh", args, { timeout: 30_000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } })).stdout;
 
-/** Commits de l'utilisateur sur GitHub (tous ses dépôts visibles par gh), par jour de Paris. 10 pages de 100 au plus. */
+/** Commits de l'utilisateur sur GitHub (tous ses dépôts visibles par gh), par jour local. 10 pages de 100 au plus. */
 export async function githubActivity(from: string, gh: CommitSearch = realGh): Promise<{ days: Map<string, number>; status: SourceStatus; truncated: boolean }> {
   const days = new Map<string, number>();
   try {
@@ -114,7 +114,7 @@ export async function githubActivity(from: string, gh: CommitSearch = realGh): P
       for (const it of items) {
         const at = it.commit?.author?.date;
         if (!at) continue;
-        const day = parisParts(new Date(at)).date;
+        const day = localParts(new Date(at)).date;
         days.set(day, (days.get(day) ?? 0) + 1);
       }
       seen += items.length;
@@ -140,9 +140,9 @@ export function agendaHours(events: AgendaEvent[]): Map<string, number> {
     let a = new Date(e.start).getTime();
     const b = new Date(e.end).getTime();
     if (!(b > a)) continue;
-    // Découpe à minuit, heure de Paris : un événement de 22 h à 2 h compte 2 h la veille et 2 h le lendemain.
+    // Découpe à minuit, heure locale : un événement de 22 h à 2 h compte 2 h la veille et 2 h le lendemain.
     while (a < b) {
-      const day = parisParts(new Date(a)).date;
+      const day = localParts(new Date(a)).date;
       const dayEnd = Date.parse(`${dayBounds(day).end.replace(" ", "T")}Z`);
       const until = Math.min(b, dayEnd > a ? dayEnd : b);
       days.set(day, (days.get(day) ?? 0) + (until - a) / 3600_000);
@@ -356,7 +356,7 @@ export function createDashboard(deps: DashboardDeps) {
   }
 
   async function report(range: Range) {
-    const today = parisParts(now()).date;
+    const today = localParts(now()).date;
     const from = addDays(today, -(range - 1));
     const prevFrom = addDays(from, -range);
     const readFrom = addDays(today, -(Math.max(range * 2, LOOKBACK_MIN) - 1));

@@ -1,11 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { parisParts } from "../scheduler/automations.ts";
-import { parisDayStart } from "./autonomy.ts";
+import { localParts } from "../scheduler/automations.ts";
+import { localDayStart } from "./autonomy.ts";
 import type { Hub } from "./hub.ts";
 import { OWNER_CHAT } from "./hub.ts";
 import { CLARK_DIR } from "../obsidian/vault.ts";
+import { userTimeZone } from "./timezone.ts";
 
 /**
  * Mémoire en trois couches :
@@ -166,7 +167,7 @@ export function dayBounds(day: string): { start: string; end: string } {
   const [y, m, d] = day.split("-").map(Number);
   const noon = new Date(Date.UTC(y, m - 1, d, 12));
   const next = new Date(Date.UTC(y, m - 1, d + 1, 12));
-  return { start: parisDayStart(noon), end: parisDayStart(next) };
+  return { start: localDayStart(noon), end: localDayStart(next) };
 }
 
 type Activity = {
@@ -206,7 +207,7 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s
 
 /** La consigne du journal : rien que les faits du jour, des liens vers les notes qui existent vraiment. */
 export function journalPrompt(day: string, a: Activity, noteNames: Map<number, string>, extraNotes: string[]): string {
-  const when = new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" });
+  const when = new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: userTimeZone() });
   const convs = a.messages
     .slice(-160)
     .map((m) => `${m.at.slice(11, 16)} ${m.conversation ? `[${clip(m.conversation, 40)}] ` : ""}${m.role === "user" ? "L'utilisateur" : "Clark"} : ${clip(m.text.replace(/\s+/g, " "), 400)}`)
@@ -349,7 +350,7 @@ export async function writeJournalNow(hub: Hub, day: string, think: (prompt: str
 export function needsRewrite(createdAt: string, day: string): boolean {
   const at = new Date(`${createdAt.replace(" ", "T")}Z`);
   if (Number.isNaN(at.getTime())) return true;
-  const p = parisParts(at);
+  const p = localParts(at);
   return p.date < day || (p.date === day && p.hour < JOURNAL_HOUR);
 }
 
@@ -367,7 +368,7 @@ export function mayTryJournal(failure: JournalFailure | undefined, now: number):
 
 /** La consigne du résumé de la semaine : rien que les journaux du jour de la semaine (jamais les conversations). */
 export function weekPrompt(w: IsoWeek, days: JournalDay[], noteNames: string[]): string {
-  const fmt = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" });
+  const fmt = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: userTimeZone() });
   const journals = days.map((d) => `### ${journalName(d.day)} (${fmt(d.day)})\n${d.body.trim()}`).join("\n\n");
   return `Tu écris le résumé de la semaine ${w.week} (du ${fmt(w.start)} au ${fmt(w.end)}) de Clark, l'assistant personnel de l'utilisateur, à partir de ses journaux du jour (ci-dessous). C'est sa mémoire de moyen terme : relue les semaines suivantes, et rangée dans le coffre Obsidian de l'utilisateur.
 
@@ -401,7 +402,7 @@ export function weekNote(w: IsoWeek, body: string, days: string[]): string {
 
 /** La consigne du résumé du mois : rien que les journaux du jour du mois (jamais les conversations). */
 export function monthPrompt(m: IsoMonth, days: JournalDay[], noteNames: string[]): string {
-  const fmt = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" });
+  const fmt = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: userTimeZone() });
   const journals = days.map((d) => `### ${journalName(d.day)} (${fmt(d.day)})\n${d.body.trim()}`).join("\n\n");
   return `Tu écris le résumé du mois ${m.month} (du ${fmt(m.start)} au ${fmt(m.end)}) de Clark, l'assistant personnel de l'utilisateur, à partir de ses journaux du jour (ci-dessous). C'est sa mémoire de moyen terme : relue les mois suivants, et rangée dans le coffre Obsidian de l'utilisateur.
 
@@ -504,7 +505,7 @@ export async function writeMonthSummary(hub: Hub, monthOrDay: string, think: (pr
  */
 export function lastWeekForPrompt(db: DatabaseSync, now: Date = new Date()): string {
   const w = journalOf(db).latestWeek();
-  if (!w || w.end < addDays(parisDay(now), -14)) return "";
+  if (!w || w.end < addDays(localDay(now), -14)) return "";
   return `La semaine dernière : ${w.brief.replace(/\s+/g, " ")}`;
 }
 
@@ -517,8 +518,8 @@ export function lastWeekForPrompt(db: DatabaseSync, now: Date = new Date()): str
 export function lastMonthForPrompt(db: DatabaseSync, now: Date = new Date()): string {
   const m = journalOf(db).latestMonth();
   // Le mois précédent, ou celui d'avant (début de mois, avant que le précédent soit écrit) : pas plus vieux.
-  if (!m || m.month < monthsBefore(parisDay(now).slice(0, 7), 2)) return "";
-  const label = new Date(`${m.month}-01T12:00:00Z`).toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "Europe/Paris" });
+  if (!m || m.month < monthsBefore(localDay(now).slice(0, 7), 2)) return "";
+  const label = new Date(`${m.month}-01T12:00:00Z`).toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: userTimeZone() });
   return `En ${label} : ${m.brief.replace(/\s+/g, " ")}`;
 }
 
@@ -528,14 +529,14 @@ export function recentJournalForPrompt(db: DatabaseSync): string {
   if (!days.length) return "";
   return days
     .map((d) => {
-      const label = new Date(`${d.day}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris" });
+      const label = new Date(`${d.day}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: userTimeZone() });
       return `**${label}** — ${d.brief.replace(/\s+/g, " ")}`;
     })
     .join("\n");
 }
 
-/** Le jour d'hier à Paris (AAAA-MM-JJ). */
-export const parisDay = (d: Date) => parisParts(d).date;
+/** Le jour (heure locale) (AAAA-MM-JJ). */
+export const localDay = (d: Date) => localParts(d).date;
 
 /** Le résumé d'une semaine s'il manque (et s'il y a de quoi l'écrire). Renvoie la semaine écrite, ou null. */
 async function weekIfMissing(hub: Hub, day: string, think: (prompt: string) => Promise<string>, vault: string | null): Promise<string | null> {
@@ -556,7 +557,7 @@ async function weekIfMissing(hub: Hub, day: string, think: (prompt: string) => P
 
 /** Rattrapage : le résumé de la dernière semaine complète (celle d'il y a 7 jours), s'il manque. */
 export const catchUpWeek = (hub: Hub, think: (prompt: string) => Promise<string>, vault: string | null, now: Date = new Date()) =>
-  weekIfMissing(hub, parisDay(new Date(now.getTime() - 7 * 24 * 3600_000)), think, vault);
+  weekIfMissing(hub, localDay(new Date(now.getTime() - 7 * 24 * 3600_000)), think, vault);
 
 /** Le résumé du mois d'un jour s'il manque (et s'il y a de quoi l'écrire). Renvoie le mois écrit, ou null. */
 async function monthIfMissing(hub: Hub, day: string, think: (prompt: string) => Promise<string>, vault: string | null): Promise<string | null> {
@@ -579,7 +580,7 @@ async function monthIfMissing(hub: Hub, day: string, think: (prompt: string) => 
 /** Rattrapage : le résumé du dernier mois COMPLET (le mois calendaire précédant le mois courant), s'il manque. */
 export function catchUpMonth(hub: Hub, think: (prompt: string) => Promise<string>, vault: string | null, now: Date = new Date()): Promise<string | null> {
   // Un jour du mois précédent : le 1er du mois courant, moins un jour.
-  const lastDayOfPrevMonth = addDays(`${parisDay(now).slice(0, 7)}-01`, -1);
+  const lastDayOfPrevMonth = addDays(`${localDay(now).slice(0, 7)}-01`, -1);
   return monthIfMissing(hub, lastDayOfPrevMonth, think, vault);
 }
 
@@ -635,7 +636,7 @@ export function startDailyJournal(hub: Hub, think: (prompt: string) => Promise<s
     }
   };
   const tick = () => {
-    const p = parisParts(now());
+    const p = localParts(now());
     const sunday = p.weekday === 7 && (p.hour > WEEK_HOUR || (p.hour === WEEK_HOUR && p.minute >= WEEK_MINUTE));
     void locked(async () => {
       // La veille d'abord, à toute heure : le journal de 23 h a pu échouer (Mac endormi en pleine réponse)
@@ -660,7 +661,7 @@ export function startDailyJournal(hub: Hub, think: (prompt: string) => Promise<s
   const catchUp = setTimeout(
     () =>
       void locked(async () => {
-        await journal(parisDay(new Date(now().getTime() - 24 * 3600_000)));
+        await journal(localDay(new Date(now().getTime() - 24 * 3600_000)));
         // L'hebdo est isolé : même s'il rejette, le rattrapage du mois doit être tenté.
         try {
           await catchUpWeek(hub, think, vault(), now());

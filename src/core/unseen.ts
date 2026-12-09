@@ -1,4 +1,5 @@
 import { FRESH_CONTEXT_NOTE, NEW_CONVERSATION_NOTE, type Conversation } from "./conversation.ts";
+import { userTimeZone } from "./timezone.ts";
 
 /**
  * Messages affichés à l'utilisateur dans la conversation depuis sa dernière demande, sans que l'agent
@@ -16,7 +17,7 @@ export function unseenNotes(conversation: Conversation, conversationId: number):
     .filter((m) => m.task_id === null && m.role !== "user" && m.text !== NEW_CONVERSATION_NOTE && m.text !== FRESH_CONTEXT_NOTE)
     .slice(-UNSEEN_MAX);
   if (!shown.length) return null;
-  const at = (s: string) => new Date(`${s.replace(" ", "T")}Z`).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+  const at = (s: string) => new Date(`${s.replace(" ", "T")}Z`).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: userTimeZone() });
   const clip = (s: string) => {
     const one = s.replace(/\s+/g, " ").trim();
     return one.length > 400 ? `${one.slice(0, 400)}…` : one;

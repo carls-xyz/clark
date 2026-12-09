@@ -2,7 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Hub } from "../core/hub.ts";
 import { readProjectBlock, updateProjectBlock } from "../obsidian/project-block.ts";
 import { vaultPath } from "../obsidian/vault.ts";
-import { parisParts } from "./automations.ts";
+import { localParts } from "./automations.ts";
+import { userTimeZone } from "../core/timezone.ts";
 
 /**
  * Carnet d'évaluation des routines (benchmark sur quelques jours) : une note du coffre où l'utilisateur juge
@@ -47,12 +48,12 @@ export function validCarnet(raw: unknown, automationIds: number[]): CarnetConfig
   return { note: c.note, days: c.days, routines: c.routines.map((r) => ({ automationId: Number(r.automationId), key: r.key, time: r.time, result: r.result })) };
 }
 
-/** « 2026-12-09 21:30:12 » (UTC, base) → « 21:30 » heure de Paris. */
+/** « 2026-12-09 21:30:12 » (UTC, base) → « 21:30 » heure locale. */
 const parisTime = (utc: string) => {
-  const p = parisParts(new Date(`${utc.replace(" ", "T")}Z`));
+  const p = localParts(new Date(`${utc.replace(" ", "T")}Z`));
   return `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`;
 };
-const longDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "Europe/Paris" });
+const longDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: userTimeZone() });
 const STATUS: Record<string, string> = { done: "terminée", failed: "en échec", running: "en cours", queued: "en attente", abandoned: "abandonnée", stopped: "arrêtée" };
 
 /** Le contenu du bloc d'un jour et d'une routine, à cet instant. */
@@ -60,11 +61,11 @@ export function carnetBlock(db: DatabaseSync, r: CarnetRoutine, day: string, now
   const runs = db
     .prepare("SELECT * FROM automation_runs WHERE automation_id = ? AND manual = 0 AND slot LIKE ? ORDER BY id")
     .all(r.automationId, `${day}T%`) as { id: number; status: string; phase: string | null; note: string | null; task_id: number | null; created_at: string }[];
-  const today = parisParts(now).date;
+  const today = localParts(now).date;
   const lines: string[] = [];
   if (!runs.length) {
     const [h, m] = r.time.split(":").map(Number);
-    const p = parisParts(now);
+    const p = localParts(now);
     const late = day < today || (day === today && p.hour * 60 + p.minute >= h * 60 + m + 60);
     lines.push(late ? "- Déclenchement non observé." : `- En attente : prévu à ${r.time}.`);
   }
@@ -92,7 +93,7 @@ export function carnetBlock(db: DatabaseSync, r: CarnetRoutine, day: string, now
 
 /** Met à jour les blocs du carnet qui ont changé. Renvoie le nombre de blocs écrits. */
 export function fillCarnet(db: DatabaseSync, root: string, cfg: CarnetConfig, now = new Date()): number {
-  const today = parisParts(now).date;
+  const today = localParts(now).date;
   let written = 0;
   cfg.days.forEach((day, i) => {
     if (day > today) return;

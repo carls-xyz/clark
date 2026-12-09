@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import type { Config } from "../src/config.ts";
 import type { executeTask } from "../src/core/agent.ts";
-import { canActAlone, decisionsOf, parisDayStart, startAutonomy, undoDecision } from "../src/core/autonomy.ts";
+import { canActAlone, decisionsOf, localDayStart, startAutonomy, undoDecision } from "../src/core/autonomy.ts";
 import { similarTitles } from "../src/core/initiatives.ts";
 import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
@@ -124,10 +124,10 @@ test("autonomie : souvenir retenu seul, oublié si on annule ; une correction re
 });
 
 test("autonomie : début de journée calculé à l'heure de Paris", () => {
-  assert.equal(parisDayStart(DAY), "2026-11-18 23:00:00");
-  assert.equal(parisDayStart(new Date("2026-07-01T10:00:00Z")), "2026-06-30 22:00:00");
+  assert.equal(localDayStart(DAY), "2026-11-18 23:00:00");
+  assert.equal(localDayStart(new Date("2026-07-01T10:00:00Z")), "2026-06-30 22:00:00");
   // Les secondes ne font plus glisser le jour (« 23:01 ») : la clé du résumé de 21 h reste la même toute la soirée.
-  for (const at of ["2026-11-26T20:00:40Z", "2026-11-26T20:09:23Z", "2026-11-26T20:24:47Z", "2026-11-26T20:59:59Z"]) assert.equal(parisDayStart(new Date(at)), "2026-11-25 23:00:00", at);
+  for (const at of ["2026-11-26T20:00:40Z", "2026-11-26T20:09:23Z", "2026-11-26T20:24:47Z", "2026-11-26T20:59:59Z"]) assert.equal(localDayStart(new Date(at)), "2026-11-25 23:00:00", at);
 });
 
 test("propositions : une redite reformulée est écartée, contre ce qui attend ou vient d'être fait", () => {

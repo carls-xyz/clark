@@ -16,6 +16,8 @@ setMotion();
 reduced.addEventListener("change", setMotion);
 
 let state = null;
+/** Le fuseau de l'utilisateur (réglage « Fuseau horaire », sinon celui du Mac), donné par Clark. */
+const userTz = () => state?.timeZone || undefined;
 let seen = new Set(); // messages déjà affichés : seuls les nouveaux ont une entrée animée
 let firstRender = true;
 
