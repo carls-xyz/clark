@@ -201,7 +201,7 @@ function buildGeneral() {
     "",
     `<div class="card set-group" data-setting-row="theme">
       <div class="set-line">
-        <div class="set-text"><label class="set-label" id="lbl-theme" for="set-theme">Thème</label><p class="quiet field-hint">Les thèmes d'Astryx : Neutral (suit le Mac, clair ou sombre), Stone et Gothic.</p></div>
+        <div class="set-text"><label class="set-label" id="lbl-theme" for="set-theme">Thème</label><p class="quiet field-hint">Clark suit ton appareil. Tu peux aussi choisir un thème fixe.</p></div>
         <select id="set-theme" data-theme-choice>${Object.entries(window.CLARK_THEMES)
           .map(([k, x]) => `<option value="${k}"${theme === k ? " selected" : ""}>${x.label} · ${x.hint}</option>`)
           .join("")}</select>

@@ -1,10 +1,10 @@
 // Le thème choisi dans Réglages, posé avant l'affichage (sinon la page clignote).
-// Chaque thème est un thème d'Astryx : data-palette dit lequel (rien = neutral), data-theme dit clair ou sombre
+// data-palette désigne les variantes Stone et Gothic (rien = Clark), data-theme dit clair ou sombre
 // (rien = celui du Mac). Les couleurs sont dans app.css.
 window.CLARK_THEMES = {
-  system: { label: "Système", hint: "Neutral, clair ou sombre comme le Mac" },
-  light: { label: "Clair", hint: "Neutral clair", theme: "light" },
-  dark: { label: "Sombre", hint: "Neutral sombre", theme: "dark" },
+  system: { label: "Système", hint: "Clark, selon ton appareil" },
+  light: { label: "Clair", hint: "Bleu sur blanc", theme: "light" },
+  dark: { label: "Sombre", hint: "Bleu glacier sur graphite", theme: "dark" },
   "stone-light": { label: "Pierre claire", hint: "Stone clair : tons pierre et ardoise", theme: "light", palette: "stone" },
   "stone-dark": { label: "Ardoise", hint: "Stone sombre : gris ardoise", theme: "dark", palette: "stone" },
   gothic: { label: "Gothique", hint: "Gothic : noir bleuté, le plus sombre", theme: "dark", palette: "gothic" },

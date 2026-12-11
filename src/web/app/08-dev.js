@@ -1013,7 +1013,7 @@ function renderDevTask(t, nested = false) {
           : ""
     }
     ${testBlock}
-    ${t.status === "accepted" ? `<p class="card-note">${t.commit ? `Commit <code>${esc(t.commit.slice(0, 7))}</code> sur <code>${esc(t.branch)}</code>.` : "Acceptée, sans changement."}</p>` : ""}
+    ${t.status === "accepted" ? `<p class="card-note">${t.commit ? `Commit <code>${esc(t.commit.slice(0, 7))}</code> sur <code>${esc(t.branch)}</code>.` : "Tâche acceptée. Aucun changement de fichier."}</p>` : ""}
     ${t.status === "accepted" && t.commit && !nested && !t.prOf ? renderPr("tasks", t.id, t.pr, t.prStatus, t.followUps) : ""}
     ${nested ? "" : renderReviewLink(t)}
     ${nested ? "" : renderDevThread(t)}

@@ -418,11 +418,11 @@ function reviewLinkForm(t, linked) {
 function renderReviewLink(t) {
   const v = t.reviewLink;
   if (!v)
-    return `<section class="card review-link" data-review-link="${t.id}" aria-label="Relecture et PR GitHub">
-      <p class="card-title">Reprise de la relecture</p>
+    return `<details class="review-link optional-link" data-review-link="${t.id}" aria-label="Relecture et PR GitHub">
+      <summary>Rattacher une PR existante</summary>
       <p class="quiet">Rattache la PR GitHub de ce travail pour vérifier si le commit relu est toujours sa tête. Lecture seule : rien n'est écrit sur GitHub.</p>
       ${reviewLinkForm(t, false)}
-    </section>`;
+    </details>`;
   const gh = v.github;
   const reviewed = v.reviewed
     ? `<p>Commit relu : ${reviewLinkSha(v.reviewed.sha, v.reviewed.url)} <span class="quiet">· ${esc(reviewLinkBy[v.reviewed.by] ?? "acceptée")} le ${esc(reviewLinkWhen(v.reviewed.at))}</span></p>`

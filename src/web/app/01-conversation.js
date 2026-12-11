@@ -79,16 +79,36 @@ function renderApproval(a, { inTask = false } = {}) {
   </section>`;
 }
 
+// Une question peut contenir une fiche entière. Garder la version exacte
+// consultable et les réponses dans le volet de lecture, sans interpréter le Markdown comme du HTML.
+function questionPreview(text) {
+  const clean = text.trim();
+  const first = clean.split("\n")[0];
+  return first.length > 150 ? first.slice(0, 149) + "…" : first;
+}
+
+function questionReading(text) {
+  return text.length > 280 || text.split("\n").length > 5;
+}
+
 /** Question d'un agent : boutons pour les réponses proposées, et une réponse libre. */
 function renderQuestion(q, { inTask = false } = {}) {
   // L'agent d'une tâche dev : « l'agent » dans sa tâche, « Tâche dev #N » ailleurs (jamais son libellé interne).
   const title = inTask ? "L'agent te pose une question" : q.devTask ? `Tâche dev #${q.devTask} : l'agent te pose une question` : q.agent ? `Le ${esc(q.agent)} te pose une question` : "Clark te pose une question";
+  const long = questionReading(q.question);
+  const preview = questionPreview(q.question);
+  const content = q.question.trim().startsWith(preview + "\n") ? q.question.trim().slice(preview.length).trim() : q.question;
   return `<section class="ask question" data-question="${q.id}" aria-label="${q.devTask ? `Question de l'agent de la tâche #${q.devTask}` : `Question de ${esc(q.agent ?? "Clark")}`}">
     <div class="ask-head">
       <h2 class="ask-title">${sprite(q.devTask ? "code" : roleOfName(q.agent), { size: 18 })}${title}</h2>
       <span class="ask-expiry">sans réponse en 30 min, il continue sans</span>
     </div>
-    <p class="question-text">${esc(q.question)}</p>
+    ${long ? `<p class="question-text">${esc(preview)}</p>
+    <details class="question-reading"><summary>Lire la demande et répondre</summary>
+      <div class="question-scroll" tabindex="0" role="region" aria-label="Demande complète">
+        <div class="prose">${md(content)}</div>
+        <details><summary>Texte original</summary><pre>${esc(q.question)}</pre></details>
+      </div>` : `<p class="question-text">${esc(q.question)}</p>`}
     ${
       q.options.length
         ? `<div class="ask-actions">${q.options.map((o, i) => `<button type="button" class="btn secondary" data-option="${i}">${esc(o)}</button>`).join("")}</div>`
@@ -99,6 +119,7 @@ function renderQuestion(q, { inTask = false } = {}) {
       <input id="qf-${q.id}" name="answer" type="text" maxlength="2000" autocomplete="off" placeholder="${q.options.length ? "Autre réponse" : "Ta réponse"}" />
       <button type="submit" class="btn primary">Répondre</button>
     </form>
+    ${long ? "</details>" : ""}
   </section>`;
 }
 

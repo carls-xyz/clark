@@ -42,6 +42,8 @@ function renderDetailView() {
     if (f) Object.assign(f, { title: form.elements.title.value, body: form.elements.body.value });
   }
   const keep = [
+    ...[...root.querySelectorAll(".optional-link[open]")].map((d) => `.optional-link[data-review-link="${d.dataset.reviewLink}"]`),
+    ...[...root.querySelectorAll("[data-question]")].filter((c) => c.querySelector("details[open], input:focus") || c.querySelector("input")?.value).map((c) => `[data-question="${c.dataset.question}"]`),
     ...[...root.querySelectorAll("[data-dev-message]")].filter((f) => f.elements.text.value || f.contains(document.activeElement)).map((f) => `[data-dev="${f.closest("[data-dev]").dataset.dev}"] [data-dev-message]`),
     ...[...root.querySelectorAll("[data-dev-retouch]")].filter((f) => f.elements.instruction.value || f.contains(document.activeElement)).map((f) => `[data-dev="${f.closest("[data-dev]").dataset.dev}"] [data-dev-retouch]`),
     // Reprise des relectures (09-dev-relecture.js) : une URL de PR en cours de saisie.

@@ -131,7 +131,7 @@ function renderWelcome() {
   return `<section class="welcome" aria-labelledby="welcome-title">
     <span class="welcome-mark">${sprite("clark", { size: 48 })}</span>
     <h2 class="welcome-title" id="welcome-title">Clark est presque prêt</h2>
-    <p class="welcome-lead">Ton agent personnel, sur ton Mac. Quelques réglages, une fois, et il peut lire tes mails, ton agenda et tes notes pour travailler avec toi.</p>
+    <p class="welcome-lead">Connecte un moteur pour commencer. Tu pourras ajouter ton agenda, tes mails et tes notes à ton rythme.</p>
     <div class="welcome-card">
       <div class="welcome-progress-head"><span>À régler une fois</span><span class="welcome-count">${done} sur ${steps.length}</span></div>
       <div class="welcome-bar" role="progressbar" aria-label="Réglages faits" aria-valuemin="0" aria-valuemax="${steps.length}" aria-valuenow="${done}"><span data-pct="${Math.round((done / steps.length) * 100)}"></span></div>
@@ -189,16 +189,16 @@ function renderThread() {
     thread.innerHTML = renderWelcome();
     for (const bar of thread.querySelectorAll("[data-pct]")) bar.style.width = `${bar.dataset.pct}%`;
     $("#empty-chips").innerHTML = `${WELCOME_EXAMPLES.map((t) => `<button type="button" class="chip" data-example="${esc(t)}">${esc(t)}</button>`).join("")}
-      <p class="welcome-note">Tout reste sur ton Mac. Clark te demande ton accord avant d'envoyer un mail, un message, ou de modifier un fichier hors de son dossier. <button type="button" class="link welcome-skip" data-welcome-skip>Masquer cet accueil</button></p>`;
+      <p class="welcome-note">Tes données sont stockées sur la machine qui héberge Clark. Tes demandes peuvent être transmises au moteur choisi. <button type="button" class="link welcome-skip" data-welcome-skip>Masquer cet accueil</button></p>`;
     $("#empty-chips").hidden = false;
     return;
   }
   if (empty) {
     const waiting = waitingCount();
     const today = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
-    thread.innerHTML = `<div class="empty"><p class="empty-date">${esc(today)}</p></div>`;
+    thread.innerHTML = `<div class="empty"><div class="empty-brand"><svg xmlns="http://www.w3.org/2000/svg" width="80" height="26" class="clark-wordmark" viewBox="-13 -14 444 144" role="img" aria-label="clark"><path fill="currentColor" fill-rule="evenodd" d="M99 55H76C72 47 64 43 53 43C37 43 26 54 26 68C26 83 37 94 53 94C64 94 73 89 77 81H99C94 101 76 113 53 113C25 113 5 94 5 68C5 42 25 24 53 24C76 24 94 36 99 55Z M111 3H132V111H111Z M223 26H244V111H223V101C216 109 206 113 193 113C166 113 147 94 147 68C147 42 166 24 193 24C206 24 216 29 223 37V26ZM222 68C222 53 211 43 196 43C180 43 168 54 168 68C168 83 180 94 196 94C211 94 222 83 222 68Z M258 62C258 38 273 24 297 24H313V44H299C286 44 279 51 279 64V111H258Z M325 3H346V64L383 26H410L373 64L413 111H385L357 78L346 89V111H325Z"/></svg></div><p class="empty-date">${esc(today)}</p></div>`;
     $("#empty-chips").innerHTML = `
-      ${waiting ? `<a class="chip" href="#activite">${waiting} chose${waiting > 1 ? "s" : ""} t'attend${waiting > 1 ? "ent" : ""}</a>` : ""}
+      ${waiting ? `<a class="chip" href="#a-traiter">${waiting} chose${waiting > 1 ? "s" : ""} t'attend${waiting > 1 ? "ent" : ""}</a>` : ""}
       <button type="button" class="chip" data-start-mode="dev">Tâche de code</button>
       <button type="button" class="chip" data-start-mode="goal">Objectif</button>`;
     $("#empty-chips").hidden = false;
@@ -295,6 +295,7 @@ function finishThread(html, messages, nearBottom, running, approvals) {
   const keptPosts = [...thread.querySelectorAll("[data-post]")];
   // Une réponse libre en cours de saisie survit aux mises à jour en direct.
   const kept = [...thread.querySelectorAll("[data-question]")].filter((c) => {
+    if (c.querySelector(".question-reading[open]")) return true;
     const input = c.querySelector("input");
     return input && (input.value || c.contains(document.activeElement));
   });
