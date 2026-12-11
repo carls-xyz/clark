@@ -527,6 +527,7 @@ function renderInbox() {
 function finishInbox(html) {
   const root = $("#inbox");
   const keepQuestions = [...root.querySelectorAll("[data-question]")].filter((c) => {
+    if (c.querySelector(".question-reading[open]")) return true;
     const i = c.querySelector("input");
     return i && (i.value || c.contains(document.activeElement));
   });

@@ -31,10 +31,14 @@ function renderSideStats() {
   const max = Number((state.settings ?? []).find((s) => s.key === "maxAgents")?.value) || 3;
   const run = (state.running ?? []).filter((t) => t.parentId == null).length;
   const agents = sideStat({ href: "#journal", figure: sideRing(run / max, String(run)), label: "Agents", sub: `sur ${max}`, aria: `${run} agent${run > 1 ? "s" : ""} au travail sur ${max} au plus` });
-  // À traiter : un nombre, sans limite, donc sans anneau.
-  const waiting = waitingCount();
-  const todo = sideStat({ href: "#a-traiter", figure: `<span class="side-figure">${waiting}</span>`, label: "À traiter", sub: waiting ? "t'attend" : "rien", aria: `${waiting} chose${waiting > 1 ? "s" : ""} à traiter` });
-  box.innerHTML = quota + agents + todo;
+  const open = box.querySelector("details")?.open;
+  const focused = box.contains(document.activeElement) ? document.activeElement : null;
+  const summary = run ? `${run} agent${run > 1 ? "s" : ""} en cours` : "Activité et quotas";
+  const html = `<details${open ? " open" : ""}><summary>${summary}</summary><div class="side-meters">${quota}${agents}</div></details>`;
+  if (box.dataset.rendered === html) return;
+  box.dataset.rendered = html;
+  box.innerHTML = html;
+  if (focused) (focused.matches("summary") ? box.querySelector("summary") : [...box.querySelectorAll("a")].find((a) => a.href === focused.href))?.focus({ preventScroll: true });
 }
 
 function renderSideTeam() {
@@ -47,7 +51,7 @@ function renderSideTeam() {
   const clark = contactOf(null);
   const lead = `<a class="side-lead" href="#conversation"${current ? ' aria-current="page"' : ""}>
     <span class="side-lead-avatar">${mascotSvg(busy ? "working" : "idle")}</span>
-    <span class="side-lead-text"><span class="side-lead-name">${esc(clark.name)}</span><span class="side-lead-role">${busy ? "écrit…" : esc(clark.badge ?? "Chef d'orchestre")}</span></span>
+    <span class="side-lead-text"><span class="side-lead-name">Conversation</span><span class="side-lead-role">${busy ? "écrit…" : esc(clark.name)}</span></span>
     ${unread ? `<span class="side-count" aria-label="${unread} non lu${unread > 1 ? "s" : ""}">${unread}</span>` : ""}
   </a>`;
   // Tes agents perso seulement, chacun avec son bonhomme ; un clic ouvre la page Agents. L'équipe de Clark
@@ -57,8 +61,7 @@ function renderSideTeam() {
     .map((a) => ({ role: a.role, name: a.name, badge: a.specialty }))
     .map((m) => `<a class="side-member" href="#agents" title="${esc(`${m.name} · ${m.badge ?? ""}`)}">${sprite(agentRole(m.role), { size: 26 })}<span class="side-member-name">${esc(m.name)}</span></a>`)
     .join("");
-  box.innerHTML = `<div class="side-section-head"><h2 class="side-section-title">Agents</h2><a class="side-icon side-add" href="#agents" title="Créer un agent" aria-label="Créer un agent"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></a></div>
-    ${lead}
+  box.innerHTML = `${lead}<div class="side-section-head"><a href="#agents" class="side-section-title">Agents</a><a href="#reglages/seul" class="side-section-title">Routines</a><a class="side-icon side-add" href="#agents" title="Créer un agent" aria-label="Créer un agent"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></a></div>
     ${members ? `<div class="side-members">${members}</div>` : ""}`;
 }
 

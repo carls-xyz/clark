@@ -49,3 +49,10 @@ test("bandeau : un mail ne part pas depuis la ligne repliée ; « Relire le mail
   assert.match(folded, /data-ask-unfold>Relire le mail/);
   assert.doesNotMatch(folded, /data-mail-action="send"/);
 });
+
+test("bandeau : ne pas valider une seconde ligne invisible", () => {
+  const b = load({ approvals: [approval("a3", "Première ligne\nDeuxième ligne")] });
+  const html = b.askBarHtml(b.askBarItems()[0], 0, 1);
+  assert.match(html, /Relire la demande/);
+  assert.doesNotMatch(html, /data-answer="ok"/);
+});

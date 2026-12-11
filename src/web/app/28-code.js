@@ -88,16 +88,17 @@ function codeLiveCard(t) {
 
 /** La première vraie phrase d'un résumé, sans la mise en forme Markdown (**, `, titres). */
 const codePlain = (text) =>
-  (text.split("\n").map((l) => l.replace(/^#+\s*/, "").replace(/[*`_]/g, "").replace(/^Résumé\s*[—:-]\s*/i, "").trim()).find(Boolean) ?? "");
+  (text.split("\n").map((l) => l.replace(/^#+\s*/, "").replace(/[*`_]/g, "").replace(/^Résumé\s*[—:-]\s*/i, "").trim()).find((line) => line && !/^(?:verdict|bilan)\s*:/i.test(line)) ?? "");
 
 function codeRow(t, opts = {}) {
+  const summary = codePlain(t.summary ?? "");
   const pr = t.pr ? `<a href="${esc(t.pr)}" target="_blank" rel="noopener noreferrer">PR</a>` : "";
   const when = t.at ? convWhen(t.at) : "";
   return `<li class="code-row" data-status="${t.status}" data-code-task="${t.id}">
     <span class="code-row-head">${codeTitle(t)}</span>
     <span class="code-row-side"><span class="tag dev-${t.status}">${devStatus[t.status] ?? t.status}</span>${codeActions(t, opts)}</span>
     <span class="code-row-meta">${codeMeta(t)}${t.diff ? ` · ${codeDiff(t)}` : ""}${pr ? ` · ${pr}` : ""}${when ? ` · ${esc(when)}` : ""}</span>
-    ${t.summary ? `<span class="code-row-summary">${esc(codePlain(t.summary))}</span>` : ""}
+    ${summary ? `<span class="code-row-summary">${esc(summary)}</span>` : ""}
   </li>`;
 }
 

@@ -15,7 +15,11 @@ function mascotSvg(mood) {
   const colors = { ...EYES, X: c.X, O: c.O, A: c.A };
   const eyes = mood === "sleeping" ? MASCOT_EYES.closed : mood === "done" ? MASCOT_EYES.happy : MASCOT_EYES.normal;
   const rows = SHAPES.bleu.map((r, y) => (y === 4 ? eyes[0] : y === 5 ? eyes[1] : r));
-  const body = rows.map((row, y) => pixelRow(row, y + 4, colors)).join("");
+  const body = rows.map((row, y) => {
+    const pixels = pixelRow(row, y + 4, colors);
+    if (mood !== "idle" || (y !== 4 && y !== 5)) return pixels;
+    return `<g class="eyes-awake">${pixels}</g><g class="eyes-blink">${pixelRow(MASCOT_EYES.closed[y - 4], y + 4, colors)}</g>`;
+  }).join("");
   const walking = mood === "working" || mood === "busy-waiting";
   const legs = walking
     ? `<g class="step-a">${pixelRow("..OO....OO..", 13, colors)}</g><g class="step-b">${pixelRow("...OO..OO...", 13, colors)}</g>`

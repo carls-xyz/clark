@@ -3,9 +3,10 @@
 // (modifications, tests, relecture, PR) : un coup d'œil, et un lien qui ouvre le bon onglet de la fiche.
 // Le centre garde la décision et la discussion.
 
-let taskPanelOn = true;
+let taskPanelOn = !matchMedia("(max-width: 1100px)").matches;
 try {
-  taskPanelOn = localStorage.getItem("clark.taskPanel") !== "0";
+  const savedPanel = localStorage.getItem("clark.taskPanel");
+  if (savedPanel !== null) taskPanelOn = savedPanel === "1";
 } catch {}
 
 const PANEL_ICONS = {
@@ -51,11 +52,13 @@ function taskPanelHtml(t) {
             : ["pas encore", ""];
   const testsVal = tests?.running
     ? ["en cours…", ""]
-    : tests
-      ? [tests.ok ? "réussis" : "en échec", tests.ok ? "" : "bad"]
-      : project?.test
-        ? ["pas encore lancés", ""]
-        : ["aucun réglé", ""];
+    : tests && typeof tests.round === "number" && tests.round !== t.rounds
+      ? ["version précédente", "wait"]
+      : tests
+        ? [tests.ok ? "réussis" : "en échec", tests.ok ? "" : "bad"]
+        : project?.test
+          ? ["pas encore lancés", ""]
+          : ["aucun réglé", ""];
   const prNumber = t.pr ? t.pr.match(/\/pull\/(\d+)/)?.[1] : null;
   const prVal = t.pr
     ? [`${prNumber ? `#${prNumber}` : "ouverte"}${t.prStatus?.state === "MERGED" ? " · fusionnée" : t.prStatus?.state === "CLOSED" ? " · fermée" : ""}`, ""]
@@ -87,7 +90,7 @@ function taskPanelHtml(t) {
     panelRow("diff", files.length ? `${plural(files.length, "fichier")} modifié${files.length > 1 ? "s" : ""}` : "Modifications", files.length ? `<span class="d-add">+${t.diff.added}</span> <span class="d-del">−${t.diff.removed}</span>` : "aucune", { href: go("diff"), mono: Boolean(files.length) }),
     panelRow("tests", "Tests", esc(testsVal[0]), { href: go("tests"), tone: testsVal[1] }),
     review ? panelRow("review", `Relecture · ${esc(reviewer)}`, esc(review[0]), { tone: review[1] }) : "",
-    panelRow("pr", "PR", esc(prVal[0]), t.pr ? { href: t.pr, external: true, mono: Boolean(prNumber) } : {}),
+    t.pr || t.commit || (files.length && !["discarded", "accepted"].includes(t.status)) ? panelRow("pr", "PR", esc(prVal[0]), t.pr ? { href: t.pr, external: true, mono: Boolean(prNumber) } : {}) : "",
     t.duo || t.steps?.length ? `<div class="task-panel-sep"></div>` : "",
     t.duo ? panelRow("duo", "Carnet du binôme", t.duo.notebook.length ? String(t.duo.notebook.length) : "", { href: go("carnet") }) : "",
     t.steps?.length ? panelRow("journal", "Journal de l'agent", plural(t.steps.length, "étape"), { href: go("journal") }) : "",
@@ -104,6 +107,7 @@ function renderTaskPanel(t) {
   aside.hidden = !t || !taskPanelOn;
   $("#view-detail").classList.toggle("has-task-panel", Boolean(t) && taskPanelOn);
   if (!t || !taskPanelOn) {
+    delete aside.dataset.html;
     aside.innerHTML = "";
     return;
   }

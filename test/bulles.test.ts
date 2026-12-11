@@ -15,8 +15,8 @@ test("Bulles : chaque teinte, à chaque opacité permise, garde un texte lisible
   const b = bubbles(null);
   // Fonds de page et teintes dépendant du thème, tels que dans app.css.
   const themes = {
-    clair: { page: "#ffffff", accent: "#1b1b1b", neutre: ["#f0f0f0", "#ffffff"] },
-    sombre: { page: "#262626", accent: "#f1f1f1", neutre: ["#3c3c3c", "#1b1b1b"] },
+    clair: { page: "#ffffff", accent: "#235791", neutre: ["#f0f0f0", "#ffffff"] },
+    sombre: { page: "#141519", accent: "#b0d7ff", neutre: ["#2c2d30", "#1d1f25"] },
   };
   for (const [name, t] of Object.entries(themes)) {
     const colors = [t.accent, ...t.neutre, ...Object.values(b.BUBBLE_HEX), "#808080", "#767676", "#ffff00", "#000000", "#ffffff"];
