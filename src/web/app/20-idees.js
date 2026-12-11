@@ -155,13 +155,18 @@ function ideasTourLine(t) {
   </div>`;
 }
 
+// Un redessin sauté (saisie en cours) : il est rattrapé dès que la saisie est finie, sinon la liste restait
+// figée jusqu'au prochain changement, boutons grisés, alors que Clark avait déjà répondu.
+let ideasStale = false;
+
 function renderIdeas() {
   const box = $("#ideas");
   if (!box || !state) return;
   // Pendant qu'on modifie la liste des sites, on ne redessine pas sous les doigts.
-  if (box.contains(document.activeElement) && (document.activeElement.dataset.sourcesKind || document.activeElement.dataset.sourceNew)) return;
+  if (box.contains(document.activeElement) && (document.activeElement.dataset.sourcesKind || document.activeElement.dataset.sourceNew)) return void (ideasStale = true);
   // Un panneau « Écarter » ouvert (raison en cours de saisie) : on attend qu'il soit envoyé ou fermé.
-  if (box.querySelector(".refuse-panel:not([hidden])")) return;
+  if (box.querySelector(".refuse-panel:not([hidden])")) return void (ideasStale = true);
+  ideasStale = false;
   const every = state.ideas ?? [];
   const all = ideasKind === "all" ? every : every.filter((i) => (i.kind ?? "projet") === ideasKind);
   const kinds = IDEA_KIND_FILTERS.map(([key, label]) => `<button type="button" class="idea-filter" data-idea-kind="${key}" aria-pressed="${key === ideasKind}">${label}</button>`).join("");
@@ -219,6 +224,10 @@ $("#idea-text").addEventListener("keydown", (e) => {
     $("#idea-add").requestSubmit();
   }
 });
+
+// Saisie finie dans la liste des sites : un redessin sauté pendant la frappe est rattrapé (après le
+// déplacement du focus, pour que renderIdeas voie où il est arrivé).
+$("#ideas").addEventListener("focusout", () => setTimeout(() => ideasStale && renderIdeas(), 0));
 
 $("#ideas").addEventListener("toggle", (e) => {
   const card = e.target.closest?.(".idea-report") && e.target.closest("[data-idea]");
@@ -295,12 +304,21 @@ $("#ideas").addEventListener("click", async (e) => {
   if (!btn) return;
   const card = btn.closest("[data-idea]");
   const action = btn.dataset.ideaAction;
-  if (action === "drop-open") return toggleRefuse(card, btn);
+  if (action === "drop-open") {
+    toggleRefuse(card, btn);
+    // Panneau refermé sans écarter : la liste reprend son état à jour.
+    if (ideasStale && card.querySelector(".refuse-panel")?.hidden) renderIdeas();
+    return;
+  }
   const title = card.querySelector(".card-title")?.textContent ?? "";
   if (action === "delete" && !(await ask("Supprimer cette idée ?", `« ${title} » disparaît pour de bon, et Clark pourra la reproposer.`, "Supprimer"))) return;
   card.querySelectorAll("button").forEach((b) => (b.disabled = true));
   try {
     await post(`/api/ideas/${card.dataset.idea}`, action === "drop" ? { action, reason: refuseReason(btn) } : { action });
+    // Refus envoyé : son panneau se referme. Le nouvel état est souvent arrivé avant la réponse, pendant que
+    // ce panneau bloquait le redessin : on le rattrape ici.
+    card.querySelector(".refuse-panel")?.setAttribute("hidden", "");
+    if (ideasStale) renderIdeas();
     if (action === "start") location.hash = "#conversation";
   } catch (error) {
     card.querySelectorAll("button").forEach((b) => (b.disabled = false));
