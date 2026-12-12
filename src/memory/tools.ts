@@ -638,14 +638,23 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
     },
     propose_skill: {
       description:
-        "Propose à l'utilisateur de ranger une méthode qui vient de marcher, pour la réutiliser : un skill (nom, à quoi il sert, les étapes). Il voit le texte exact et choisit Ranger ou Ne pas ranger ; tu attends sa réponse (30 minutes au plus). Seulement pour une façon de faire qui reviendra (une tâche en plusieurs étapes réussie, une méthode qu'il a corrigée), jamais pour un cas unique ni pour une information (ça, c'est propose_memory). Une proposition à la fois, sans données privées (pas de mots de passe, de noms de contacts ni de contenus de mails).",
+        "Propose à l'utilisateur de ranger une méthode qui vient de marcher, pour la réutiliser : un skill (nom, quand s'en servir, la méthode structurée, et au besoin des annexes). Il voit le texte exact et choisit Ranger ou Ne pas ranger ; tu attends sa réponse (30 minutes au plus). Seulement pour une façon de faire qui reviendra (une tâche en plusieurs étapes réussie, une méthode qu'il a corrigée), jamais pour un cas unique ni pour une information (ça, c'est propose_memory). Une proposition à la fois, sans données privées (pas de mots de passe, de noms de contacts ni de contenus de mails).",
       shape: {
         name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/).describe("Court, en minuscules avec des tirets (ex. relance-devis)"),
         description: z.string().min(10).max(300).describe("Quand s'en servir, en une phrase"),
-        method: z.string().min(50).max(8000).describe("La méthode en Markdown : les étapes, ce qu'il faut vérifier, les pièges"),
+        method: z
+          .string()
+          .min(50)
+          .max(8000)
+          .describe("La méthode en Markdown, avec ces titres : « ## Quand s'en servir », « ## Étapes », « ## Vérifier », « ## Pièges », « ## Sur quoi elle s'appuie » (les fichiers, outils ou sources réels, jamais inventés)"),
         source: z.string().min(3).max(300).describe("D'où elle vient (la tâche, la date)"),
+        annexes: z
+          .array(z.object({ file: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}\.md$/), content: z.string().min(20).max(8000) }))
+          .max(3)
+          .optional()
+          .describe("Facultatif : jusqu'à 3 fichiers à côté du SKILL.md (ex. exemples.md), pour un détail qu'on ne lit qu'au besoin"),
       },
-      async run(a: { name: string; description: string; method: string; source: string }) {
+      async run(a: { name: string; description: string; method: string; source: string; annexes?: { file: string; content: string }[] }) {
         guard();
         const taskId = ctx.taskId();
         if (taskId === undefined) return "Refusé : je ne retrouve pas la tâche Clark qui propose ce skill.";
@@ -653,7 +662,9 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
         const before = proposals.refused(a.name);
         if (before) return `L'utilisateur a déjà refusé un skill « ${a.name} »${before.answer && !/^ne pas ranger$/i.test(before.answer.trim()) ? ` (« ${before.answer.trim().slice(0, 120)} »)` : ""}. Ne le repropose pas.`;
         if (listSkills().some((s) => s.name === a.name)) return `Un skill porte déjà ce nom : ${a.name}. Lis-le avec use_skill ; s'il faut le changer, dis-le à l'utilisateur.`;
-        const question = `Ranger cette méthode dans les skills de Clark ?\n\n${a.name} : ${a.description}\n\n${a.method.trim()}`;
+        // L'utilisateur voit tout ce qui sera rangé, annexes comprises.
+        const annexes = (a.annexes ?? []).map((x) => `\n\n--- ${x.file} ---\n\n${x.content.trim()}`).join("");
+        const question = `Ranger cette méthode dans les skills de Clark ?\n\n${a.name} : ${a.description}\n\n${a.method.trim()}${annexes}`;
         const id = store.questions.ask({ taskId, agent: null, question, options: ["Ranger", "Ne pas ranger"] });
         const answer = await store.questions.wait(id);
         if (answer === null) {
@@ -687,7 +698,14 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
           return `Skill ou fichier introuvable : ${name}${file ? ` / ${file}` : ""}. Skills disponibles : ${known.join(", ") || "aucun"}.`;
         }
         const body = r.text.length > 40_000 ? `${r.text.slice(0, 40_000)}\n[… coupé]` : r.text;
-        return `${body}${file ? "" : `\n\n---\nFichiers du skill : ${r.files.join(", ")}`}`;
+        if (file) return body;
+        // Son en-tête, rappelé à l'agent : les outils qu'il prévoit (une consigne, pas un verrou) et s'il est manuel.
+        const meta = listSkills().find((s) => s.name === name);
+        const notes = [
+          meta?.tools.length ? `Outils prévus par ce skill : ${meta.tools.join(", ")}. Tiens-t'en à eux pour l'appliquer.` : "",
+          meta?.manual ? "Skill manuel : applique-le seulement parce que l'utilisateur l'a demandé." : "",
+        ].filter(Boolean);
+        return `${body}\n\n---\nFichiers du skill : ${r.files.join(", ")}${notes.length ? `\n${notes.join("\n")}` : ""}`;
       },
     },
     report_goal: {

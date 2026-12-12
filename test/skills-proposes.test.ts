@@ -73,3 +73,20 @@ test("skill proposé : sans réponse, rien n'est écrit ; un nom déjà pris ou 
 test("skill proposé : la consigne dit quand le proposer, et quand ne pas le faire", () => {
   assert.match(buildSystemPrompt(new Store(":memory:"), "/nope"), /propose de la ranger comme skill avec propose_skill.*pas pour un cas unique/);
 });
+
+test("skill proposé avec des annexes : l'utilisateur les voit en entier, elles sont rangées à côté du SKILL.md", async () => {
+  const { tools, asked } = setup("Ranger");
+  const annexes = [{ file: "exemples.md", content: "Exemple : relance envoyée trois jours après le devis, une phrase." }];
+  assert.match(await tools.propose_skill.run({ ...skill, annexes }), /rangé/);
+  assert.ok(asked[0].includes("--- exemples.md ---") && asked[0].includes(annexes[0].content), "le texte exact de l'annexe, avant de ranger");
+  assert.equal(readFileSync(join(dir, "skills", "relance-devis", "exemples.md"), "utf8"), `${annexes[0].content}\n`);
+});
+
+test("skill proposé : une annexe au nom invalide ou en double est refusée, rien n'est écrit", async () => {
+  const { saveSkill } = await import("../src/skills/library.ts");
+  const bad = (file: string) => saveSkill({ ...skill, name: `essai-${file.length}`, annexes: [{ file, content: "Un contenu assez long pour passer." }] });
+  for (const file of ["../fuite.md", "SKILL.md", "notes.txt", "Majuscule.md"]) assert.ok("error" in bad(file), file);
+  const twice = saveSkill({ ...skill, name: "essai-double", annexes: [{ file: "a.md", content: "x".repeat(30) }, { file: "a.md", content: "y".repeat(30) }] });
+  assert.ok("error" in twice);
+  assert.ok(!existsSync(join(dir, "skills", "essai-double")));
+});
