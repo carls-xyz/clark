@@ -102,3 +102,35 @@ test("commande lancée depuis la conversation : le fil montre la commande, l'age
   assert.equal(store.goals.list()[0].objective, "Trie mes mails non lus de la semaine.");
   assert.deepEqual(submitRequest(hub, "   ", { source: "web" }), { error: "Message vide" });
 });
+
+test("en-tête : une liste YAML (allowed-tools) devient des valeurs séparées par des virgules", () => {
+  const { meta } = frontmatter("---\nname: debug\nallowed-tools:\n  - Read\n  - Grep\ndisable-model-invocation: true\n---\nCorps");
+  assert.equal(meta["allowed-tools"], "Read, Grep");
+  assert.equal(meta["disable-model-invocation"], "true");
+});
+
+test("skill manuel : hors de la consigne de Clark, mais lancé par « /nom » ; ses outils sont rappelés à la lecture", () => {
+  skill(clarkSkills, "audit-perso", "name: audit-perso\ndescription: Auditer à la demande\ndisable-model-invocation: true\nallowed-tools: [Read, Grep]");
+  skill(clarkSkills, "relecture", "name: relecture\ndescription: Relire un texte\nallowed-tools:\n  - Read");
+  const manual = listSkills().find((s) => s.name === "audit-perso")!;
+  assert.equal(manual.manual, true);
+  assert.deepEqual(manual.tools, ["Read", "Grep"]);
+  assert.doesNotMatch(skillsForPrompt(), /audit-perso/, "pas proposé à Clark de lui-même");
+  assert.match(skillsForPrompt(), /- relecture : Relire un texte/, "un skill normal reste proposé");
+
+  const run = expandCommand("/audit-perso le dossier factures")!;
+  assert.equal(run.command.mode, "chat");
+  assert.match(run.prompt, /^Applique le skill « audit-perso » : lis-le d'abord avec use_skill/);
+  assert.match(run.prompt, /le dossier factures$/);
+  assert.equal(expandCommand("/inconnu"), null);
+
+  saveCommand({ name: "relecture", description: "ma commande", prompt: "Relis ce texte avec soin, phrase par phrase." });
+  assert.match(expandCommand("/relecture")!.prompt, /^Relis ce texte avec soin/, "une commande passe avant un skill du même nom");
+  deleteCommand("relecture");
+
+  const tool = memoryTools(new Store(":memory:"), { taskId: () => 1, writeRefusal: () => "lecture seule" }).use_skill;
+  const read = tool.run({ name: "audit-perso" });
+  assert.match(read, /Outils prévus par ce skill : Read, Grep/);
+  assert.match(read, /Skill manuel : applique-le seulement parce que l'utilisateur l'a demandé/);
+  assert.doesNotMatch(tool.run({ name: "relecture", file: "SKILL.md" }), /Outils prévus/, "pas de rappel sur un fichier lu à part");
+});

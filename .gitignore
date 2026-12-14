@@ -15,3 +15,12 @@ workspace/
 
 # Mémoire cœur : personnelle (modèle dans docs/profil.exemple.md)
 /memory/
+
+# Tes skills validés (propose_skill) et tes commandes perso sont rangés ici : ils restent sur ton Mac,
+# jamais dans un commit. Seuls les skills livrés avec Clark sont suivis.
+/skills/*
+!/skills/README.md
+!/skills/clark-tests/
+!/skills/clark-diagnostic/
+!/skills/voix-clark/
+/commands/*

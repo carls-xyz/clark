@@ -15,7 +15,13 @@ import { enabledPluginParts } from "../plugins/index-file.ts";
  *   $ARGUMENTS pour ce qui suit la commande). Lancée par « /nom … » dans la conversation,
  *   sur Telegram, ou depuis Réglages.
  */
-export type Skill = { name: string; description: string; dir: string; source: "clark" | "claude" | "plugin"; plugin?: string };
+/**
+ * `manual` : en-tête `disable-model-invocation: true` (format de Claude Code). Le skill n'est pas proposé à
+ * Clark dans sa consigne ; il ne sert que quand l'utilisateur le demande (« /nom », ou en le nommant).
+ * `tools` : en-tête `allowed-tools`. Clark le transmet à l'agent comme consigne quand il lit le skill ;
+ * ce n'est pas un verrou sur ses outils.
+ */
+export type Skill = { name: string; description: string; dir: string; source: "clark" | "claude" | "plugin"; plugin?: string; manual: boolean; tools: string[] };
 export type CommandMode = "chat" | "team" | "goal";
 export type Command = { name: string; description: string; mode: CommandMode; prompt: string; file: string; plugin?: string };
 
@@ -37,6 +43,13 @@ export function frontmatter(text: string): { meta: Record<string, string>; body:
     const kv = lines[i].match(/^([A-Za-z_][\w-]*):\s*(.*)$/);
     if (!kv) continue;
     let value = kv[2].trim();
+    // Une liste YAML sous la clé (« allowed-tools: » puis « - Read ») : ses éléments, séparés par des virgules.
+    if (value === "" && /^\s*-\s+\S/.test(lines[i + 1] ?? "")) {
+      const items: string[] = [];
+      while (i + 1 < lines.length && /^\s*-\s+\S/.test(lines[i + 1])) items.push(lines[++i].replace(/^\s*-\s+/, "").trim());
+      meta[kv[1]] = items.join(", ");
+      continue;
+    }
     if (/^[>|][+-]?$/.test(value)) {
       const folded = value.startsWith(">");
       const block: string[] = [];
@@ -64,7 +77,13 @@ export function listSkills(): Skill[] {
         const name = (meta.name || entry).trim();
         if (seen.has(name)) continue; // celui de Clark passe avant le tien s'ils ont le même nom
         seen.add(name);
-        out.push({ name, description: (meta.description ?? "").replace(/\s+/g, " ").trim().slice(0, 400), dir: skillDir, source, ...(plugin ? { plugin } : {}) });
+        const manual = /^(true|yes|oui)$/i.test((meta["disable-model-invocation"] ?? "").trim());
+        const tools = (meta["allowed-tools"] ?? "")
+          .replace(/^\[|\]$/g, "")
+          .split(/[,\s]+/)
+          .map((t) => t.replace(/^["']|["']$/g, "").trim())
+          .filter(Boolean);
+        out.push({ name, description: (meta.description ?? "").replace(/\s+/g, " ").trim().slice(0, 400), dir: skillDir, source, ...(plugin ? { plugin } : {}), manual, tools });
       } catch {
         // lien cassé, dossier illisible : ignoré
       }
@@ -174,7 +193,13 @@ export function deleteCommand(name: string): boolean {
 export function expandCommand(text: string): { command: Command; prompt: string } | null {
   const m = text.trim().match(/^\/([a-z0-9][a-z0-9-]*)(?:@\w+)?(?:\s+([\s\S]*))?$/);
   if (!m) return null;
-  const command = listCommands().find((c) => c.name === m[1]);
+  // Une commande d'abord ; sinon un skill du même nom : « /nom … » le fait appliquer, y compris un skill manuel.
+  const skill = listCommands().some((c) => c.name === m[1]) ? undefined : listSkills().find((s) => s.name === m[1]);
+  const command =
+    listCommands().find((c) => c.name === m[1]) ??
+    (skill
+      ? { name: skill.name, description: skill.description, mode: "chat" as const, prompt: `Applique le skill « ${skill.name} » : lis-le d'abord avec use_skill (nom : ${skill.name}), puis suis-le.\n\n$ARGUMENTS`, file: join(skill.dir, "SKILL.md") }
+      : undefined);
   if (!command) return null;
   const args = (m[2] ?? "").trim();
   // « $1 », « $2 »… : les mots qui suivent la commande (entre guillemets pour en grouper plusieurs).
@@ -192,23 +217,31 @@ export function expandCommand(text: string): { command: Command; prompt: string 
  * Range un skill écrit par Clark (après l'accord de l'utilisateur) dans ses skills à lui : skills/<nom>/SKILL.md.
  * Ne remplace jamais un skill existant, quelle que soit sa source. Renvoie le dossier, ou une erreur lisible.
  */
-export function saveSkill(s: { name: string; description: string; method: string; source: string }): { dir: string } | { error: string } {
+export function saveSkill(s: { name: string; description: string; method: string; source: string; annexes?: { file: string; content: string }[] }): { dir: string } | { error: string } {
   if (!NAME.test(s.name)) return { error: "nom invalide : minuscules, chiffres et tirets (ex. relance-devis)" };
   if (listSkills().some((k) => k.name === s.name)) return { error: `un skill porte déjà ce nom : ${s.name}` };
   const root = skillDirs()[0].dir;
   const dir = join(root, s.name);
   if (existsSync(dir)) return { error: `le dossier ${s.name} existe déjà dans les skills` };
+  const annexes = s.annexes ?? [];
+  if (annexes.length > 3) return { error: "3 annexes au plus" };
+  if (annexes.some((x) => !/^[a-z0-9][a-z0-9-]{0,40}\.md$/.test(x.file) || x.file === "SKILL.md")) return { error: "nom d'annexe invalide : minuscules, chiffres et tirets, en .md (ex. exemples.md)" };
+  if (new Set(annexes.map((x) => x.file)).size !== annexes.length) return { error: "deux annexes portent le même nom" };
   mkdirSync(dir, { recursive: true });
   const desc = s.description.replace(/\s+/g, " ").trim();
   writeFileSync(
     join(dir, "SKILL.md"),
     `---\nname: ${s.name}\ndescription: ${JSON.stringify(desc)}\n---\n\n${s.method.trim()}\n\n<!-- Proposé par Clark et validé par l'utilisateur. D'où il vient : ${s.source.replace(/-->/g, "").trim()} -->\n`,
   );
+  for (const x of annexes) writeFileSync(join(dir, x.file), `${x.content.trim()}\n`);
   return { dir };
 }
 
 export function skillsForPrompt(limit = 40): string {
-  const list = listSkills().slice(0, limit);
+  // Les skills manuels n'y sont pas : ils ne servent que quand l'utilisateur les demande.
+  const list = listSkills()
+    .filter((s) => !s.manual)
+    .slice(0, limit);
   if (!list.length) return "";
   return list.map((s) => `- ${s.name} : ${s.description.slice(0, 200)}`).join("\n");
 }
