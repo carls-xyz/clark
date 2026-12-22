@@ -292,6 +292,8 @@ CLARK_BRIEF_HOUR=9            # vide = pas de brief du matin
 CLARK_OWNER_NAME=             # facultatif : ton prénom (sinon Clark parle de « l'utilisateur »)
 CLARK_TZ=                     # facultatif : ton fuseau, ex. America/New_York (vide = celui du Mac)
 CLARK_PROJECTS_DIR=           # facultatif : le dossier de tes projets (vide = ~/Developer s'il existe)
+CLARK_TOPICS=                 # facultatif : tes sujets, pour trier ton fil X (se règle aussi dans l'interface)
+CLARK_DESIGN_TASTE=           # facultatif : tes goûts en design, pour le tour d'idées (idem)
 SLACK_USER_TOKEN=             # facultatif : jeton Slack xoxp-… (voir Réglages › Connexions › Slack)
 CLARK_HEARTBEAT_MINUTES=120   # tour de veille ; 0 = coupé
 GOOGLE_CLIENT_ID=             # facultatif : Gmail + Google Agenda (voir « Mail et agenda »)
@@ -700,7 +702,7 @@ Il ne tourne pas sans moteur connecté, la nuit, pendant une autre tâche, avec 
 ## Idées
 
 La page **Idées** (icône ampoule) rassemble deux sortes d'idées : des **projets** (quelque chose à construire, ou à ajouter à un projet) et du **design** (une référence d'interface à réutiliser : ce qui marche dedans, et où). Un filtre Projets / Design les sépare. Elles arrivent de trois façons :
-- **Le tour d'idées** : chaque jour à 15 h (`CLARK_IDEAS_HOUR`, réglable dans Réglages › Général, vide pour couper), Clark parcourt des sites avec son navigateur, fait défiler, ouvre ce qui a l'air prometteur, et note au plus 4 projets et 3 références design avec `note_idea`. Deux longues listes de sites (projets : Show HN, GitHub Trending, Reddit, Product Hunt, Lobsters, X… ; design : Godly, Siteinspire, Minimal Gallery, Land-book, Awwwards…) : il en visite 4 + 2 par tour, à tour de rôle, pour ne pas épuiser le quota ; tout est couvert en quelques jours, et la page dit lesquels passent au prochain tour. Pour le design, il connaît ton goût : sobre, sans verre dépoli, grain, lueurs ni effets au pointeur. Il tourne en lecture seule, dans une conversation à part, et ne se connecte jamais à un site : pour qu'il voie ton fil X, connecte-toi toi-même dans son navigateur. La liste des sites se règle sur la page. Il ne tourne pas sans moteur, pendant une autre tâche, avec un quota à 90 % ou plus, ou avec 20 idées encore à trier. Rien n'arrive dans ton fil : le tour se relit dans le **Calendrier**, au jour où il a tourné, avec les idées notées.
+- **Le tour d'idées** : chaque jour à 15 h (`CLARK_IDEAS_HOUR`, réglable dans Réglages › Général, vide pour couper), Clark parcourt des sites avec son navigateur, fait défiler, ouvre ce qui a l'air prometteur, et note au plus 4 projets et 3 références design avec `note_idea`. Deux longues listes de sites (projets : Show HN, GitHub Trending, Reddit, Product Hunt, Lobsters, X… ; design : Godly, Siteinspire, Minimal Gallery, Land-book, Awwwards…) : il en visite 4 + 2 par tour, à tour de rôle, pour ne pas épuiser le quota ; tout est couvert en quelques jours, et la page dit lesquels passent au prochain tour. Pour le design, il suit ce que tu écris dans Réglages › Toi et Clark › **Tes goûts en design** (`CLARK_DESIGN_TASTE`) ; **Tes sujets** (`CLARK_TOPICS`) lui disent quoi garder de ton fil X. Vides, il se fie à ce qu'il sait de toi. Il tourne en lecture seule, dans une conversation à part, et ne se connecte jamais à un site : pour qu'il voie ton fil X, connecte-toi toi-même dans son navigateur. La liste des sites se règle sur la page. Il ne tourne pas sans moteur, pendant une autre tâche, avec un quota à 90 % ou plus, ou avec 20 idées encore à trier. Rien n'arrive dans ton fil : le tour se relit dans le **Calendrier**, au jour où il a tourné, avec les idées notées.
 - **Toi** : tape une idée en vrac sur la page (une phrase, un lien ; choisis Projet ou Design), ou `/idee …` sur Telegram (`/idee design : …` pour une référence design). Clark la creuse tout de suite (case à décocher sur la page).
 - **Clark** : une idée qu'il a eue en conversation ou pendant une autre tâche.
 
@@ -721,7 +723,7 @@ Il n'utilise que les souvenirs confirmés et pas encore expirés. C'est vrai pou
 
 Quand il propose de corriger un souvenir existant, l'ancienne version reste en vigueur jusqu'à ta confirmation. Si tu ignores la correction, rien ne change. Une correction confirmée garde l'importance du souvenir qu'elle remplace.
 
-**Relecture de mémoire.** Toutes les 20 demandes, ou après 15 minutes de calme, Clark relit la conversation récente, et aussi tes réponses à ses questions, à ses plans et à ses demandes d'accord (7 derniers jours). Il en tire des propositions de souvenirs, à confirmer comme les autres.
+**Relecture de mémoire.** Toutes les 20 demandes, ou après 15 minutes de calme, Clark relit la conversation récente, et aussi tes réponses à ses questions, à ses plans et à ses demandes d'accord (7 derniers jours). Il en tire des propositions de souvenirs, à confirmer comme les autres. L'état d'un travail (PR, commit, déploiement, tâche de code) n'en fait pas partie : il change vite, et se lit dans GitHub, la page Code ou le journal.
 
 **Au début de chaque conversation**, Clark a en tête 15 souvenirs : d'abord tes préférences et ses leçons de méthode, puis les plus importants, puis les plus récemment confirmés. Les autres restent trouvables avec `recall`.
 

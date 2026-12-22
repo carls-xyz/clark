@@ -3,7 +3,7 @@
 // Rubriques rangées par usage (ce que l'utilisateur veut régler), pas par technique.
 // [clé, titre, ce qu'elle contient, sections affichées]
 const SETTINGS_TABS = [
-  ["toi", "Toi et Clark", "ton prénom, ton fuseau, apparence, personnalité, voix…", ["set-toi", "appearance", "bubbles", "personality", "voice", "notify", "set-conversations"]],
+  ["toi", "Toi et Clark", "ton prénom, tes goûts, apparence, personnalité, voix…", ["set-toi", "appearance", "bubbles", "personality", "voice", "notify", "set-conversations"]],
   ["seul", "Ce qu'il fait seul", "autonomie, veilles, automatisations", ["autonomy", "set-veille", "auto", "auto-hist"]],
   ["moteurs", "Moteurs", "Claude, Codex, modèle, quotas", ["engines", "set-moteurs"]],
   ["connexions", "Connexions", "Google, Telegram, Obsidian, outils…", ["connections", "mcp", "plugins"]],
@@ -159,6 +159,7 @@ function settingControl(x) {
   }
   if (x.type === "path") return `<input id="${id}" data-setting="${x.key}" type="text" spellcheck="false" autocapitalize="off" placeholder="~/Developer" value="${esc(x.value)}" />`;
   if (x.type === "name") return `<input id="${id}" data-setting="${x.key}" type="text" autocomplete="given-name" maxlength="40" value="${esc(x.value)}" />`;
+  if (x.type === "text") return `<textarea id="${id}" data-setting="${x.key}" rows="${x.max > 400 ? 5 : 2}" maxlength="${x.max}">${esc(x.value)}</textarea>`;
   if (x.type === "domains") return `<input id="${id}" data-setting="${x.key}" type="text" spellcheck="false" autocapitalize="off" value="${esc(x.value)}" />`;
   return `<input id="${id}" data-setting="${x.key}" type="${x.type === "hour" ? "text" : "number"}" inputmode="numeric" value="${esc(x.value)}"${x.min !== undefined ? ` min="${x.min}"` : ""}${x.max !== undefined ? ` max="${x.max}"` : ""}${x.type === "number" ? ' step="0.5"' : ""} />`;
 }
@@ -257,7 +258,7 @@ function buildGeneral() {
       `<div class="card set-group">${list
         .filter((x) => x.section === g)
         .map(
-          (x) => `<div class="set-row set-line${x.type === "roles" || x.type === "domains" || x.type === "models" ? " set-line-wide" : ""}" data-setting-row="${x.key}">
+          (x) => `<div class="set-row set-line${["roles", "domains", "models", "text"].includes(x.type) ? " set-line-wide" : ""}" data-setting-row="${x.key}">
               <div class="set-text">
                 <label for="set-${x.key}">${esc(x.label)}</label>
                 <p class="quiet field-hint">${esc(x.hint)}${x.source === "interface" ? ` <button type="button" class="link" data-setting-reset="${x.key}">Revenir à la valeur de départ</button>` : ""}${x.apply === "restart" ? " Pris en compte au prochain redémarrage." : ""}</p>

@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { DatabaseSync } from "node:sqlite";
 import { paths } from "../config.ts";
+import { ownerName } from "../core/owner.ts";
 
 const run = promisify(execFile);
 
@@ -21,8 +22,8 @@ export const DEFAULT_VOICE = "Thomas";
 const MAX_SECONDS = 600;
 /** Une réponse lue s'arrête vers 1 200 caractères (environ 1 min 30) ; le texte complet reste écrit. */
 const SPEECH_LIMIT = 1200;
-/** Aide whisper sur les mots de Clark (noms propres, outils). */
-const VOCABULARY = "Clark, l'utilisateur, mails, Gmail, agenda, relances, Telegram, Codex, Claude.";
+/** Aide whisper sur les mots de Clark (noms propres, outils), avec le prénom réglé s'il y en a un. */
+export const baseVocabulary = () => `${["Clark", ownerName(), "mails", "Gmail", "agenda", "relances", "Telegram", "Codex", "Claude"].filter(Boolean).join(", ")}.`;
 
 function firstExisting(envName: string, candidates: string[]): string | null {
   const fromEnv = process.env[envName]?.trim();
@@ -93,7 +94,7 @@ export async function transcribe(input: string, vocabulary = ""): Promise<string
     const wav = join(dir, "in.wav");
     await run(ffmpegBin()!, ["-nostdin", "-loglevel", "error", "-y", "-i", input, "-t", String(MAX_SECONDS), "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav], { timeout: 60_000 });
     const out = join(dir, "out");
-    await run(whisperBin()!, ["-m", whisperModel(), "-l", "fr", "-f", wav, "-nt", "-np", "-otxt", "-of", out, "--prompt", `${VOCABULARY} ${vocabulary}`.trim().slice(0, 800)], { timeout: 180_000 });
+    await run(whisperBin()!, ["-m", whisperModel(), "-l", "fr", "-f", wav, "-nt", "-np", "-otxt", "-of", out, "--prompt", `${baseVocabulary()} ${vocabulary}`.trim().slice(0, 800)], { timeout: 180_000 });
     return readFileSync(`${out}.txt`, "utf8").replace(/\s+/g, " ").trim();
   });
 }

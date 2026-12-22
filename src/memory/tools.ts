@@ -267,7 +267,7 @@ export function memoryTools(store: Store, ctx: { taskId: () => number | undefine
   return {
     propose_memory: {
       description:
-        "Propose à l'utilisateur de retenir une information durable : un fait, une préférence, un projet, une personne, un événement daté, ou une leçon tirée d'une erreur. Elle n'est utilisée qu'après sa confirmation. Une proposition = une idée, compréhensible hors contexte, dates en absolu (jamais « demain »). Donne toujours la source. Ne propose pas ce qui ne sert qu'à la conversation en cours.",
+        "Propose à l'utilisateur de retenir une information durable : un fait, une préférence, un projet, une personne, un événement daté, ou une leçon tirée d'une erreur. Elle n'est utilisée qu'après sa confirmation. Une proposition = une idée, compréhensible hors contexte, dates en absolu (jamais « demain »). Donne toujours la source. Ne propose ni ce qui ne sert qu'à la conversation en cours, ni l'état d'un travail (PR, commit, déploiement, tâche de code) : il change vite et se lit à sa source.",
       shape: {
         kind: z.enum(MEMORY_KINDS),
         content: z.string().min(3).max(1000),
