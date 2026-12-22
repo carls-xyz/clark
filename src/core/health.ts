@@ -14,6 +14,7 @@ import { platformInfo } from "./platform.ts";
 import { redactSecrets } from "./redact.ts";
 import { askedText } from "../tasks/journal.ts";
 import { legacyAlt } from "./owner.ts";
+import { telegramProblem } from "../gateway/telegram-poll.ts";
 
 /**
  * Page Santé : sur un écran, ce qu'il faut pour laisser Clark tourner seul. La file des tâches,
@@ -44,6 +45,8 @@ export type HealthSources = {
   alerts?: () => AlertState;
   ping?: () => PingStatus;
   watchdog?: () => boolean;
+  /** Ce qui empêche d'écouter Telegram (remplacé dans les tests). */
+  telegram?: () => string | null;
 };
 
 /** La surveillance locale est-elle installée (agent launchd, ou minuteur systemd) ? */
@@ -293,6 +296,10 @@ export function healthReport(hub: Hub, src: HealthSources) {
   for (const e of errors.filter((x) => x.count >= LIMITS.repeatedError).slice(0, 2))
     problems.push({ id: `erreurs:${e.signature}`, level: "warn", text: `Erreur répétée ${e.count} fois : ${e.text.slice(0, 120)}`, ...(e.count >= LIMITS.alertError ? { alert: "normal" as const } : {}) });
 
+  // Telegram : jeton refusé, ou un autre programme écoute le même bot. L'alerte ne pourrait pas partir par là.
+  const telegram = (src.telegram ?? telegramProblem)();
+  if (telegram) problems.push({ id: "telegram", level: "warn", text: `${telegram}.` });
+
   // Sauvegarde de la base.
   let backups: string[] = [];
   try {
@@ -313,6 +320,7 @@ export function healthReport(hub: Hub, src: HealthSources) {
   if (remoteCfg && "error" in remoteCfg) problems.push({ id: "sauvegarde-distante", alert: "normal", level: "warn", text: `Sauvegarde distante mal réglée : ${remoteCfg.error}.` });
   else if (remoteCfg && bs.remote && !bs.remote.ok) problems.push({ id: "sauvegarde-distante", alert: "normal", level: "warn", text: `Sauvegarde distante en échec : ${(bs.remote.detail?.startsWith("Command failed:") ? "restic a échoué sans message" : bs.remote.detail) ?? "raison inconnue"}.` });
   else if (remoteCfg && bs.remote?.ok && hoursSince(bs.remote.at) >= LIMITS.backupHours) problems.push({ id: "sauvegarde-distante", alert: "normal", level: "warn", text: `Dernière sauvegarde distante il y a ${hoursSince(bs.remote.at)} h.` });
+  else if (remoteCfg && bs.remote?.ok && bs.remote.detail) problems.push({ id: "sauvegarde-rangement", level: "warn", text: `Sauvegarde distante faite, mais les anciennes n'ont pas été rangées : ${bs.remote.detail}.` });
   // Exercice de restauration : en échec, ou pas réussi depuis 8 jours.
   if (drillDay() !== null && bs.drill) {
     if (!bs.drill.ok) problems.push({ id: "exercice-sauvegarde", alert: "normal", level: "warn", text: `Exercice de restauration en échec (sauvegarde ${bs.drill.source}) : ${bs.drill.detail ?? "raison inconnue"}.` });

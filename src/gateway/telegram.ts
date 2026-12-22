@@ -10,12 +10,14 @@ import { DEFAULT_MAX_TURNS } from "../core/goals.ts";
 import { optionsOf } from "../core/questions.ts";
 import { checkAlertText, uncertainSteps } from "../tasks/journal.ts";
 import { teamView } from "./team-view.ts";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createTelegramQueue, lateNote, type Parcel } from "./telegram-queue.ts";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { speak, transcribe, voiceStatus } from "../voice/voice.ts";
 import { addIdeaFromOwner } from "../scheduler/ideas.ts";
 import type { ImprovementAction } from "../core/improve.ts";
+import type { NotifyKind } from "../core/notify.ts";
 
 /** Ce dont le canal a besoin pour la voix (remplaçable dans les tests). */
 export type TelegramVoice = {
@@ -62,7 +64,7 @@ const statusText: Record<string, string> = {
  * Canal Telegram : pratique depuis le téléphone, et il pousse les notifications.
  * Il partage la conversation de l'interface web (même fil, mêmes tâches).
  */
-export function createTelegram(hub: Hub, opts: { token: string; ownerId: number; bot?: Bot; voice?: TelegramVoice }) {
+export function createTelegram(hub: Hub, opts: { token: string; ownerId: number; bot?: Bot; voice?: TelegramVoice; now?: () => number }) {
   const { store, journal, config } = hub.deps;
   const bot = opts.bot ?? new Bot(opts.token);
   const chat = opts.ownerId; // en privé, l'id du chat est celui de l'utilisateur
@@ -88,9 +90,53 @@ export function createTelegram(hub: Hub, opts: { token: string; ownerId: number;
   const saveQuestionMessage = store.db.prepare("INSERT INTO telegram_question_messages VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET question_id = excluded.question_id");
   const findQuestionMessage = store.db.prepare("SELECT question_id FROM telegram_question_messages WHERE chat_id = ? AND message_id = ?");
 
+  /** Réponse directe à une commande : l'utilisateur est là, le réseau aussi. */
   const send = async (text: string) => {
     for (const part of splitMessage(text)) await bot.api.sendMessage(chat, part);
   };
+
+  // Tout ce que Clark envoie de lui-même passe par là : sans réseau, le message attend au lieu de se perdre.
+  const queue = createTelegramQueue(store.db, {
+    now: opts.now,
+    emit: async (p) => {
+      const markup = p.markup ? JSON.parse(p.markup) : undefined;
+      if (p.type === "video") {
+        const post = store.posts.get(Number(p.ref))!;
+        const message = await bot.api.sendVideo(chat, new InputFile(post.media_path), { caption: p.text, reply_markup: markup, supports_streaming: true });
+        savePostMessage.run(chat, message.message_id, post.id);
+        return;
+      }
+      const text = `${p.type === "message" ? lateNote(p.created_at, (opts.now ?? Date.now)()) : ""}${p.text}`;
+      const message = await bot.api.sendMessage(chat, text, markup ? { reply_markup: markup } : undefined);
+      if (p.type === "question") saveQuestionMessage.run(chat, message.message_id, Number(p.ref));
+      if (p.type === "alerte") journal.markAlerted(Number(p.ref));
+    },
+    // Décidé entre-temps dans l'interface, expiré, ou annulé par un redémarrage : le message ne servirait plus.
+    wanted: (p) => {
+      const id = Number(p.ref);
+      switch (p.type) {
+        case "accord":
+          return hub.approvalOpen(p.ref!);
+        case "question":
+          return store.questions.get(id)?.status === "pending";
+        case "mail":
+          return store.outbox.get(id)?.status === "pending";
+        case "proposition":
+          return store.initiatives.get(id)?.status === "pending";
+        case "video": {
+          const post = store.posts.get(id);
+          return post?.status === "pending" && existsSync(post.media_path);
+        }
+        case "alerte": {
+          const task = journal.get(id);
+          return task?.status === "needs_check" && !task.alerted_at;
+        }
+        default:
+          return true;
+      }
+    },
+  });
+  const push = (p: Parcel) => queue.push(p);
 
   const voice: TelegramVoice = opts.voice ?? {
     status: voiceStatus,
@@ -122,9 +168,11 @@ export function createTelegram(hub: Hub, opts: { token: string; ownerId: number;
     }
   };
 
-  const sendAlert = async (taskId: number, text: string): Promise<boolean> => {
+  const sendAlert = async (taskId: number, text: string, direct = false): Promise<boolean> => {
     try {
-      await bot.api.sendMessage(chat, text.slice(0, TELEGRAM_LIMIT), { reply_markup: checkKeyboard(taskId) });
+      const body = text.slice(0, TELEGRAM_LIMIT);
+      if (!direct) return await push({ type: "alerte", ref: String(taskId), text: body, markup: checkKeyboard(taskId) });
+      await bot.api.sendMessage(chat, body, { reply_markup: checkKeyboard(taskId) });
       return true;
     } catch (err) {
       console.error(`[clark] alerte de la tâche ${taskId} non envoyée sur Telegram :`, err);
@@ -138,23 +186,25 @@ export function createTelegram(hub: Hub, opts: { token: string; ownerId: number;
     // Seule ta conversation part sur Telegram (pas le tour de veille, qui a la sienne).
     deliver: async (m, improvement) => {
       if (m.role === "user" || m.chat_id !== OWNER_CHAT) return;
+      const notify = (m.kind ?? "system") as NotifyKind;
       if (improvement) {
         const { id, proposedAt } = improvement;
         const keyboard = new InlineKeyboard()
           .text("Lancer", `imp:launch:${id}:${proposedAt}`)
           .text("Pas maintenant", `imp:snooze:${id}:${proposedAt}`)
           .text("Ignorer", `imp:dismiss:${id}:${proposedAt}`);
-        await bot.api.sendMessage(chat, m.text, { reply_markup: keyboard });
+        await push({ type: "message", notify, text: m.text, markup: keyboard });
         return;
       }
-      await send(m.text);
+      let gone = true;
+      for (const part of splitMessage(m.text)) gone = (await push({ type: "message", notify, text: part })) && gone;
       // Le texte d'abord (il arrive tout de suite), le vocal ensuite, sans retenir le fil.
-      if (wantsVoice(m)) void sendSpoken(m.text);
+      if (gone && wantsVoice(m)) void sendSpoken(m.text);
     },
     proposeInitiative: async (i) => {
       // Refuser dit pourquoi, en un appui : le bilan des propositions en tient compte.
       const keyboard = new InlineKeyboard().text("Accepter", `ini:ok:${i.id}`).row().text("Pas utile", `ini:pu:${i.id}`).text("Pas maintenant", `ini:pm:${i.id}`).text("Déjà fait", `ini:df:${i.id}`);
-      await bot.api.sendMessage(chat, `Clark te propose : ${i.title}\n\n${i.why}${i.source ? `\n(source : ${i.source})` : ""}`, { reply_markup: keyboard });
+      await push({ type: "proposition", ref: String(i.id), notify: "proposals", text: `Clark te propose : ${i.title}\n\n${i.why}${i.source ? `\n(source : ${i.source})` : ""}`, markup: keyboard });
     },
     askMail: async (m) => {
       const head = `Clark veut envoyer ce mail :\n\nÀ : ${m.to_addr}${m.cc ? `\nCc : ${m.cc}` : ""}\nObjet : ${m.subject}\n\n`;
@@ -164,12 +214,12 @@ export function createTelegram(hub: Hub, opts: { token: string; ownerId: number;
       if (fits) keyboard.text("Envoyer", `ml:ok:${m.id}`);
       keyboard.text("Refuser", `ml:no:${m.id}`);
       const text = fits ? head + m.body : `${head}${m.body.slice(0, 1500)}\n[…]\n\nTexte trop long pour Telegram : lis-le en entier et envoie-le depuis l'interface web.`;
-      await bot.api.sendMessage(chat, text, { reply_markup: keyboard });
+      await push({ type: "mail", ref: String(m.id), notify: "approval", text, markup: keyboard });
     },
     askApproval: async (a) => {
       // « Arrêter l'agent » à côté de chaque accord : arrête la tâche, et annule ses autres accords en attente.
       const keyboard = new InlineKeyboard().text("Valider", `ok:${a.id}`).text("Refuser", `no:${a.id}`).row().text("Arrêter l'agent", `stop:${a.taskId}`);
-      await bot.api.sendMessage(chat, `Je peux ?\n\n${a.summary.slice(0, 3500)}`, { reply_markup: keyboard });
+      await push({ type: "accord", ref: a.id, notify: "approval", text: `Je peux ?\n\n${a.summary.slice(0, 3500)}`, markup: keyboard, expiresAt: a.expiresAt });
     },
     alert: (task, text) => sendAlert(task.id, text),
     askQuestion: async (q) => {
@@ -177,17 +227,19 @@ export function createTelegram(hub: Hub, opts: { token: string; ownerId: number;
       const keyboard = new InlineKeyboard();
       options.forEach((o, i) => keyboard.text(o.slice(0, 60), `qa:${q.id}:${i}`).row());
       const hint = options.length ? "Choisis une option ou réponds à ce message." : "Réponds à ce message.";
-      const message = await bot.api.sendMessage(chat, `${q.agent ?? "Clark"} te pose une question :\n\n${q.question}\n\n${hint}`, {
-        reply_markup: options.length ? keyboard : { force_reply: true, input_field_placeholder: "Ta réponse" },
+      await push({
+        type: "question",
+        ref: String(q.id),
+        notify: "approval",
+        text: `${q.agent ?? "Clark"} te pose une question :\n\n${q.question}\n\n${hint}`,
+        markup: options.length ? keyboard : { force_reply: true, input_field_placeholder: "Ta réponse" },
       });
-      saveQuestionMessage.run(chat, message.message_id, q.id);
     },
     proposePost: async (p) => {
       const tags = hashtagsOf(p).map((h) => `#${h}`).join(" ");
       const caption = `${platformName(p.platform)} à valider : ${p.title}\n\n${p.caption}${tags ? `\n${tags}` : ""}\n\nPour une retouche, réponds à ce message.`;
       const keyboard = new InlineKeyboard().text("Valider", `sp:ok:${p.id}`).text("Jeter", `sp:no:${p.id}`);
-      const message = await bot.api.sendVideo(chat, new InputFile(p.media_path), { caption: caption.slice(0, 1000), reply_markup: keyboard, supports_streaming: true });
-      savePostMessage.run(chat, message.message_id, p.id);
+      await push({ type: "video", ref: String(p.id), notify: "approval", text: caption.slice(0, 1000), markup: keyboard });
     },
     typing: () => void bot.api.sendChatAction(chat, "typing").catch(() => {}),
   });
@@ -235,7 +287,7 @@ export function createTelegram(hub: Hub, opts: { token: string; ownerId: number;
       return;
     }
     for (const task of open) {
-      const ok = await sendAlert(task.id, task.result ?? checkAlertText(task, uncertainSteps(journal.steps(task.id))));
+      const ok = await sendAlert(task.id, task.result ?? checkAlertText(task, uncertainSteps(journal.steps(task.id))), true);
       if (ok) journal.markAlerted(task.id);
     }
     for (const task of running) {

@@ -832,6 +832,11 @@ export class DevStore {
     return this.db.prepare("SELECT * FROM dev_tasks WHERE title_auto = 0 ORDER BY id DESC LIMIT ?").all(limit) as DevTask[];
   }
 
+  /** Les tâches dont la copie sert encore : en cours, à relire, ou arrêtées en échec (« Reprendre » repart de leur copie). */
+  withCopy(): DevTask[] {
+    return this.db.prepare("SELECT * FROM dev_tasks WHERE status NOT IN ('accepted','discarded') ORDER BY id").all() as DevTask[];
+  }
+
   open(): DevTask[] {
     return this.db.prepare("SELECT * FROM dev_tasks WHERE status IN ('waiting','preparing','working','review') ORDER BY id").all() as DevTask[];
   }

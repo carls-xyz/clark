@@ -5,11 +5,16 @@ function renderChrome() {
   const engine = clark.engine;
   const notices = [];
   if (clark.demo) notices.push(`<p class="notice"><strong>Démo.</strong> Faux agent et données fictives : rien n'est réellement lu, écrit ni envoyé.</p>`);
-  if (engine.problem) {
+  const relief = clark.relief ? { claude: "Claude", codex: "Codex" }[clark.relief] : null;
+  if (engine.problem && relief) {
+    notices.push(
+      `<div class="notice warn"><strong>${engine.name === "codex" ? "Codex" : "Claude"} est déconnecté.</strong> ${relief} prend le relais en attendant. Reconnecte-le dans <a href="#reglages/moteurs">Réglages › Moteurs</a>.</div>`,
+    );
+  } else if (engine.problem) {
     // La commande éventuelle est isolée dans un bloc copiable.
     const [lead, command] = engine.problem.split(/ : (?=(?:CODEX_HOME|CLAUDE_CONFIG_DIR)=)/);
     notices.push(
-      `<div class="notice warn"><strong>Clark ne peut pas répondre.</strong> ${esc(lead)}${command ? ` :<pre class="notice-cmd">${esc(command)}</pre>Puis relance <code>npm start</code>.` : ""}</div>`,
+      `<div class="notice warn"><strong>Clark ne peut pas répondre.</strong> ${esc(lead)}${command ? ` :<pre class="notice-cmd">${esc(command)}</pre>Ou connecte-le par le bouton de <a href="#reglages/moteurs">Réglages › Moteurs</a>.` : ""}</div>`,
     );
   }
   $("#notices").innerHTML = notices.join("");

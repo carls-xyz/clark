@@ -128,7 +128,7 @@ async function launchNow(hub: Hub, a: Automation, runId: number, release: () => 
   const calendar = a.thread === "calendar";
   const chatId = own ? automationChat(a) : OWNER_CHAT;
   let taskId: number | null = null;
-  const done = hub.enqueue(chatId, a.prompt, a.kind === "team" ? TEAM_LABEL : "chat", `automation:${a.name}`, {
+  const first = hub.enqueue(chatId, a.prompt, a.kind === "team" ? TEAM_LABEL : "chat", `automation:${a.name}`, {
     onCreated: (id) => {
       taskId = id;
       runs.recordTask(a.id, id);
@@ -138,6 +138,15 @@ async function launchNow(hub: Hub, a: Automation, runId: number, release: () => 
     ...(engine ? { engine } : {}),
     ...(engine && a.model ? { model: a.model } : {}),
     ...(engine && a.effort ? { effort: a.effort } : {}),
+  });
+  // Moteur tombé en route : la même demande repart sur l'autre. C'est elle qui compte, pas la première.
+  const done = first.then(async () => {
+    const relay = taskId ? hub.reliefOfTask(taskId) : null;
+    if (!relay) return;
+    taskId = relay.id;
+    runs.recordTask(a.id, relay.id);
+    runs.updateRun(runId, { task_id: relay.id });
+    await relay.done;
   });
   // La routine suivante démarre quand celle-ci a fini (ou au bout du délai).
   void done.then(release, release);

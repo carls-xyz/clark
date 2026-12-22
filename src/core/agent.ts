@@ -3,7 +3,7 @@ import { BUDGET_TIMEOUT_MS, BUDGET_TOOL, missionGuard } from "./mission-budget.t
 import { draftPart } from "./drafts.ts";
 import { extname } from "node:path";
 import { query, type EffortLevel, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { reportClaudeLimit } from "../engines/claude-probe.ts";
+import { reportClaudeAuthLost, reportClaudeLimit } from "../engines/claude-probe.ts";
 import { claudeMcpConfig } from "../mcp/servers.ts";
 import { refreshOAuthTokens } from "../mcp/oauth.ts";
 import { claudeSandbox, sharedReadPaths } from "../engines/sandbox.ts";
@@ -16,7 +16,7 @@ import { describeStep, uncertainSteps, type TaskJournal, type TaskStatus } from 
 import { buildSystemPrompt } from "./prompt.ts";
 import { onStop, wasStopped } from "./stops.ts";
 import { onSteer } from "./steer.ts";
-import { CLAUDE_LOGIN_COMMAND, claudeAuth, claudeEnv } from "../engines/claude-auth.ts";
+import { CLAUDE_LOGIN_COMMAND, claudeAuth, claudeEnv, isAuthLost } from "../engines/claude-auth.ts";
 
 export type RunResult = { text: string; costUsd: number; status: TaskStatus };
 
@@ -149,11 +149,11 @@ export async function executeTask(
   // Accès à Claude : clé API, ou ton abonnement Claude connecté par le flux officiel.
   const subscription = !config.hasApiKey && claudeAuth().mode === "subscription";
   if (!config.hasApiKey && !subscription) {
-    const text = `Il me manque un accès à Claude. Connecte ton compte Claude une fois, dans un terminal :
+    const text = `Il me manque un accès à Claude. Connecte ton compte Claude dans Réglages › Moteurs, ou dans un terminal :
 
 \`${CLAUDE_LOGIN_COMMAND}\`
 
-puis redémarre-moi. (Ou ajoute ANTHROPIC_API_KEY dans .env pour passer par l'API.)`;
+(Ou ajoute ANTHROPIC_API_KEY dans .env pour passer par l'API.)`;
     journal.finish(taskId, "failed", text, 0, opts.attempt);
     return { text, costUsd: 0, status: "failed" };
   }
@@ -187,7 +187,7 @@ ${spent.toFixed(2)} $ dépensés ce mois (plafond ${perMonth} $, Réglages › D
     }
   }
   journal.setStatus(taskId, "running");
-  journal.setAccess(taskId, opts.access === "read" ? "read" : "write");
+  journal.setAccess(taskId, opts.access ?? "write");
   // Budget de tours de la mission (délégation, tâche de code) : au-delà, pause jusqu'à ton accord.
   const guard = missionGuard(store.db, taskId, opts.approve);
 
@@ -273,6 +273,7 @@ ${spent.toFixed(2)} $ dépensés ce mois (plafond ${perMonth} $, Réglages › D
             text = msg.result;
           } else if (msg.subtype === "success") {
             text = `Erreur de l'API : ${msg.result}`;
+            if (isAuthLost(msg.result)) reportClaudeAuthLost();
           } else {
             text = stopReason(msg.subtype);
           }
@@ -335,6 +336,8 @@ ${spent.toFixed(2)} $ dépensés ce mois (plafond ${perMonth} $, Réglages › D
         return failMidRun(journal, taskId, again, opts.attempt);
       }
     }
+    // Avant de rendre la main : le hub sait alors que Claude est hors service et peut passer le relais.
+    if (isAuthLost(err instanceof Error ? err.message : String(err))) reportClaudeAuthLost();
     return failMidRun(journal, taskId, err, opts.attempt);
   }
 }
@@ -355,7 +358,9 @@ export function failMidRun(journal: TaskJournal, taskId: number, err: unknown, a
   // Erreur de l'abonnement Claude, en clair plutôt que le message brut de l'API.
   const reason = /usage credits required for 1m context/i.test(raw)
     ? "la conversation est devenue trop longue pour ton abonnement Claude (le mode « 1M » demande des crédits payants) ; je repars d'un fil résumé"
-    : raw;
+    : isAuthLost(raw) && journal.get(taskId)?.engine !== "codex"
+      ? "ma connexion à Claude a expiré : reconnecte-la dans Réglages › Moteurs"
+      : raw;
   console.error(`[clark] tâche ${taskId} interrompue :`, err);
   journal.setEndReason(taskId, "error", attempt);
   const uncertain = uncertainSteps(journal.steps(taskId));

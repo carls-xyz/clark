@@ -69,7 +69,52 @@ export function checkClaudeAuth(hasApiKey: boolean, run: typeof execFileSync = e
   }
 }
 
-/** État relevé au démarrage de Clark (la vérification lance un processus : on ne la refait pas à chaque tâche). */
+/** Ce que répond Claude Code quand la connexion ne vaut plus rien (session expirée, jeton refusé). Lu sur une erreur, jamais sur une réponse. */
+const AUTH_LOST = /failed to authenticate|oauth (?:session|token) (?:has )?expired|invalid authentication credentials|authentication_error|please run \/login/i;
+export const isAuthLost = (error: string) => AUTH_LOST.test(error);
+
+/** Accès dont l'usage n'est pas lisible (clé API) : au bout de ce délai, une session signalée expirée est réessayée. */
+export const EXPIRED_RETRY_MS = 6 * 3600_000;
+
+/** Problème affiché quand la session a expiré : `claude auth status` se dit encore connecté, mais tout échoue. */
+export const SESSION_EXPIRED = "session expirée";
+
+/**
+ * La connexion de Clark à Claude, suivie pendant qu'il tourne :
+ * - une relecture qui n'aboutit pas (Mac chargé, commande trop lente) ne fait pas croire à une déconnexion ;
+ * - une session expirée, vue sur l'erreur d'une tâche, reste signalée jusqu'à la preuve du contraire
+ *   (usage du forfait relu, ou connexion refaite), car `claude auth status` ne la voit pas.
+ */
+export function createClaudeLink(start: ClaudeAuth, now: () => number = Date.now) {
+  let auth = start;
+  let expiredAt: number | null = null;
+  let usageSeen = false;
+  return {
+    current: (): ClaudeAuth => (expiredAt !== null ? { mode: "none", plan: auth.plan, problem: SESSION_EXPIRED } : auth),
+    reread(next: ClaudeAuth) {
+      const unsure = next.mode === "none" && next.problem !== "not_logged_in";
+      if (unsure && auth.mode !== "none") return;
+      auth = next;
+      // Vraiment déconnecté : la prochaine connexion repart de zéro.
+      if (next.mode === "none") expiredAt = null;
+    },
+    /** Une tâche vient d'échouer sur la connexion. */
+    lost() {
+      if (auth.mode !== "none") expiredAt ??= now();
+    },
+    /** L'usage du forfait vient d'être relu, ou pas. Un accès qui ne le donne jamais est réessayé après EXPIRED_RETRY_MS. */
+    usage(read: boolean) {
+      if (read) usageSeen = true;
+      if (read || (!usageSeen && expiredAt !== null && now() - expiredAt >= EXPIRED_RETRY_MS)) expiredAt = null;
+    },
+    /** Tu viens de te reconnecter. */
+    reconnected() {
+      expiredAt = null;
+    },
+  };
+}
+
+/** Dernier état relevé (la vérification lance un processus : on ne la refait pas à chaque tâche). */
 let current: ClaudeAuth = { mode: "none", plan: null, problem: "not_checked" };
 export const setClaudeAuth = (a: ClaudeAuth) => void (current = a);
 export const claudeAuth = () => current;

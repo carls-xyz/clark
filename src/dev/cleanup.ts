@@ -6,10 +6,11 @@ import { SHARED_DIRS } from "./project-setup.ts";
 import { worktreesDir } from "./runner.ts";
 
 /**
- * Nettoyage des copies oubliées (idée reprise d'Orca, MIT) : une copie qui n'appartient plus à
- * aucune tâche ouverte (réunion ratée, coupure en pleine création, ancien aperçu…) occupe du
- * disque pour rien. Elle est retirée, sauf si elle contient des fichiers ignorés par git qu'on
- * ne saurait pas refaire (hors dépendances partagées) : alors on la garde et on le dit.
+ * Nettoyage des copies oubliées (idée reprise d'Orca, MIT) : une copie qui n'appartient plus à aucune
+ * tâche à finir (réunion ratée, coupure en pleine création, ancien aperçu…) occupe du disque pour rien.
+ * Elle est retirée, sauf si elle contient des fichiers ignorés par git qu'on ne saurait pas refaire
+ * (hors dépendances partagées) : alors on la garde et on le dit. Une tâche en échec n'est pas finie :
+ * « Reprendre » repart de sa copie, elle reste donc jusqu'à ce que tu l'acceptes ou la jettes.
  */
 const MIN_AGE_MS = 60 * 60_000;
 
@@ -29,7 +30,7 @@ export async function sweepWorktrees(hub: Hub, now = Date.now()): Promise<{ remo
   const kept: { dir: string; files: string[] }[] = [];
   if (!existsSync(root)) return { removed, kept };
   const inUse = new Set<string>([
-    ...store.dev.open().map((t) => t.worktree),
+    ...store.dev.withCopy().map((t) => t.worktree),
     ...store.dev.groups(200).map((g) => g.plan_worktree).filter((x): x is string => Boolean(x)),
   ]);
   const projects = store.dev.projects();

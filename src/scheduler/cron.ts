@@ -1,4 +1,4 @@
-import type { Config } from "../config.ts";
+import type { Config, EngineName } from "../config.ts";
 import { dueSlot, localParts, type Automation, type Automations } from "./automations.ts";
 import type { Store } from "../memory/store.ts";
 
@@ -15,6 +15,8 @@ Si Google n'est pas connecté, dis-le en une ligne et n'invente rien. S'il n'y a
  */
 export const BRIEF_CHAT = 7_000_000;
 export const BRIEF_LABEL = "brief";
+/** Mac endormi ou moteur déconnecté à l'heure du brief : il part encore pendant tant d'heures. */
+export const BRIEF_CATCH_UP_HOURS = 4;
 
 /**
  * Proactivité, version MVP : un tour d'horloge par minute, et le brief du matin
@@ -28,12 +30,15 @@ type Enqueue = (chatId: number, prompt: string, label: string, source?: string, 
  * d'être lancée : jamais deux fois, même si Clark s'arrête juste après.
  */
 export type Launch = (a: Automation, slot: string) => unknown;
+/** Un moteur (celui demandé, sinon le principal) ou son remplaçant peut-il travailler maintenant ? */
+export type EngineReady = (engine?: EngineName) => boolean;
 
-export function runDueAutomations(automations: Automations, launch: Launch, now = new Date()): number {
+export function runDueAutomations(automations: Automations, launch: Launch, now = new Date(), ready: EngineReady = () => true): number {
   let launched = 0;
   for (const a of automations.list()) {
     const slot = dueSlot(a, now);
-    if (!slot || !automations.claimSlot(a.id, slot)) continue;
+    // Aucun moteur : l'occurrence n'est pas réservée, elle part dès qu'il revient (dans son délai de rattrapage).
+    if (!slot || !ready(a.engine === "claude" || a.engine === "codex" ? a.engine : undefined) || !automations.claimSlot(a.id, slot)) continue;
     launched++;
     void launch(a, slot);
   }
@@ -44,16 +49,20 @@ export function runDueAutomations(automations: Automations, launch: Launch, now 
  * Proactivité : un tour d'horloge par minute. Le brief du matin à l'heure choisie
  * (une fois par jour, même après un redémarrage) et les automatisations planifiées.
  */
-export function startScheduler(deps: { config: Config; store: Store; enqueue: Enqueue; automations?: Automations; launch?: Launch }) {
+export function startScheduler(deps: { config: Config; store: Store; enqueue: Enqueue; automations?: Automations; launch?: Launch; ready?: EngineReady; now?: () => Date }) {
   const { config, store, enqueue, automations, launch } = deps;
+  const ready = deps.ready ?? (() => true);
+  const now = deps.now ?? (() => new Date());
 
   const tick = () => {
-    if (automations && launch) runDueAutomations(automations, launch);
+    if (automations && launch) runDueAutomations(automations, launch, now(), ready);
     if (config.briefHour === null) return;
     // L'heure locale par localParts : « toLocaleString(fr-FR, hour) » rend « 11 » ou « 11 h » selon les données
     // de langue du système (« 11 h » sous Linux), et Number(« 11 h ») ne vaut rien : le brief ne partait jamais.
-    const hour = localParts(new Date()).hour;
-    if (hour !== config.briefHour || store.ranToday(BRIEF_LABEL)) return;
+    const late = localParts(now()).hour - config.briefHour;
+    if (late < 0 || late >= BRIEF_CATCH_UP_HOURS || store.ranToday(BRIEF_LABEL)) return;
+    // Aucun moteur : le brief n'est pas compté comme fait, il part dès qu'il y en a un.
+    if (!ready()) return;
     // Marque le brief tout de suite pour ne pas le relancer à la minute suivante.
     store.addSpend(0, BRIEF_LABEL);
     void enqueue(BRIEF_CHAT, BRIEF_PROMPT, BRIEF_LABEL);

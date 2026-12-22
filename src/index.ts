@@ -1,6 +1,6 @@
 import { startCarnet } from "./scheduler/carnet.ts";
 import { runShutdown } from "./core/shutdown.ts";
-import { installLogRedaction } from "./core/redact.ts";
+import { installLogRedaction, logFatalErrors } from "./core/redact.ts";
 import { launchAutomation } from "./scheduler/automation-run.ts";
 import { startPrWatch } from "./dev/pr.ts";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -10,14 +10,14 @@ import { executeTask } from "./core/agent.ts";
 import { createHub, OWNER_CHAT } from "./core/hub.ts";
 import { wasStopped } from "./core/stops.ts";
 import { createCodexEngine, LOGIN_COMMAND, loginCodexWithKey, refreshCodexState } from "./engines/codex.ts";
-import { checkClaudeAuth, CLAUDE_LOGIN_COMMAND, setClaudeAuth } from "./engines/claude-auth.ts";
-import { onClaudeLimit, probeClaude } from "./engines/claude-probe.ts";
+import { checkClaudeAuth, CLAUDE_LOGIN_COMMAND, createClaudeLink, SESSION_EXPIRED, setClaudeAuth } from "./engines/claude-auth.ts";
+import { onClaudeAuthLost, onClaudeLimit, probeClaude } from "./engines/claude-probe.ts";
 import { canRestart, createLogins, RESTART_EXIT_CODE } from "./engines/login.ts";
 import { startAutonomy } from "./core/autonomy.ts";
 import { startMemoryMaintenance } from "./memory/maintenance.ts";
 import { startReminders } from "./core/reminders.ts";
 import { startDelegations } from "./core/delegation-runner.ts";
-import { BackupStatusStore, startBackups } from "./core/backup.ts";
+import { backupRunning, BackupStatusStore, startBackups } from "./core/backup.ts";
 import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { Terminal } from "./terminal/terminal.ts";
@@ -31,6 +31,7 @@ import { startTopics, topicsOf } from "./obsidian/topics.ts";
 import { startWorktreeSweep } from "./dev/cleanup.ts";
 import type { Quota } from "./engines/quota.ts";
 import { createTelegram } from "./gateway/telegram.ts";
+import { listenTelegram } from "./gateway/telegram-poll.ts";
 import { defaultDriver, extensionBridge } from "./browser/extension.ts";
 import { BrowserService, setBrowser } from "./browser/service.ts";
 import { MacMessages } from "./imessage/backend.ts";
@@ -66,6 +67,7 @@ import { projectsDir } from "./core/projects-dir.ts";
 
 // Le journal ne garde jamais un secret en clair (jeton Telegram dans une erreur réseau, clé d'API…).
 installLogRedaction();
+logFatalErrors();
 
 // La base d'abord : les réglages choisis dans l'interface passent devant .env.
 const store = new Store(paths.db);
@@ -102,16 +104,26 @@ if (config.engineAuto) config.engine = claude.mode !== "none" ? "claude" : codex
 // Mac de 8 Go : Codex ni connecté ni demandé par un rôle → son processus ne reste pas en mémoire.
 // (Il se relancerait tout seul au premier usage.)
 if (!codexStatus.ready && config.engine !== "codex" && !Object.values(config.roleEngines).includes("codex")) codex.close();
-// Claude n'est disponible qu'avec une clé API ; sinon les rôles qui le demandent prennent le moteur principal.
-const executors = { ...(claude.mode !== "none" ? { claude: executeTask } : {}), codex: codex.execute };
+// Les deux moteurs sont toujours branchés : le hub écarte celui qui est déconnecté, et le reprend dès qu'il revient.
+const executors = { claude: executeTask, codex: codex.execute };
+// La connexion à Claude, suivie pendant que Clark tourne (session expirée, reconnexion).
+const claudeLink = createClaudeLink(claude);
+const publishClaude = () => {
+  const auth = claudeLink.current();
+  setClaudeAuth(auth);
+  const account = auth.mode === "api" ? "clé API" : auth.plan ?? (auth.mode === "subscription" ? "abonnement Claude" : null);
+  const why = auth.problem === SESSION_EXPIRED ? SESSION_EXPIRED : "pas connecté";
+  hub.setConnection("claude", { ready: auth.mode !== "none", account, problem: auth.mode !== "none" ? null : `${why}. Lance une fois : ${CLAUDE_LOGIN_COMMAND}` });
+  return auth;
+};
 /** Claude : modèles proposés et usage du forfait, lus sans envoyer de message. */
 const refreshClaude = async (): Promise<Quota | null> => {
-  const auth = checkClaudeAuth(config.hasApiKey);
-  const account = auth.mode === "api" ? "clé API" : auth.plan ?? (auth.mode === "subscription" ? "abonnement Claude" : null);
-  const problem = auth.mode !== "none" ? null : `pas connecté. Lance une fois : ${CLAUDE_LOGIN_COMMAND}`;
-  hub.setConnection("claude", { ready: auth.mode !== "none", account, problem });
+  claudeLink.reread(checkClaudeAuth(config.hasApiKey));
+  publishClaude();
   try {
     const r = await probeClaude();
+    claudeLink.usage(r.quota !== null);
+    const auth = publishClaude();
     hub.setCatalog("claude", { models: r.models, readAt: Date.now() });
     if (auth.mode === "subscription") hub.setQuota(r.quota, "claude");
     return r.quota;
@@ -133,7 +145,7 @@ const hub = createHub(
     execute: config.engine === "codex" ? codex.execute : executeTask,
     executors,
     // Quota du moteur principal du moment (il peut changer à chaud).
-    refreshQuota: async () => (config.engine === "codex" ? codex.quota() : claude.mode === "subscription" ? refreshClaude() : null),
+    refreshQuota: async () => (config.engine === "codex" ? codex.quota() : claudeLink.current().mode === "subscription" ? refreshClaude() : null),
     refreshEngines,
     // Vérification de fin de tâche : un petit modèle Claude, si Claude est disponible.
     ...(claude.mode !== "none" ? { judge: claudeJudge, titler: claudeJudge } : {}),
@@ -145,6 +157,11 @@ onClaudeLimit((info) => {
   if (info.status !== "rejected") return;
   hub.markLimitReached("claude", info.resetsAt ? info.resetsAt * (info.resetsAt > 1e12 ? 1 : 1000) : null);
   void refreshClaude().catch(() => {});
+});
+// Session expirée, vue sur l'erreur d'une tâche : signalée tout de suite (alerte, moteur de secours), sans attendre la relecture.
+onClaudeAuthLost(() => {
+  claudeLink.lost();
+  publishClaude();
 });
 // Le navigateur de Clark : un seul, tenu ici, pour les deux moteurs (Codex passe par l'adresse interne).
 const browser = new BrowserService({
@@ -183,7 +200,7 @@ plugins.onChange(() => hub.touch());
 const notifyStore = new NotifyStore(store.db);
 setNotifyStore(notifyStore);
 startQuietDigest((text) => void hub.post(OWNER_CHAT, text, "system", "digest"));
-startAwake(() => journal.unfinished().some((t) => t.status === "running"));
+startAwake(() => backupRunning() || journal.unfinished().some((t) => t.status === "running"));
 // Mode design : l'aperçu des copies, sur son propre port (une autre origine que l'interface).
 // L'aperçu, cadré par l'interface : locale, ou ouverte depuis le téléphone (CLARK_WEB_HOSTS) ; publié
 // par Tailscale sur sa propre adresse si CLARK_PREVIEW_HOST est réglé (voir docs/GUIDE.md, Dev).
@@ -193,12 +210,13 @@ const previewReady = await preview.listen().then(
   () => true,
   (err) => (console.warn("[clark] aperçu (mode design) indisponible :", err instanceof Error ? err.message : err), false),
 );
-// Connexion d'un moteur par un bouton : la commande officielle, lancée par Clark. Un moteur
-// connecté après le démarrage ne sert qu'au redémarrage suivant (moteurs choisis au lancement).
+// Connexion d'un moteur par un bouton : la commande officielle, lancée par Clark. Un moteur connecté après
+// le démarrage sert tout de suite aux demandes ; le journal, les titres et le juge attendent le redémarrage suivant.
 const readyAtStart = { claude: claude.mode !== "none", codex: Boolean(codexStatus?.ready) };
 const logins = createLogins({
   onChange: () => hub.touch(),
-  onDone: async () => {
+  onDone: async (engine) => {
+    if (engine === "claude") claudeLink.reconnected();
     await refreshEngines();
     hub.touch();
   },
@@ -432,7 +450,7 @@ if (cutRuns.length)
     "system",
     "system",
   );
-const stopAutomations = startScheduler({ config, store, enqueue: hub.enqueue, automations: store.automations, launch: (a, slot) => launchAutomation(hub, a, { slot }) });
+const stopAutomations = startScheduler({ config, store, enqueue: hub.enqueue, automations: store.automations, launch: (a, slot) => launchAutomation(hub, a, { slot }), ready: (engine) => hub.canWork(engine) });
 // Tour de veille : propositions proactives, de jour, quand un moteur est connecté.
 const stopHeartbeat = startHeartbeat(hub);
 const stopIdeasTour = startIdeasTour(hub);
@@ -493,5 +511,4 @@ for (const r of hub.roleEngines().filter((r) => r.special)) {
   console.log(`[clark] moteur du rôle ${r.role} : ${r.actual}${r.actual !== r.wanted ? ` (demandé : ${r.wanted}, indisponible)` : ""}`);
 }
 
-// Les messages envoyés sur Telegram pendant que Clark était éteint sont traités, pas jetés.
-if (bot) await bot.start({ drop_pending_updates: false });
+if (bot) await listenTelegram(bot, { stopping: () => stopping });

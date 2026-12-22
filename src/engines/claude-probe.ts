@@ -54,6 +54,15 @@ export function reportClaudeLimit(info: { status: string; resetsAt?: number }) {
   limitListener(info);
 }
 
+/** Une tâche vient d'échouer parce que la connexion à Claude ne vaut plus rien (session expirée). */
+let authLostListener: () => void = () => {};
+export function onClaudeAuthLost(fn: typeof authLostListener) {
+  authLostListener = fn;
+}
+export function reportClaudeAuthLost() {
+  authLostListener();
+}
+
 const withTimeout = <T>(p: Promise<T>, ms: number, what: string) =>
   Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${what} : pas de réponse en ${ms / 1000} s`)), ms).unref())]);
 

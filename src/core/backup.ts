@@ -221,24 +221,39 @@ export function resticEnv(cfg: RemoteConfig, env: NodeJS.ProcessEnv = process.en
   return out;
 }
 
+/**
+ * Un restic tué en route (délai dépassé, Mac en veille) laisse son verrou : tout ce qui suit est refusé
+ * (« dépôt verrouillé »), nuit après nuit. « restic unlock » ne retire que les verrous morts (processus disparu,
+ * ou plus de 30 min sans signe de vie) : un envoi en cours, même depuis une autre machine, garde le sien.
+ * Un échec ici se tait : l'opération suivante dira la vraie cause.
+ */
+const dropDeadLocks = (run: ResticRun, env: NodeJS.ProcessEnv) => run(["unlock", "--quiet"], env).catch(() => "");
+
 export const BUNDLE_DIR = (root: string) => join(root, "data", "backups", "lot");
 
 /**
  * Sauvegarde distante : copie préparée (dans un dossier fixe : restic regroupe par chemin), envoi, rétention ;
  * les données en trop ne sont supprimées que le dimanche (prune, le plus coûteux). Renvoie le nombre de sauvegardes.
+ * Une fois l'envoi réussi, tes données sont à l'abri : un rangement raté ensuite est signalé par `warn`, pas levé.
  */
-export async function remoteBackup(opts: { root: string; db: DatabaseSync; cfg: RemoteConfig; run?: ResticRun; env?: NodeJS.ProcessEnv; commit?: string | null; now?: Date }): Promise<number | null> {
+export async function remoteBackup(opts: { root: string; db: DatabaseSync; cfg: RemoteConfig; run?: ResticRun; env?: NodeJS.ProcessEnv; commit?: string | null; now?: Date; warn?: (why: string) => void }): Promise<number | null> {
   const run = opts.run ?? realRestic;
   const env = resticEnv(opts.cfg, opts.env);
   const out = BUNDLE_DIR(opts.root);
   const now = opts.now ?? new Date();
   try {
     prepareBundle({ root: opts.root, db: opts.db, out, google: (opts.env ?? process.env).CLARK_BACKUP_GOOGLE?.trim().toLowerCase() !== "off", commit: opts.commit, now });
+    await dropDeadLocks(run, env);
     await run(["backup", out, "--tag", "clark", "--host", hostname(), "--quiet"], env);
-    const sunday = localParts(now).weekday === 7;
-    await run(["forget", "--tag", "clark", "--group-by", "host,tags", ...RETENTION, ...(sunday ? ["--prune"] : []), "--quiet"], env);
-    const list = JSON.parse(await run(["snapshots", "--tag", "clark", "--json"], env)) as unknown[];
-    return Array.isArray(list) ? list.length : null;
+    try {
+      const sunday = localParts(now).weekday === 7;
+      await run(["forget", "--tag", "clark", "--group-by", "host,tags", ...RETENTION, ...(sunday ? ["--prune"] : []), "--quiet"], env);
+      const list = JSON.parse(await run(["snapshots", "--tag", "clark", "--json"], env)) as unknown[];
+      return Array.isArray(list) ? list.length : null;
+    } catch (err) {
+      opts.warn?.(err instanceof Error ? err.message : String(err));
+      return null;
+    }
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
@@ -265,6 +280,7 @@ export async function drill(opts: { backupDir: string; cfg: RemoteConfig | null;
   try {
     if (opts.cfg) {
       const run = opts.run ?? realRestic;
+      await dropDeadLocks(run, resticEnv(opts.cfg, opts.env));
       await run(["check", "--quiet"], resticEnv(opts.cfg, opts.env));
       const dir = await remoteFetch({ cfg: opts.cfg, snapshot: "latest", target: tmp, run, env: opts.env });
       const bad = verifyBundle(dir);
@@ -337,6 +353,11 @@ function slotStart(day: string): Date {
   }
   return new Date(`${day}T02:${REMOTE_MINUTE}:00Z`);
 }
+
+let remoteWork = false;
+/** Un envoi ou un exercice de restauration est en cours : le Mac ne doit pas s'endormir dessus. */
+export const backupRunning = () => remoteWork;
+
 export function startBackups(db: DatabaseSync, dir: string, opts: { root?: string; status?: BackupStatusStore; run?: ResticRun; commit?: () => string | null; now?: () => Date } = {}): () => void {
   const now = opts.now ?? (() => new Date());
   const status = opts.status;
@@ -371,14 +392,18 @@ export function startBackups(db: DatabaseSync, dir: string, opts: { root?: strin
           status.set({ remote: { at: now().toISOString(), ok: false, detail: cfg.error, snapshots: null } });
           console.warn(`[clark] sauvegarde distante : ${cfg.error}`);
         } else {
+          remoteWork = true;
           try {
-            const n = await remoteBackup({ root: opts.root, db, cfg, run: opts.run, commit: opts.commit?.() ?? null, now: now() });
-            status.set({ remote: { at: now().toISOString(), ok: true, detail: null, snapshots: n } });
-            console.log(`[clark] sauvegarde distante faite (${n ?? "?"} gardées)`);
+            let left: string | null = null;
+            const n = await remoteBackup({ root: opts.root, db, cfg, run: opts.run, commit: opts.commit?.() ?? null, now: now(), warn: (why) => (left = why) });
+            status.set({ remote: { at: now().toISOString(), ok: true, detail: left, snapshots: n ?? status.get().remote?.snapshots ?? null } });
+            console.log(`[clark] sauvegarde distante faite (${n ?? "?"} gardées)${left ? ` ; rangement des anciennes raté : ${left}` : ""}`);
           } catch (err) {
             const why = err instanceof Error ? err.message : String(err);
             status.set({ remote: { at: now().toISOString(), ok: false, detail: why, snapshots: status.get().remote?.snapshots ?? null } });
             console.warn(`[clark] sauvegarde distante impossible : ${why}`);
+          } finally {
+            remoteWork = false;
           }
         }
       }
@@ -386,12 +411,14 @@ export function startBackups(db: DatabaseSync, dir: string, opts: { root?: strin
       if (status && day !== null && p.weekday === day && p.hour === DRILL_HOUR && drillDone !== p.date) {
         drillDone = p.date;
         const c = remoteConfig();
+        remoteWork = true;
         const r = await drill({ backupDir: dir, cfg: c && !("error" in c) ? c : null, run: opts.run, now: now() });
         status.set({ drill: r });
         console.log(r.ok ? `[clark] exercice de restauration réussi (${r.source})` : `[clark] exercice de restauration en échec (${r.source}) : ${r.detail}`);
       }
     } finally {
       busy = false;
+      remoteWork = false;
     }
   };
   const timer = setInterval(() => void tick(), 10 * 60_000);

@@ -130,7 +130,7 @@ function renderLogin(e) {
   const terminal = cmd ? `<details class="engine-terminal"><summary>Ou dans un terminal</summary><code class="engine-cmd">${esc(cmd)}</code></details>` : "";
   if (e.ready && e.restartNeeded) {
     return `<div class="engine-login" data-engine-login-box>
-      <p>Connecté. Clark s'en servira après un redémarrage.</p>
+      <p>${e.name === "claude" ? "Connecté : Clark s'en sert déjà. Un redémarrage remet aussi en route le journal du soir, les titres et la vérification des réponses." : "Connecté. Clark s'en servira après un redémarrage."}</p>
       ${e.canRestart ? `<div class="card-actions"><button type="button" class="btn primary" data-restart>Redémarrer Clark</button></div>` : `<p class="quiet">Redémarre Clark : <code>scripts/service.sh restart</code></p>`}
     </div>`;
   }
