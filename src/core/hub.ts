@@ -419,15 +419,27 @@ export function createHub(
    */
   const followUps = new Map<number, { root: number; next: number; checks: number }>();
   const afterTurn = async (task: Task, result: RunResult) => {
-    // Quota atteint pendant le tour : la même demande repart une fois sur l'autre moteur.
-    if (result.status === "failed" && task.label === "chat" && task.parent_id === null && !backupRuns.has(task.id) && task.engine && limited(task.engine as EngineName)) {
-      const backup = backupOf(task.engine as EngineName);
+    // Quota atteint ou session expirée pendant le tour : la même demande repart une fois sur l'autre moteur.
+    if (result.status === "failed" && (task.label === "chat" || task.label === "brief") && task.parent_id === null && !backupRuns.has(task.id) && task.engine) {
+      const from = task.engine as EngineName;
+      // Session expirée : on ne recommence du début que si rien n'a encore été écrit ni envoyé.
+      const redo = limited(from) || (away(from) && !journal.steps(task.id).some((s) => s.effect !== "read"));
+      const backup = redo ? backupOf(from) : null;
       if (backup) {
-        void enqueue(task.chat_id, task.prompt, "chat", "secours", {
+        let relay = 0;
+        const done = enqueue(task.chat_id, task.prompt, task.label, "secours", {
           engine: backup,
-          onCreated: (id) => backupRuns.add(id),
-          display: `Quota ${ENGINE_LABEL[task.engine as EngineName]} atteint en cours de route : je reprends ta demande sur ${ENGINE_LABEL[backup]}.`,
+          // Mêmes droits sur l'autre moteur : une tâche en lecture seule le reste.
+          ...accessOf(task),
+          onCreated: (id) => {
+            relay = id;
+            backupRuns.add(id);
+          },
+          display: limited(from)
+            ? `Quota ${ENGINE_LABEL[from]} atteint en cours de route : je reprends ta demande sur ${ENGINE_LABEL[backup]}.`
+            : `${ENGINE_LABEL[from]} s'est déconnecté : je reprends ta demande sur ${ENGINE_LABEL[backup]}.`,
         });
+        reliefRuns.set(task.id, { id: relay, done });
         return;
       }
     }
@@ -472,7 +484,7 @@ export function createHub(
     });
   };
 
-  // Moteur de secours (idée reprise d'OpenBot) : quota à jour atteint → l'autre moteur, s'il est connecté.
+  // Moteur de secours (idée reprise d'OpenBot) : quota à jour atteint, ou moteur déconnecté → l'autre, s'il est connecté.
   const ENGINE_LABEL: Record<EngineName, string> = { claude: "Claude", codex: "Codex" };
   const limited = (name: EngineName) => {
     const q = quotas[name];
@@ -482,9 +494,22 @@ export function createHub(
   const backupOn = () => ["on", "1", "true", "oui"].includes((process.env.CLARK_BACKUP_ENGINE ?? "off").trim().toLowerCase());
   const backupOf = (name: EngineName): EngineName | null =>
     backupOn() ? ((["claude", "codex"] as EngineName[]).find((n) => n !== name && executors[n] && connections[n]?.ready === true && !limited(n)) ?? null) : null;
-  const quotaKey = (name: EngineName) => String(quotas[name]?.readAt ?? "");
-  const backupNoted: Partial<Record<EngineName, string>> = {};
+  /** Signalé déconnecté (session expirée, jamais connecté) : rien ne peut tourner dessus. */
+  const away = (name: EngineName) => connections[name]?.ready === false;
+  /** Le moteur qui prend la place de celui-ci en ce moment, ou null (il va bien, ou personne ne peut). */
+  const reliefOf = (name: EngineName) => (limited(name) || away(name) ? backupOf(name) : null);
+  const reliefNote = (from: EngineName, to: EngineName) =>
+    away(from)
+      ? `${ENGINE_LABEL[from]} est déconnecté : je passe sur ${ENGINE_LABEL[to]} en attendant. Pour le retrouver, reconnecte-le dans Réglages › Moteurs.`
+      : `Quota ${ENGINE_LABEL[from]} atteint : je passe sur ${ENGINE_LABEL[to]} jusqu'à la remise à zéro.`;
+  // Dit une fois par fil et par cause : le relevé de quota concerné, ou la déconnexion en cours.
+  const reliefKey = (name: EngineName) => (away(name) ? "déconnecté" : String(quotas[name]?.readAt ?? ""));
+  const reliefNoted = new Map<string, string>();
   const backupRuns = new Set<number>();
+  /** Les droits d'une tâche, à redonner tels quels quand elle repart (rien : elle pouvait écrire). */
+  const accessOf = (task: Task): { access?: Access } => (task.access && task.access !== "write" ? { access: task.access } : {});
+  /** Tâche arrêtée par son moteur → la même demande, reprise par l'autre. */
+  const reliefRuns = new Map<number, { id: number; done: Promise<unknown> }>();
 
   // Moteur par rôle : celui demandé s'il est disponible, sinon le moteur principal.
   // Le moteur principal se change à chaud (sélecteur de modèle) : on le relit à chaque tâche.
@@ -497,7 +522,8 @@ export function createHub(
   };
   const engineFor = (role: string) => {
     const wanted = deps.config.roleEngines[role as EngineRole] ?? mainEngine();
-    const name = executors[wanted] ? wanted : mainEngine();
+    const usable = executors[wanted] && !away(wanted) ? wanted : mainEngine();
+    const name = (away(usable) ? backupOf(usable) : null) ?? usable;
     return { name, wanted, execute: executors[name]! };
   };
 
@@ -598,18 +624,21 @@ export function createHub(
     journal.setSource(taskId, source);
     // Le moteur est noté dès le départ : une reprise après redémarrage se fait sur le même.
     let engine: EngineName = opts.engine && executors[opts.engine] ? opts.engine : mainEngine();
-    // Moteur de secours : quota atteint sur celui-ci, l'autre prend le relais jusqu'à la remise à zéro.
-    if (label !== HEARTBEAT_LABEL && limited(engine)) {
-      const backup = backupOf(engine);
-      if (backup) {
-        if (backupNoted[engine] !== quotaKey(engine)) {
-          backupNoted[engine] = quotaKey(engine);
-          conversation.add({ chatId, role: "system", text: `Quota ${ENGINE_LABEL[engine]} atteint : je passe sur ${ENGINE_LABEL[backup]} jusqu'à la remise à zéro.` });
-        }
-        engine = backup;
+    // Moteur de secours : quota atteint ou moteur déconnecté, l'autre prend le relais (pas pour le tour de veille).
+    const relief = label === HEARTBEAT_LABEL ? null : reliefOf(engine);
+    if (relief) {
+      const seen = `${engine}:${chatId}`;
+      if (reliefNoted.get(seen) !== reliefKey(engine)) {
+        reliefNoted.set(seen, reliefKey(engine));
+        conversation.add({ chatId, role: "system", text: reliefNote(engine, relief) });
       }
+      engine = relief;
+      // Modèle et effort choisis pour l'autre moteur : celui-ci ne les connaît pas, il prend les siens.
+      opts = { ...opts, model: null, effort: null };
     }
     journal.setEngine(taskId, engine);
+    // Noté avant le départ : une tâche en lecture seule coupée dans la file ne doit pas repartir avec le droit d'écrire.
+    if (opts.access) journal.setAccess(taskId, opts.access);
     const run = engine === startEngine && !opts.engine ? execute : (executors[engine] ?? execute);
     opts.onCreated?.(taskId);
     // Lancée par une automatisation ou une proposition acceptée : ce n'est pas l'utilisateur qui l'a écrite, on le dit.
@@ -710,20 +739,35 @@ export function createHub(
     await runTeam(journal.get(taskId)!);
   };
 
-  /** Reprise après redémarrage : même moteur, même modèle et effort (tâche dev), même dossier. */
-  const recoveryRun = (task: Task) => {
+  /**
+   * Reprise après redémarrage : même moteur, même modèle et effort (tâche dev), même dossier, mêmes droits.
+   * fresh : la tâche n'avait pas commencé ; elle peut donc partir sur le moteur de secours si le sien manque.
+   */
+  const recoveryRun = (task: Task, fresh = false) => {
     const devId = devOfLabel(task.label);
     const dev = devId ? store.dev.get(devId) : undefined;
-    const engine = (task.engine ?? dev?.engine ?? null) as EngineName | null;
+    const own = (task.engine ?? dev?.engine ?? null) as EngineName | null;
+    const relief = fresh ? reliefOf(own ?? startEngine) : null;
+    const engine = relief ?? own;
+    if (relief) journal.setEngine(task.id, relief);
     const cwd = cwdOf(task.label);
+    // Le modèle d'une tâche dev est celui de son moteur : un autre moteur ne le connaît pas.
+    const keepModel = !relief && (!dev?.engine || !engine || dev.engine === engine);
     return {
       run: engine && executors[engine] ? executors[engine]! : execute,
-      extra: { ...(cwd ? { cwd } : {}), ...(dev ? { codeTask: true, baseBranch: store.dev.project(dev.project_id)?.base_branch ?? "main" } : {}), ...(dev?.model ? { model: dev.model } : {}), ...(dev?.effort ? { effort: dev.effort } : {}) },
+      extra: {
+        ...(cwd ? { cwd } : {}),
+        ...(dev ? { codeTask: true, baseBranch: store.dev.project(dev.project_id)?.base_branch ?? "main" } : {}),
+        ...(keepModel && dev?.model ? { model: dev.model } : {}),
+        ...(keepModel && dev?.effort ? { effort: dev.effort } : {}),
+      },
+      // Une tâche lancée en lecture seule n'obtient pas le droit d'écrire parce que Clark a redémarré.
+      access: accessOf(task),
     };
   };
 
   const resumeTask = (task: Task, prompt: string) => {
-    const { run, extra } = recoveryRun(task);
+    const { run, extra, access } = recoveryRun(task);
     return schedule(
       task.chat_id,
       () =>
@@ -733,6 +777,7 @@ export function createHub(
           approve: approverFor(task.chat_id, task.id),
           mode: "recovery",
           ...extra,
+          ...access,
         }),
       task.id,
     );
@@ -791,7 +836,7 @@ export function createHub(
 
       if (plan.action === "restart") {
         await say(task.chat_id, `J'ai redémarré avant de commencer ${what}. Je m'y mets.`, "system", task.id);
-        const { run, extra } = recoveryRun(task);
+        const { run, extra, access } = recoveryRun(task, true);
         schedule(
           task.chat_id,
           () =>
@@ -801,6 +846,7 @@ export function createHub(
               approve: approverFor(task.chat_id, task.id),
               mode: "new",
               ...extra,
+              ...access,
             }),
           task.id,
         );
@@ -852,9 +898,22 @@ export function createHub(
     /** Connexion d'un moteur, telle que vérifiée au démarrage ou à l'actualisation. */
     connection: (name: EngineName) => connections[name] ?? null,
     /** Ce moteur peut-il travailler (présent, et pas signalé déconnecté) ? */
-    canRun: (name: EngineName) => Boolean(executors[name]) && connections[name]?.ready !== false,
+    canRun: (name: EngineName) => Boolean(executors[name]) && !away(name),
+    /** Une demande pour ce moteur (le principal par défaut) peut-elle partir maintenant, sur lui ou sur le moteur de secours ? */
+    canWork(name: EngineName = mainEngine()): boolean {
+      const up = name === mainEngine() && engine.name === name ? engine.ready === true : Boolean(executors[name]) && !away(name);
+      return up || backupOf(name) !== null;
+    },
+    /** Moteur principal déconnecté : celui qui tient sa place en ce moment, ou null. */
+    relief: (): EngineName | null => (away(mainEngine()) ? backupOf(mainEngine()) : null),
+    /** La demande qui a pris la suite de cette tâche sur l'autre moteur, s'il y en a une. */
+    reliefOfTask: (taskId: number) => reliefRuns.get(taskId) ?? null,
     setConnection(name: EngineName, c: { ready: boolean | null; account: string | null; problem: string | null }) {
       connections[name] = c;
+      if (!away(name)) for (const [k, why] of reliefNoted) if (k.startsWith(`${name}:`) && why === "déconnecté") reliefNoted.delete(k);
+      // Le moteur principal suit sa connexion : l'état du démarrage ne reste pas affiché (ni cru) après coup.
+      if (engine.name === name && name === mainEngine())
+        engine = { ...engine, ready: c.ready, account: c.account ?? engine.account, problem: c.ready === false ? `${ENGINE_LABEL[name]} : ${c.problem ?? "pas connecté"}` : null };
       changed();
     },
     catalog: (name: EngineName) => catalogs[name] ?? null,
@@ -926,6 +985,8 @@ export function createHub(
     say,
     alert,
 
+    /** Cet accord attend-il encore ta réponse (dans ce démarrage de Clark) ? */
+    approvalOpen: (id: string) => pending.has(id),
     /** Demandes d'accord de ta conversation, et celles des objectifs (qui ont leur propre fil). */
     approvals(chatId = OWNER_CHAT): Approval[] {
       return [...pending.values()]
@@ -1143,9 +1204,11 @@ export function createHub(
     },
 
     /** Boutons « Reprendre » / « Abandonner » d'une tâche à vérifier. Ils n'agissent qu'une fois. */
-    resolveCheck(taskId: number, action: "resume" | "drop", chatId = OWNER_CHAT): "resumed" | "abandoned" | "already" {
+    resolveCheck(taskId: number, action: "resume" | "drop"): "resumed" | "abandoned" | "already" {
       const task = journal.get(taskId);
-      if (!task || task.status !== "needs_check" || task.chat_id !== chatId) return "already";
+      // Une tâche dev se reprend depuis sa fiche ; les autres (ta conversation, un objectif, une automatisation) ici.
+      if (!task || task.status !== "needs_check" || isDevChat(task.chat_id)) return "already";
+      const chatId = task.chat_id;
       if (action === "drop") {
         journal.setStatus(task.id, "abandoned");
         for (const c of journal.children(task.id)) if (c.status !== "done" && c.status !== "failed") journal.setStatus(c.id, "abandoned");
@@ -1160,8 +1223,10 @@ export function createHub(
       }
       journal.setStatus(task.id, "running"); // évite un double clic
       void say(chatId, `Je reprends « ${short(askedText(task.prompt))} » : d'abord une vérification en lecture seule, puis la suite.`, "system", task.id);
-      // Vérification en lecture seule imposée par le moteur, puis reprise avec le droit d'écrire.
-      schedule(task.chat_id, () => resumeVerified(execute, deps, journal.get(task.id)!, approverFor(task.chat_id, task.id)), task.id);
+      // Vérification en lecture seule imposée par le moteur, puis reprise avec les droits de la tâche.
+      // Sur le moteur qui l'avait commencée : l'autre ne peut pas rouvrir sa session.
+      const { run, extra, access } = recoveryRun(task);
+      schedule(task.chat_id, () => resumeVerified(((d, id, o) => run(d, id, { ...extra, ...o })) as typeof executeTask, deps, journal.get(task.id)!, approverFor(task.chat_id, task.id), access), task.id);
       return "resumed";
     },
 

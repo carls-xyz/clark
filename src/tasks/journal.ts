@@ -26,7 +26,8 @@ export type Task = {
   /** Tâche d'équipe dont celle-ci est une sous-tâche (un agent). NULL = tâche de premier niveau. */
   parent_id: number | null;
   /** Droit de la tâche pendant son exécution en cours : lu par le serveur de mémoire de Codex. */
-  access: "read" | "write" | null;
+  /** « ask » : écriture avec ton accord à chaque fois (agents créés par l'utilisateur, sur Claude). */
+  access: "read" | "write" | "ask" | null;
   /** Identifiant de la tentative en cours : un résultat d'une autre tentative est ignoré. */
   attempt: string | null;
   /** Point d'étape : une ligne écrite par l'agent sur son avancement (idée reprise d'Orca). */
@@ -321,7 +322,7 @@ export class TaskJournal {
     this.db.prepare("UPDATE tasks SET engine = ? WHERE id = ?").run(engine, id);
   }
 
-  setAccess(id: number, access: "read" | "write") {
+  setAccess(id: number, access: "read" | "write" | "ask") {
     this.db.prepare("UPDATE tasks SET access = ? WHERE id = ?").run(access, id);
   }
 

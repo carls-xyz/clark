@@ -35,7 +35,7 @@ if (import.meta.main) {
   const root = resolve(import.meta.dirname, "..");
   const developer = join(homedir(), "Developer");
   mkdirSync(developer, { recursive: true });
-  const db = new DatabaseSync(join(root, "data", "clark.db"));
+  const db = new DatabaseSync(join(root, "data", "clark.db"), { timeout: 5_000 });
   for (const r of planRelocation(readFileSync(file, "utf8"), root, developer)) {
     if (r.action === "clone") {
       try {

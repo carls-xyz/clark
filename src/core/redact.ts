@@ -20,6 +20,19 @@ export function redactSecrets(text: string): string {
   return out;
 }
 
+/**
+ * Une erreur que personne n'attrape arrête Clark (launchd le relance). Sans ceci, Node l'écrit lui-même
+ * dans le journal, sans passer par le masque : l'adresse de Telegram, donc le jeton du bot, y restait en clair.
+ */
+export function logFatalErrors(exit: (code: number) => void = (code) => process.exit(code)) {
+  const die = (err: unknown) => {
+    console.error("[clark] arrêt sur une erreur inattendue :", err);
+    exit(1);
+  };
+  process.on("uncaughtException", die);
+  process.on("unhandledRejection", die);
+}
+
 let installed = false;
 /** Tout ce que Clark écrit dans son journal passe par le masque (console.log/info/warn/error). */
 export function installLogRedaction() {

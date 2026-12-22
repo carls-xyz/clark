@@ -453,7 +453,8 @@ export function createCodexEngine(
     const task = journal.get(taskId);
     if (!task) throw new Error(`Tâche ${taskId} introuvable`);
     journal.setStatus(taskId, "running");
-    const readOnly = run.access === "read";
+    // « ask » : Codex ne sait pas demander ton accord écriture par écriture ; il lit seulement, plutôt que d'écrire sans accord.
+    const readOnly = run.access === "read" || run.access === "ask";
     journal.setAccess(taskId, readOnly ? "read" : "write"); // lu aussi par le serveur de mémoire
     // Budget de tours de la mission : Codex ne sait pas attendre au milieu d'une commande ; au-delà du
     // budget, le tour est interrompu, Clark te demande (À traiter), et ton accord relance la suite du fil.

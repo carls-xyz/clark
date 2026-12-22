@@ -107,7 +107,7 @@ L'aperçu vient d'un port à part (`CLARK_PREVIEW_PORT`, 4320 par défaut ; 4321
 
 **Général.** Les réglages qui étaient seulement dans `.env` se changent dans Réglages › Général : tour de veille, brief du matin, agents de code en même temps, seuil d'agent silencieux, relecture des PR, moteur principal, moteur par rôle, dépenses (clé API), bac à sable. La valeur choisie ici passe devant `.env` (stockée dans la base) ; « revenir à … » rend la main à `.env`. La plupart s'appliquent tout de suite ; ceux marqués « au prochain redémarrage » attendent `scripts/service.sh restart`. **Aucun secret** ici : clés et jetons restent dans `.env`. Apparence : thème clair, sombre ou comme le système (gardé sur l'appareil). Une recherche en haut des réglages (`⌘,`) parcourt toutes les rubriques ; `?` liste les raccourcis.
 
-**Notifications.** Tout reste dans la conversation et dans « À toi » ; Réglages › Notifications choisit ce qui part en plus et où (Telegram, iMessage, notifications du navigateur), par genre : réponses, accords et questions, tâches dev, pull requests, agents silencieux, propositions du tour de veille, autres notes. Par défaut : tout sur Telegram ; réponses et accords sur iMessage et le navigateur. **Heures calmes** (ex. 23:00 → 08:00) : rien ne part, sauf les accords si tu le gardes coché ; à la fin, un seul message résume ce qui a été retenu. **Garder le Mac éveillé** (`caffeinate`) : pendant qu'un agent travaille (par défaut), toujours, ou jamais. Fermer l'écran le met quand même en veille.
+**Notifications.** Tout reste dans la conversation et dans « À toi » ; Réglages › Notifications choisit ce qui part en plus et où (Telegram, iMessage, notifications du navigateur), par genre : réponses, accords et questions, tâches dev, pull requests, agents silencieux, propositions du tour de veille, autres notes. Par défaut : tout sur Telegram ; réponses et accords sur iMessage et le navigateur. **Heures calmes** (ex. 23:00 → 08:00) : rien ne part, sauf les accords si tu le gardes coché ; à la fin, un seul message résume ce qui a été retenu. **Garder le Mac éveillé** (`caffeinate`) : pendant qu'un agent travaille (par défaut), toujours, ou jamais. Une sauvegarde distante en cours compte aussi. Fermer l'écran le met quand même en veille. **Sans réseau**, ce qui devait partir sur Telegram (rappels compris) attend dans la base et part au retour du réseau, dans l'ordre, 24 h au plus ; un accord ou une question tranchés entre-temps ne partent plus.
 
 **Réglages par projet** (Réglages › Projets dev › Réglages du projet) : moteur, modèle et effort par défaut de ses tâches (et de ses groupes) ; commande de test ; **commande de préparation** lancée dans chaque nouvelle copie avant l'agent (ex. `npm ci`, hors du bac à sable, 10 min au plus ; si elle crée des fichiers suivis par git, la carte le signale) ; **fichiers à copier** dans chaque copie : seulement des fichiers ignorés par git, et jamais un secret (`.env`, clés, identifiants sont refusés, car l'agent lit sa copie).
 
@@ -345,7 +345,7 @@ Pour voir l'interface sans clé API, lance `npm run demo` puis ouvre http://loca
 
 **Locale** (toujours) : chaque nuit à 3 h, une copie à chaud de la base, vérifiée (`PRAGMA integrity_check`), dans `data/backups/clark-AAAA-MM-JJ.db` ; les 7 dernières sont gardées. Une copie abîmée est supprimée et signalée sur la page Santé.
 
-**Hors machine** (facultative, chiffrée, avec restic : `brew install restic` sur le Mac, installé par `install-linux.sh` sur Linux). Chaque nuit à 3 h 30, Clark prépare une copie dans un dossier à part (la base vérifiée, `memory/`, `personnalite.md`, la connexion Google, `workspace/` sans les copies des tâches dev, et un manifeste des fichiers avec leur empreinte) et l'envoie. Jamais `.env`, les connexions des moteurs, le profil du navigateur, ni un fichier de clé. Rétention : 7 quotidiennes, 4 hebdomadaires, 6 mensuelles ; les données en trop ne sont supprimées que le dimanche.
+**Hors machine** (facultative, chiffrée, avec restic : `brew install restic` sur le Mac, installé par `install-linux.sh` sur Linux). Chaque nuit à 3 h 30, Clark prépare une copie dans un dossier à part (la base vérifiée, `memory/`, `personnalite.md`, la connexion Google, `workspace/` sans les copies des tâches dev, et un manifeste des fichiers avec leur empreinte) et l'envoie. Jamais `.env`, les connexions des moteurs, le profil du navigateur, ni un fichier de clé. Rétention : 7 quotidiennes, 4 hebdomadaires, 6 mensuelles ; les données en trop ne sont supprimées que le dimanche. Un verrou laissé par un envoi coupé (Mac en veille) est retiré avant l'envoi suivant, jamais celui d'un envoi en cours. Un rangement raté après un envoi réussi est signalé sur la page Santé, sans compter comme une sauvegarde ratée.
 
 Mise en place (Backblaze B2, par exemple) :
 1. Crée un bucket et une clé d'application limitée à ce bucket ; dans `.env` : `CLARK_BACKUP_REPO=b2:ton-bucket:clark`, `B2_ACCOUNT_ID=`, `B2_ACCOUNT_KEY=` (S3 : `s3:…` et `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` ; un NAS : `sftp:moi@nas:/clark`).
@@ -421,7 +421,7 @@ src/
 ├── core/conversation.ts  fil de la conversation (durable, affiché par l'interface)
 ├── policy/permissions.ts 3 niveaux : auto / dossier de Clark / validation par bouton
 ├── gateway/web.ts        serveur local : état en direct (SSE) et actions
-├── gateway/telegram.ts   canal Telegram facultatif, même conversation
+├── gateway/telegram.ts   canal Telegram facultatif, même conversation (telegram-queue : attente du réseau ; telegram-poll : écoute)
 ├── web/                  l'interface : HTML, CSS, JS, sans build
 ├── tasks/journal.ts      journal durable des tâches et de leurs étapes
 └── scheduler/cron.ts     brief du matin (une fois par jour)
@@ -591,14 +591,14 @@ Une suite automatique ne fait jamais d'envoi vers l'extérieur sans ton accord h
 
 Dans **Réglages**, **Nouvelle automatisation** : un nom, une consigne, une fréquence et une heure, en heure de Paris. Les fréquences possibles : chaque jour, en semaine, chaque semaine tel jour, chaque heure. Coche **Confier à l'équipe** pour qu'elle passe par le Chercheur, le Rédacteur et le Relecteur. L'idée vient des automatisations d'Orca.
 - **Une occurrence ne part qu'une fois.** Elle est réservée dans la base avant d'être lancée, même si Clark s'arrête juste après.
-- **Clark éteint à l'heure prévue** : l'occurrence est rattrapée au démarrage si le retard reste sous 2 h (30 min pour « chaque heure »). Au-delà, elle attend la prochaine.
+- **Clark éteint à l'heure prévue** : l'occurrence est rattrapée au démarrage si le retard reste sous 2 h (30 min pour « chaque heure »). Au-delà, elle attend la prochaine. Pareil si aucun moteur n'est connecté à l'heure prévue.
 - **Créer ou réactiver une automatisation ne la lance pas d'un coup**, même si son heure vient de passer.
 - Chaque carte montre l'horaire, la prochaine occurrence et le dernier lancement avec son résultat, plus trois boutons : **Lancer maintenant**, **Couper** / **Réactiver**, **Supprimer**.
 - Dans le fil, un lancement apparaît comme « Automatisation « nom » : … », jamais comme un message de toi.
 - Une automatisation d'équipe passe par le contrôle du quota Codex.
 - Les validations restent obligatoires : sans réponse de ta part, une demande d'accord est refusée après 10 minutes.
 
-Seul toi crées ou modifies les automatisations, dans l'interface. Clark ne s'en crée pas lui-même. Le brief du matin reste réglé par `CLARK_BRIEF_HOUR` ; il tourne dans sa propre conversation (sans reprendre la tienne) et se lit dans le **Calendrier**, comme le tour d'idées.
+Seul toi crées ou modifies les automatisations, dans l'interface. Clark ne s'en crée pas lui-même. Le brief du matin reste réglé par `CLARK_BRIEF_HOUR` ; il part à cette heure, ou dans les 4 h qui suivent si Clark était éteint ou sans moteur ; il tourne dans sa propre conversation (sans reprendre la tienne) et se lit dans le **Calendrier**, comme le tour d'idées.
 
 Chaque automatisation peut aussi avoir :
 - **un type** : un message à Clark, l'équipe, ou **une tâche dev** sur un projet (elle arrive à relire dans « À toi », comme une autre) ;
@@ -764,6 +764,12 @@ Pour les longues tâches de code : « + » › **Binôme Claude + Codex**, un pr
 4. Tu acceptes chaque sous-tâche comme d'habitude, puis la réunion et la PR.
 
 Codex n'est **pas** un moteur de secours : Réglages › Moteurs › Moteur de secours est coupé par défaut.
+
+## Moteur de secours
+
+Réglages › Moteurs › **Moteur de secours**, coupé par défaut. Activé, l'autre moteur prend le relais dans deux cas : le quota du premier est atteint, ou il est **déconnecté** (session expirée comprise, repérée sur la première tâche qui échoue). Clark le dit une fois dans le fil et dans le bandeau du haut. L'autre moteur travaille avec ses propres réglages de modèle, et avec les mêmes droits : une tâche en lecture seule le reste, et un agent qui devait te demander ton accord à chaque écriture ne fait que lire sur Codex. Une demande coupée en route n'est reprise du début que si rien n'avait encore été écrit ni envoyé. Le tour de veille, lui, attend son moteur.
+
+Reconnecté par Réglages › Moteurs, un moteur resert tout de suite, sans redémarrage. Moteur de secours coupé et moteur déconnecté : le brief et les automatisations ne sont pas comptés comme faits, ils partent au retour du moteur (dans les 4 h pour le brief, dans leur délai de rattrapage pour les automatisations).
 
 ## Clark travaille sur lui-même
 

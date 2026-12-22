@@ -201,6 +201,48 @@ test("restore.sh : refuse sans confirmation ; met l'existant de côté, remet la
 });
 
 const hasRestic = spawnSync("restic", ["version"]).status === 0;
+test("sauvegarde distante : un verrou laissé par une coupure est retiré avant l'envoi et avant l'exercice ; un verrou vivant reste une erreur", async () => {
+  const { dir, store } = fakeClark("verrou");
+  const pw = join(root, "restic-password-verrou");
+  writeFileSync(pw, "mot-de-passe");
+  const cfg = { repo: "b2:bucket:clark", passwordFile: pw };
+  const r = fakeRestic(join(root, "depot-verrou"));
+  let lock: "mort" | "vivant" | null = "mort";
+  const run: ResticRun = async (args, env) => {
+    if (args[0] === "unlock") {
+      assert.ok(!args.includes("--remove-all"), "jamais le verrou d'un envoi en cours");
+      if (lock === "mort") lock = null;
+      return "";
+    }
+    if (lock && ["forget", "check", "backup"].includes(args[0])) throw new Error("dépôt verrouillé");
+    return r.run(args, env);
+  };
+  assert.equal(await remoteBackup({ root: dir, db: store.db, cfg, run }), 1);
+  lock = "mort";
+  const d = await drill({ backupDir: join(root, "aucune"), cfg, run });
+  assert.ok(d.ok, d.detail ?? "");
+  lock = "vivant";
+  await assert.rejects(remoteBackup({ root: dir, db: store.db, cfg, run }), /verrouillé/);
+});
+
+test("sauvegarde distante : un rangement raté après l'envoi est signalé, la sauvegarde compte comme faite", async () => {
+  const { dir, store } = fakeClark("rangement");
+  const pw = join(root, "restic-password-rangement");
+  writeFileSync(pw, "mot-de-passe");
+  const r = fakeRestic(join(root, "depot-rangement"));
+  const run: ResticRun = async (args, env) => {
+    if (args[0] === "unlock") throw new Error("pas de réseau");
+    if (args[0] === "forget") throw new Error("connexion coupée");
+    return r.run(args, env);
+  };
+  const warned: string[] = [];
+  assert.equal(await remoteBackup({ root: dir, db: store.db, cfg: { repo: "b2:x", passwordFile: pw }, run, warn: (w) => warned.push(w) }), null);
+  assert.deepEqual(warned, ["connexion coupée"]);
+  assert.ok(r.calls.some((c) => c.args[0] === "backup"));
+  // Un envoi raté, lui, reste une erreur.
+  await assert.rejects(remoteBackup({ root: dir, db: store.db, cfg: { repo: "b2:x", passwordFile: pw }, run: async (args) => (args[0] === "backup" ? Promise.reject(new Error("quota plein")) : ""), warn: () => assert.fail("pas un simple rangement") }), /quota plein/);
+});
+
 test("restic pour de vrai (si installé) : init, sauvegarde, exercice", { skip: !hasRestic && "restic n'est pas installé" }, async () => {
   const { dir, store } = fakeClark("vrai-restic");
   const pw = join(root, "pw-vrai");

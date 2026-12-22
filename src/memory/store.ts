@@ -103,7 +103,8 @@ export class Store {
 
   constructor(path: string) {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
-    this.db = new DatabaseSync(path);
+    // Un autre processus écrit (serveur de mémoire de Codex, sauvegarde) : on attend son tour, 5 s au plus, au lieu de planter.
+    this.db = new DatabaseSync(path, { timeout: 5_000 });
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     this.migrate();
     this.questions = new Questions(this.db);

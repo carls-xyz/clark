@@ -40,6 +40,8 @@ export async function resumeVerified(
     keepOpen: true,
     attempt: opts.attempt,
   });
+  // La vérification a noté la tâche en lecture seule : ses vrais droits reviennent, même si Clark s'arrête ici.
+  journal.setAccess(task.id, opts.access ?? "write");
   if (check.status !== "done") return check;
 
   const findings = parseVerification(check.text, uncertain.length).map((f, i) => ({ ...f, step: uncertain[i] }));

@@ -557,6 +557,22 @@ test("nettoyage : une copie oubliée part, une copie avec un fichier irremplaça
   assert.ok(existsSync(join(keep, "notes.local")));
 });
 
+test("nettoyage : la copie d'une tâche en échec reste (« Reprendre » en repart) ; elle part une fois la tâche jetée", async () => {
+  const dir = repo("menage-echec");
+  const { hub, store } = setup((cwd) => (writeFileSync(join(cwd, "app.txt"), "ligne 1\nà moitié\n"), {}));
+  const p = (await addProject(hub, { name: "menage-echec", path: dir })) as any;
+  const r = startDevTask(hub, { projectId: p.id, instruction: "Change app.txt" }) as any;
+  await until(() => store.dev.get(r.id)!.status === "review");
+  store.dev.update(r.id, { status: "failed", error: "l'agent s'est arrêté" });
+  const copy = store.dev.get(r.id)!.worktree;
+  const { sweepWorktrees } = await import("../src/dev/cleanup.ts");
+  const later = Date.now() + 2 * 3600_000;
+  assert.ok(!(await sweepWorktrees(hub, later)).removed.includes(copy));
+  assert.equal(readFileSync(join(copy, "app.txt"), "utf8"), "ligne 1\nà moitié\n", "le travail est intact");
+  store.dev.update(r.id, { status: "discarded" });
+  assert.ok((await sweepWorktrees(hub, later)).removed.includes(copy));
+});
+
 test("binôme : Claude planifie, Codex critique, auteurs alternés, relecture croisée jusqu'à l'accord ou au désaccord", async () => {
   const dir = repo("binome");
   const plan = (extra = "") => ({

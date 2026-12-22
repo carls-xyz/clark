@@ -97,7 +97,7 @@ export async function driveGoal(hub: Hub, id: number): Promise<void> {
 
       // Avant chaque tour : de la marge, un moteur, et du quota.
       if (g.turns >= g.max_turns) return wait(hub, g, `limite de ${g.max_turns} tours atteinte`);
-      if (!hub.engine().ready) return wait(hub, g, "aucun moteur connecté");
+      if (!hub.canWork()) return wait(hub, g, "aucun moteur connecté");
       const tight = tightest(hub.quota());
       if (tight && tight.usedPercent >= NEAR_LIMIT_PERCENT) return wait(hub, g, `quota presque épuisé (${Math.round(tight.usedPercent)} % de la ${tight.label.toLowerCase()})`);
 

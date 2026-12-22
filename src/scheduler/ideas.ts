@@ -121,7 +121,7 @@ export function ideasTourStatus(hub: Hub, now = new Date()) {
   return ideasTourDecision(
     {
       hour: ideasHour(),
-      engineReady: hub.engine().ready,
+      engineReady: hub.canWork(),
       ranToday: last !== null && localDayOf(last) === now.toLocaleDateString("sv-SE", { timeZone: userTimeZone() }),
       busy: journal.unfinished().some((t) => t.parent_id === null),
       newCount: store.ideas.byStatus("new").length,
@@ -143,7 +143,7 @@ export function runIdeasTour(hub: Hub) {
 
 /** « Faire un tour maintenant » : sans attendre l'heure, mais jamais sans moteur ni avec un tour en cours. */
 export function runIdeasTourNow(hub: Hub): { ok: true } | { ok: false; why: string } {
-  if (hub.engine().ready === false) return { ok: false, why: "aucun moteur connecté" };
+  if (hub.engine().ready === false && !hub.canWork()) return { ok: false, why: "aucun moteur connecté" };
   if (hub.deps.journal.unfinished().some((t) => t.label === IDEAS_TOUR_LABEL)) return { ok: false, why: "un tour est déjà en cours" };
   void runIdeasTour(hub);
   return { ok: true };
@@ -192,7 +192,7 @@ export function decideIdea(hub: Hub, id: number, action: IdeaAction, reason?: st
     case "dig": {
       if (i.status === "digging") return { error: "Clark la creuse déjà.", status: 409 };
       // Demandé par l'utilisateur : seul un moteur sûrement absent bloque (pas un moteur encore en vérification).
-      if (hub.engine().ready === false) return { error: "Aucun moteur connecté.", status: 409 };
+      if (hub.engine().ready === false && !hub.canWork()) return { error: "Aucun moteur connecté.", status: 409 };
       store.ideas.setStatus(id, "digging");
       let taskId: number | null = null;
       const done = hub.enqueue(IDEAS_CHAT, ideaDigPrompt(i), IDEA_DIG_LABEL, "clark", { access: "read", onCreated: (t) => (taskId = t) });
@@ -249,6 +249,6 @@ export function addIdeaFromOwner(hub: Hub, text: string, dig = true, kind?: Idea
   const r = hub.deps.store.ideas.add({ title, pitch: raw.slice(0, 800), kind: sort, origin: "toi", sourceUrl: url, sourceLabel: url ? "ton lien" : "toi" });
   if (r.outcome === "full") return { error: "Trop d'idées à trier.", status: 409 };
   if (r.outcome !== "added") return { error: `Tu as déjà cette idée (#${r.id}).`, status: 409 };
-  if (dig && hub.engine().ready !== false) decideIdea(hub, r.id, "dig");
+  if (dig && (hub.engine().ready !== false || hub.canWork())) decideIdea(hub, r.id, "dig");
   return { ok: true, id: r.id };
 }

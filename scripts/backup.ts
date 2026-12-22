@@ -32,7 +32,7 @@ const config = () => {
 };
 
 const [cmd, a, b] = process.argv.slice(2);
-const openDb = () => new DatabaseSync(paths.db);
+const openDb = () => new DatabaseSync(paths.db, { timeout: 5_000 });
 
 if (cmd === "now") {
   const db = openDb();
@@ -43,9 +43,10 @@ if (cmd === "now") {
   const cfg = config();
   if (cfg) {
     try {
-      const n = await remoteBackup({ root: paths.root, db, cfg, commit: commit() });
-      status.set({ remote: { at: new Date().toISOString(), ok: true, detail: null, snapshots: n } });
-      console.log(`Sauvegarde distante faite (${n ?? "?"} gardées).`);
+      let left: string | null = null;
+      const n = await remoteBackup({ root: paths.root, db, cfg, commit: commit(), warn: (why) => (left = why) });
+      status.set({ remote: { at: new Date().toISOString(), ok: true, detail: left, snapshots: n } });
+      console.log(`Sauvegarde distante faite (${n ?? "?"} gardées).${left ? ` Rangement des anciennes raté : ${left}` : ""}`);
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       status.set({ remote: { at: new Date().toISOString(), ok: false, detail: why, snapshots: null } });

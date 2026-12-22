@@ -50,7 +50,7 @@ function mascotMood() {
     return waiting ? { mood: "busy-waiting", line: `Je travaille : ${what}. Et ${waitingText}` } : { mood: "working", line: `Je travaille : ${what}.` };
   }
   if (waiting) return { mood: "waiting", line: waitingText };
-  if (state.clark.engine.problem) return { mood: "problem", line: "Je ne suis pas connecté à mon moteur : rien ne peut tourner pour l'instant (Réglages › Moteurs)." };
+  if (state.clark.engine.problem && !state.clark.relief) return { mood: "problem", line: "Je ne suis pas connecté à mon moteur : rien ne peut tourner pour l'instant (Réglages › Moteurs)." };
   const prefs = state.notify?.prefs;
   if (prefs && quietNow(prefs)) return { mood: "sleeping", line: `Je me fais discret jusqu'à ${prefs.quiet.to} : rien ne part sur ton téléphone (sauf les accords si tu l'as gardé).` };
   if (mascotDoneUntil > Date.now()) return { mood: "done", line: "C'est fait. La réponse est dans la conversation." };
