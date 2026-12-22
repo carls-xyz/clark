@@ -92,6 +92,8 @@ Le mode **Tâche dev** du composeur (projets dans Réglages › Projets dev) fai
 - **Accepter** (toi ou le pilote automatique) exige un aperçu qui a démarré sur cette version : sinon Clark le lance, et s'il ne démarre pas, rien n'est gardé et la carte dit pourquoi. Une retouche crée une nouvelle version : l'aperçu est à refaire.
 Un seul aperçu à la fois : en ouvrir un ferme le précédent.
 
+**L'aperçu se met en pause.** Un serveur de dev que plus personne ne regarde depuis 20 minutes est arrêté : il garderait sinon sa mémoire et son processeur jusqu'à ta réponse. Une page de l'aperçu visible à l'écran le garde ouvert. Il repart quand tu cliques sur **Aperçu**, ou quand tu rouvres son adresse (la page se recharge seule dès qu'il est prêt). La version reste « démarrée » : tu peux l'accepter sans le relancer. Durée dans Réglages › Code (`CLARK_PREVIEW_IDLE_MINUTES`, 0 : jamais).
+
 **L'aperçu sur le téléphone.** Le serveur d'aperçu n'écoute que sur ce Mac. Pour le voir depuis le téléphone, publie-le par Tailscale sur un port à part, puis indique cette adresse à Clark :
 - `tailscale serve --bg --https=8443 http://127.0.0.1:4320` (jamais `funnel`) ;
 - dans `.env` : `CLARK_PREVIEW_HOST=mac.tailXXXX.ts.net:8443` (ton adresse Tailscale), puis redémarre Clark.
@@ -107,7 +109,7 @@ L'aperçu vient d'un port à part (`CLARK_PREVIEW_PORT`, 4320 par défaut ; 4321
 
 **Général.** Les réglages qui étaient seulement dans `.env` se changent dans Réglages › Général : tour de veille, brief du matin, agents de code en même temps, seuil d'agent silencieux, relecture des PR, moteur principal, moteur par rôle, dépenses (clé API), bac à sable. La valeur choisie ici passe devant `.env` (stockée dans la base) ; « revenir à … » rend la main à `.env`. La plupart s'appliquent tout de suite ; ceux marqués « au prochain redémarrage » attendent `scripts/service.sh restart`. **Aucun secret** ici : clés et jetons restent dans `.env`. Apparence : thème clair, sombre ou comme le système (gardé sur l'appareil). Une recherche en haut des réglages (`⌘,`) parcourt toutes les rubriques ; `?` liste les raccourcis.
 
-**Notifications.** Tout reste dans la conversation et dans « À toi » ; Réglages › Notifications choisit ce qui part en plus et où (Telegram, iMessage, notifications du navigateur), par genre : réponses, accords et questions, tâches dev, pull requests, agents silencieux, propositions du tour de veille, autres notes. Par défaut : tout sur Telegram ; réponses et accords sur iMessage et le navigateur. **Heures calmes** (ex. 23:00 → 08:00) : rien ne part, sauf les accords si tu le gardes coché ; à la fin, un seul message résume ce qui a été retenu. **Garder le Mac éveillé** (`caffeinate`) : pendant qu'un agent travaille (par défaut), toujours, ou jamais. Une sauvegarde distante en cours compte aussi. Fermer l'écran le met quand même en veille. **Sans réseau**, ce qui devait partir sur Telegram (rappels compris) attend dans la base et part au retour du réseau, dans l'ordre, 24 h au plus ; un accord ou une question tranchés entre-temps ne partent plus.
+**Notifications.** Tout reste dans la conversation et dans « À toi » ; Réglages › Notifications choisit ce qui part en plus et où (Telegram, iMessage, notifications du navigateur, app Mac), par genre : réponses, accords et questions, tâches dev, pull requests, agents silencieux, propositions du tour de veille, autres notes. Par défaut : tout sur Telegram ; réponses et accords sur iMessage et le navigateur ; réponses, accords, tâches dev et santé sur l'app Mac. **Heures calmes** (ex. 23:00 → 08:00) : rien ne part, sauf les accords si tu le gardes coché ; à la fin, un seul message résume ce qui a été retenu. **Garder le Mac éveillé** (`caffeinate`) : pendant qu'un agent travaille (par défaut), toujours, ou jamais. Une sauvegarde distante en cours compte aussi. Fermer l'écran le met quand même en veille. **Sans réseau**, ce qui devait partir sur Telegram (rappels compris) attend dans la base et part au retour du réseau, dans l'ordre, 24 h au plus ; un accord ou une question tranchés entre-temps ne partent plus.
 
 **Réglages par projet** (Réglages › Projets dev › Réglages du projet) : moteur, modèle et effort par défaut de ses tâches (et de ses groupes) ; commande de test ; **commande de préparation** lancée dans chaque nouvelle copie avant l'agent (ex. `npm ci`, hors du bac à sable, 10 min au plus ; si elle crée des fichiers suivis par git, la carte le signale) ; **fichiers à copier** dans chaque copie : seulement des fichiers ignorés par git, et jamais un secret (`.env`, clés, identifiants sont refusés, car l'agent lit sa copie).
 
@@ -248,6 +250,14 @@ Dans **Réglages › Serveurs MCP**, **Ajouter un serveur MCP** branche un serve
 À l'ajout, Clark **teste** le serveur : il le lance et liste ses outils, sans en appeler aucun. Chaque carte a **Tester**, **Couper**/**Activer**, le changement de confiance et **Supprimer**. Un changement vaut pour les tâches suivantes.
 
 Côté Codex, les serveurs sont passés à chaque fil, sans redémarrer Codex, et les secrets par leur nom (`env_vars`, `bearer_token_env_var`). Quand Codex demande l'accord pour un outil, Clark te le transmet et ne répond que « Allow » (cet appel) ou « Cancel », jamais « pour la session » ni « toujours ». Codex demande aussi cet accord pour les outils de Clark lui-même (mémoire, mails, agenda, coffre) : là, Clark répond seul, avec les règles qu'il applique au moteur Claude. Un agent en lecture seule n'écrit rien ; sinon l'outil passe sans bouton et garde ses propres garde-fous (boîte d'envoi, accords du navigateur). Une demande de saisie venue d'un serveur MCP reste refusée.
+
+## L'app Mac
+
+`scripts/install-mac.sh --app` construit et installe Clark.app : l'interface dans sa fenêtre, le bonhomme dans la barre des menus avec le nombre de choses qui t'attendent, et `⌃⌥C` pour l'ouvrir de partout.
+
+- **Notifications du Mac.** L'app les montre elle-même, selon Réglages › Notifications (colonne « App Mac ») et tes heures calmes. Un clic ouvre Clark au bon endroit. Une demande à laquelle tu as répondu ailleurs (téléphone, Telegram) disparaît du centre de notifications. Rien ne s'affiche si la fenêtre de Clark est devant toi, et plus de trois nouvelles d'un coup n'en font qu'une. Au premier lancement, macOS demande ton accord ; si tu refuses, le menu du bonhomme propose **Autoriser les notifications…**. L'app doit tourner : fermer sa fenêtre la laisse dans la barre des menus.
+- **Légère.** L'app ne relit rien à intervalle fixe : Clark lui envoie le compte et les notifications quand ils changent. Une page de Clark cachée depuis 20 secondes (fenêtre fermée, autre onglet) ne reçoit plus que ça ; elle reprend l'état complet dès que tu y reviens.
+- Après une mise à jour qui touche l'app, relance `scripts/install-mac.sh --app`.
 
 ## Démarrer (MVP, sur le Mac)
 
@@ -585,7 +595,7 @@ Une suite automatique ne fait jamais d'envoi vers l'extérieur sans ton accord h
 - Poser une question est permis aux agents en lecture seule : ça n'écrit rien.
 - Avec Codex, la question passe par la base, ce qui marche depuis le serveur de mémoire qui tourne à part. Les questions d'avant un redémarrage expirent ; l'agent repris redemande.
 
-**Notifications.** En bas de la colonne, **Activer** les notifications du navigateur. Quand l'onglet de Clark est en arrière-plan, tu es prévenu dans quatre cas : une question, une demande d'accord, une tâche à vérifier, une réponse de Clark. Le titre de l'onglet affiche aussi le nombre d'éléments qui t'attendent, par exemple « (2) Clark ».
+**Notifications.** En bas de la colonne, **Activer** les notifications du navigateur. Quand l'onglet de Clark est en arrière-plan, tu es prévenu dans quatre cas : une question, une demande d'accord, une tâche à vérifier, une réponse de Clark. Le titre de l'onglet affiche aussi le nombre d'éléments qui t'attendent, par exemple « (2) Clark ». Dans l'app Mac, c'est l'app qui les montre (voir **L'app Mac**).
 
 ## Automatisations planifiées
 

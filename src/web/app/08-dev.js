@@ -1202,6 +1202,47 @@ function buildProjects() {
 
 const allDevTasks = () => [...(state.dev?.tasks ?? []), ...(state.dev?.groups ?? []).flatMap((g) => g.tasks)];
 
+// ── Détail d'une tâche finie ──
+// L'état n'en envoie que l'essentiel (t.light : la version du détail). Sorties de tests, relectures, carnet et
+// discussion se lisent à part, quand sa fiche s'ouvre, puis se remettent dans la tâche à chaque état reçu.
+
+const devDetails = new Map(); // id → { light, fields }
+const devDetailTried = new Map(); // id → { light, at, error } : dernière lecture, pour ne pas la relancer en boucle
+
+function mergeDevDetails() {
+  for (const t of allDevTasks()) {
+    const d = t.light ? devDetails.get(t.id) : null;
+    if (d?.light === t.light) Object.assign(t, d.fields, { light: null });
+  }
+}
+
+/** Une fiche s'affiche : son détail, s'il n'est pas déjà là (nouvel essai au plus toutes les 5 s après un échec). */
+async function wantDevDetail(t) {
+  if (!t?.light) return;
+  const tried = devDetailTried.get(t.id);
+  if (tried?.light === t.light && (tried.error === null || Date.now() - tried.at < 5000)) return;
+  const attempt = { light: t.light, at: Date.now(), error: null };
+  devDetailTried.set(t.id, attempt);
+  try {
+    const res = await fetch(`/api/dev/tasks/${t.id}/detail`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    devDetails.set(t.id, data);
+    devDetailTried.delete(t.id);
+    mergeDevDetails();
+  } catch (err) {
+    Object.assign(attempt, { at: Date.now(), error: err.message || "Clark ne répond pas" });
+  }
+  if (view === "detail") renderView();
+  renderActPanel();
+}
+
+/** Le détail n'a pas pu être lu : la fiche le dit, au lieu d'afficher des onglets vides. */
+const devDetailProblem = (t) => {
+  const tried = t.light ? devDetailTried.get(t.id) : null;
+  return tried?.error ? `<p class="inline-error" role="alert">Le détail de cette tâche n'a pas pu être lu : ${esc(tried.error)}. <button type="button" class="link" data-dev-detail-retry="${t.id}">Réessayer</button></p>` : "";
+};
+
 const patchLoading = new Set();
 const openDiffTasks = new Set(); // tâches dont le diff est ouvert (ids, en texte)
 

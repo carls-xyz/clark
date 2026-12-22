@@ -25,14 +25,16 @@ function renderDetailView() {
       if (tab) devTabs.set(t.id, tab);
       if (devFocus.part === "diff") openDiffTasks.add(String(t.id));
     }
+    if (t) void wantDevDetail(t);
     // Une tâche à trancher place la comparaison sous sa carte de décision.
-    html = t ? (t.compareWith && !["review", "failed"].includes(t.status) ? renderCompare(t) : "") + renderDevTask(t) : `<p class="quiet">Cette tâche n'existe plus.</p>`;
+    html = t ? devDetailProblem(t) + (t.compareWith && !["review", "failed"].includes(t.status) ? renderCompare(t) : "") + renderDevTask(t) : `<p class="quiet">Cette tâche n'existe plus.</p>`;
     panelTask = t ?? null;
   } else if (detail?.kind === "group") {
     const g = (dev.groups ?? []).find((x) => x.id === detail.id);
     title = g ? g.title : "Groupe introuvable";
     from = g ? "groupe de tâches" : "";
-    html = g ? renderDevGroup(g) : `<p class="quiet">Ce groupe n'existe plus.</p>`;
+    for (const t of g?.tasks ?? []) void wantDevDetail(t);
+    html = g ? g.tasks.map(devDetailProblem).join("") + renderDevGroup(g) : `<p class="quiet">Ce groupe n'existe plus.</p>`;
   }
   $("#t-detail").innerHTML = crumbHtml(from, title);
   // À droite : projet, branche, modifications, tests, PR (40-panneau-tache.js).
@@ -574,6 +576,12 @@ const kindLabel = { fact: "fait", preference: "préférence", project: "projet",
 
 side.addEventListener("click", (e) => {
   if (e.target.closest("#notify-toggle")) void toggleNotifications();
+  const retry = e.target.closest("[data-dev-detail-retry]");
+  if (retry) {
+    const id = Number(retry.dataset.devDetailRetry);
+    devDetailTried.delete(id);
+    void wantDevDetail(devTaskById(id));
+  }
 });
 
 side.addEventListener("click", async (e) => {

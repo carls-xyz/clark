@@ -82,13 +82,15 @@ export const CATCH_UP_MINUTES = { daily: 120, weekdays: 120, weekly: 120, hourly
 
 const DAY_NAMES = ["", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
 
+let clock: { tz: string; format: Intl.DateTimeFormat } | null = null;
+
 /** Date et heure murales dans le fuseau de l'utilisateur. weekday : 1 = lundi … 7 = dimanche. */
 export function localParts(d: Date) {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", { timeZone: userTimeZone(), year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hourCycle: "h23" })
-      .formatToParts(d)
-      .map((p) => [p.type, p.value]),
-  );
+  const tz = userTimeZone();
+  // Un seul formateur, refait quand le fuseau change : en construire un à chaque appel coûte cher.
+  if (clock?.tz !== tz)
+    clock = { tz, format: new Intl.DateTimeFormat("en-GB", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hourCycle: "h23" }) };
+  const parts = Object.fromEntries(clock.format.formatToParts(d).map((p) => [p.type, p.value]));
   const weekday = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(parts.weekday) + 1;
   return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour), minute: Number(parts.minute), weekday };
 }

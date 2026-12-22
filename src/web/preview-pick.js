@@ -2,6 +2,17 @@
 // le demande pas. Choisir un élément envoie son HTML, ses styles calculés et un sélecteur à
 // l'interface de Clark, et à elle seule (CLARK_PARENTS, posé par le serveur d'aperçu).
 (() => {
+  // Page à l'écran : Clark garde le serveur de dev. Cachée ou fermée, il l'arrête au bout d'un moment ;
+  // si c'est déjà fait quand on revient, recharger la page le relance.
+  const seen = () => {
+    if (document.hidden) return;
+    fetch("/__clark/vu", { cache: "no-store", credentials: "omit" })
+      .then((r) => r.status === 410 && location.reload())
+      .catch(() => {});
+  };
+  setInterval(seen, 60_000);
+  document.addEventListener("visibilitychange", seen);
+
   if (window.top === window) return;
   const PROPS = [
     "display", "position", "box-sizing", "width", "height", "margin", "padding", "border", "border-radius",

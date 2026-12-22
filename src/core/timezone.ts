@@ -6,21 +6,35 @@
 
 const FALLBACK = "Europe/Paris";
 
+const checked = new Map<string, boolean>();
+
 /** Vrai si le nom est un fuseau IANA connu (« Europe/Paris », « America/New_York »). */
 export function validTimeZone(tz: string): boolean {
   if (!tz) return false;
-  try {
-    new Intl.DateTimeFormat("en-GB", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
+  // Construire un DateTimeFormat coûte cher, et la réponse ne change pas pour un nom donné : retenue.
+  let ok = checked.get(tz);
+  if (ok === undefined) {
+    try {
+      new Intl.DateTimeFormat("en-GB", { timeZone: tz });
+      ok = true;
+    } catch {
+      ok = false;
+    }
+    if (checked.size < 100) checked.set(tz, ok);
   }
+  return ok;
 }
 
-/** Le fuseau du système (celui du Mac), tel que Node le voit. */
+let system = { at: -Infinity, tz: FALLBACK };
+
+/** Le fuseau du système (celui du Mac), tel que Node le voit ; relu au plus une fois par seconde. */
 export function systemTimeZone(): string {
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return tz && validTimeZone(tz) ? tz : FALLBACK;
+  const now = performance.now();
+  if (now - system.at > 1000) {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    system = { at: now, tz: tz && validTimeZone(tz) ? tz : FALLBACK };
+  }
+  return system.tz;
 }
 
 export function userTimeZone(): string {

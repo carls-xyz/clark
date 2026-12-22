@@ -4,8 +4,8 @@ import ServiceManagement
 import WebKit
 
 // L'app Mac de Clark, pour ce Mac seulement : une fenêtre sur l'interface déjà servie par le service
-// launchd (localhost, port 4310 par défaut), le bonhomme dans la barre des menus, et ⌃⌥C pour ouvrir
-// Clark de partout. Un autre port (CLARK_WEB_PORT) se règle une fois :
+// launchd (localhost, port 4310 par défaut), le bonhomme dans la barre des menus, les notifications du Mac,
+// et ⌃⌥C pour ouvrir Clark de partout. Un autre port (CLARK_WEB_PORT) se règle une fois :
 //   defaults write local.clark.app port 4320
 
 let clarkPort: Int = {
@@ -36,14 +36,16 @@ func mascotTemplate(size: CGFloat = 18) -> NSImage {
   return image
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate, NSMenuDelegate {
   var window: NSWindow!
   var webView: WKWebView!
   var statusItem: NSStatusItem!
   var statusLine = NSMenuItem(title: "Clark : …", action: nil, keyEquivalent: "")
   var loginItem = NSMenuItem(title: "Ouvrir à l'ouverture de session", action: #selector(toggleLogin), keyEquivalent: "")
+  var notifyItem = NSMenuItem(title: "Autoriser les notifications…", action: #selector(openNotificationSettings), keyEquivalent: "")
   var hotKeyRef: EventHotKeyRef?
-  var poll: Timer?
+  var feed: Feed?
+  var notifier: Notifier?
   var offline = false
 
   func applicationDidFinishLaunching(_ note: Notification) {
@@ -51,8 +53,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     buildWindow()
     buildStatusItem()
     registerHotKey()
-    refreshStatus()
-    poll = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in self?.refreshStatus() }
+    let notifier = Notifier(open: { [weak self] in self?.open(at: $0) }, isWatching: { [weak self] in NSApp.isActive && self?.window.isKeyWindow == true })
+    self.notifier = notifier
+    notifier.askPermission { [weak self] in self?.refreshNotifyItem() }
+    feed = Feed(origin: clarkOrigin) { [weak self] in self?.show($0) }
+    feed?.start()
     showWindow()
   }
 
@@ -68,6 +73,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
   func buildWindow() {
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .default()
+    // L'interface sait ainsi que les notifications sont montrées par l'app.
+    config.applicationNameForUserAgent = "ClarkMac/1.1"
     webView = WKWebView(frame: .zero, configuration: config)
     webView.navigationDelegate = self
     webView.uiDelegate = self
@@ -176,6 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     statusItem.button?.imagePosition = .imageLeading
     statusItem.button?.toolTip = "Clark"
     let menu = NSMenu()
+    menu.delegate = self
     statusLine.isEnabled = false
     menu.addItem(statusLine)
     menu.addItem(.separator())
@@ -186,6 +194,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     waiting.target = self
     menu.addItem(waiting)
     menu.addItem(.separator())
+    notifyItem.target = self
+    notifyItem.isHidden = true
+    menu.addItem(notifyItem)
     loginItem.target = self
     loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
     menu.addItem(loginItem)
@@ -195,9 +206,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     statusItem.menu = menu
   }
 
-  @objc func openInbox() {
+  @objc func openInbox() { open(at: "#a-traiter") }
+
+  /// Ouvre Clark à cet endroit (« #a-traiter », « #conversation »…).
+  func open(at hash: String) {
     showWindow()
-    webView.evaluateJavaScript("location.hash = '#a-traiter'")
+    guard hash.range(of: "^#[a-z0-9/-]+$", options: .regularExpression) != nil else { return }
+    webView.evaluateJavaScript("location.hash = '\(hash)'")
+  }
+
+  // Refusées dans macOS : le menu le dit, et mène au bon réglage.
+  func menuWillOpen(_ menu: NSMenu) { refreshNotifyItem() }
+
+  func refreshNotifyItem() { notifier?.isBlocked { [weak self] in self?.notifyItem.isHidden = !$0 } }
+
+  @objc func openNotificationSettings() {
+    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=local.clark.app")!)
   }
 
   @objc func toggleLogin() {
@@ -212,27 +236,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
   }
 
-  /// Ce que fait Clark, lu dans son état toutes les 15 s : le nombre à côté du bonhomme = ce qui t'attend.
-  func refreshStatus() {
-    var req = URLRequest(url: clarkURL.appendingPathComponent("api/state"))
-    req.timeoutInterval = 8
-    req.setValue(clarkOrigin, forHTTPHeaderField: "Origin")
-    URLSession.shared.dataTask(with: req) { [weak self] data, _, error in
-      var line = "Clark ne répond pas"
-      var badge = ""
-      if error == nil, let data, let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-        let count = { (k: String) in (state[k] as? [Any])?.count ?? 0 }
-        let waiting = count("questions") + count("approvals")
-        let running = count("running")
-        line = waiting > 0 ? "\(waiting) chose\(waiting > 1 ? "s" : "") t'attend\(waiting > 1 ? "ent" : "")" : running > 0 ? "Clark travaille (\(running))" : "Clark est disponible"
-        badge = waiting > 0 ? " \(waiting)" : ""
-      }
-      DispatchQueue.main.async {
-        self?.statusLine.title = line
-        self?.statusItem.button?.title = badge
-        self?.statusItem.button?.toolTip = line
-      }
-    }.resume()
+  /// Ce que fait Clark, dès qu'il le dit : le nombre à côté du bonhomme = ce qui t'attend. nil : il ne répond pas.
+  func show(_ update: Attention?) {
+    var line = "Clark ne répond pas"
+    var badge = ""
+    if let update {
+      let n = update.waiting
+      line = n > 0 ? "\(n) chose\(n > 1 ? "s" : "") t'attend\(n > 1 ? "ent" : "")" : update.running > 0 ? "Clark travaille (\(update.running))" : "Clark est disponible"
+      badge = n > 0 ? " \(n)" : ""
+      notifier?.update(update.notices)
+    }
+    statusLine.title = line
+    statusItem.button?.title = badge
+    statusItem.button?.toolTip = line
   }
 
   // MARK: Raccourci global ⌃⌥C

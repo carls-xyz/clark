@@ -15,6 +15,8 @@ import type { Hub } from "../core/hub.ts";
  * - Avec une commande ($PORT) : le serveur de dev du projet, lancé dans la copie, relayé ici.
  * Un petit script est ajouté aux pages HTML : il permet de choisir un élément, et envoie son
  * HTML et ses styles calculés à l'interface (et à elle seule).
+ * Un serveur de dev que plus personne ne regarde est arrêté (CLARK_PREVIEW_IDLE_MINUTES) ; il repart
+ * tout seul quand on rouvre sa page.
  */
 
 export type PreviewState = {
@@ -113,6 +115,16 @@ const TYPES: Record<string, string> = {
   ".webm": "video/webm",
 };
 
+/** Minutes sans personne devant l'aperçu avant d'arrêter son serveur de dev (0 : jamais). */
+export function previewIdleMinutes(): number {
+  const n = Number(process.env.CLARK_PREVIEW_IDLE_MINUTES?.trim() || "20");
+  return Number.isFinite(n) && n >= 0 ? n : 20;
+}
+
+/** Une page seule, sans rien du projet : pas d'aperçu, ou il redémarre (elle se recharge alors d'elle-même). */
+const notice = (text: string, refresh = false) =>
+  `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width">${refresh ? `<meta http-equiv="refresh" content="2">` : ""}<title>Aperçu</title><p style="font:15px system-ui;padding:24px">${text}</p></html>`;
+
 const PICKER = resolve(import.meta.dirname, "../web/preview-pick.js");
 export const designDir = (taskId: number) => resolve(process.env.CLARK_DESIGN_DIR?.trim() || resolve(paths.root, "data/design"), String(taskId));
 
@@ -179,6 +191,12 @@ export class PreviewService {
   private server: Server | null = null;
   private port = 0;
   private active: (PreviewState & { root: string; target: number | null; child: ChildProcess | null }) | null = null;
+  /** Dernière fois que quelqu'un regardait l'aperçu : page chargée, page visible (elle le dit chaque minute), capture. */
+  private usedAt = 0;
+  private capturing = 0;
+  /** La tâche dont le serveur de dev a été arrêté faute de visite : sa page le relance. */
+  private asleep: number | null = null;
+  private idleTimer: NodeJS.Timeout | null = null;
 
   constructor(hub: Hub, opts: { port: number; webOrigins: string[]; shooter?: Shooter; publicHost?: string | null; users?: Set<string> | null }) {
     this.hub = hub;
@@ -228,10 +246,34 @@ export class PreviewService {
       this.server!.listen(this.wantedPort, "127.0.0.1", () => ok());
     });
     this.port = (this.server.address() as { port: number }).port;
+    this.idleTimer = setInterval(() => void this.restIfIdle(), 60_000);
+    this.idleTimer.unref();
     return this.port;
   }
 
+  /** Arrête le serveur de dev que plus personne ne regarde : il garde sinon sa mémoire et son processeur toute la nuit. */
+  async restIfIdle(now = Date.now()): Promise<boolean> {
+    const a = this.active;
+    const idle = previewIdleMinutes();
+    if (!idle || !a || a.kind !== "server" || a.status !== "ready" || this.capturing || now - this.usedAt < idle * 60_000) return false;
+    await this.close();
+    this.asleep = a.taskId;
+    console.log(`[clark] aperçu de la tâche dev #${a.taskId} : serveur de dev arrêté après ${idle} min sans visite (il repart quand tu l'ouvres)`);
+    return true;
+  }
+
+  private wake(taskId: number) {
+    this.open(taskId)
+      .then((r) => {
+        // Tâche tranchée ou copie disparue depuis : sa page ne redemande pas sans fin.
+        if ("error" in r && this.asleep === taskId) this.asleep = null;
+      })
+      .catch((err) => console.error("[clark] aperçu non relancé :", err));
+  }
+
   async stop() {
+    if (this.idleTimer) clearInterval(this.idleTimer);
+    this.idleTimer = null;
     await this.close();
     await new Promise<void>((ok) => (this.server ? this.server.close(() => ok()) : ok()));
     if (current === this) current = null;
@@ -266,6 +308,7 @@ export class PreviewService {
     if (!["review", "failed", "working"].includes(t.status) || !existsSync(t.worktree)) return { error: "Cette tâche n'a pas de copie à montrer." };
     const p = store.dev.project(t.project_id)!;
     if (!this.port) return { error: "Le serveur d'aperçu n'est pas lancé." };
+    this.usedAt = Date.now();
     if (this.active?.taskId === taskId && this.active.status !== "failed") return { ok: true, url: this.active.url };
     await this.close();
     const page = (p.preview_path ?? "").replace(/^\/+/, "");
@@ -319,6 +362,7 @@ export class PreviewService {
     while (Date.now() < end && this.active === state && state.status === "starting") {
       if ((await answers(target)) && this.active === state) {
         state.status = "ready";
+        this.usedAt = Date.now();
         this.record(state, round);
         this.hub.touch();
         return { ok: true, url };
@@ -340,6 +384,7 @@ export class PreviewService {
   }
 
   async close(taskId?: number) {
+    if (taskId === undefined || this.asleep === taskId) this.asleep = null;
     if (!this.active || (taskId !== undefined && this.active.taskId !== taskId)) return;
     this.kill(this.active.child);
     this.active = null;
@@ -362,6 +407,7 @@ export class PreviewService {
     if (!selector || selector.length > 500 || /[\r\n]/.test(selector)) return { error: "Élément illisible" };
     const width = Math.round(Math.min(2000, Math.max(320, Number(raw.width) || 1280)));
     const page = String(raw.page ?? "/").startsWith("/") ? String(raw.page) : "/";
+    this.capturing++;
     try {
       const shot = await this.shooter(`${this.origin}${page}`, selector, width);
       const dir = designDir(taskId);
@@ -371,6 +417,9 @@ export class PreviewService {
       return { ok: true, file };
     } catch (err) {
       return { error: `Capture impossible : ${err instanceof Error ? err.message.split("\n")[0] : String(err)}` };
+    } finally {
+      this.capturing--;
+      this.usedAt = Date.now();
     }
   }
 
@@ -409,11 +458,24 @@ export class PreviewService {
       res.writeHead(200, { ...this.headers(false), "Content-Type": "text/javascript; charset=utf-8" });
       return void res.end(`const CLARK_PARENTS = ${JSON.stringify(this.webOrigins)};\n${readFileSync(PICKER, "utf8")}`);
     }
+    // Une page de l'aperçu est à l'écran (pick.js le dit chaque minute). 410 : son serveur est arrêté, elle se recharge.
+    if (url.pathname === "/__clark/vu") {
+      const up = Boolean(this.active);
+      if (up) this.usedAt = Date.now();
+      res.writeHead(up ? 204 : 410, this.headers(false));
+      return void res.end();
+    }
+    const opens = req.method === "GET" && String(req.headers.accept ?? "").includes("text/html");
+    // Arrêté faute de visite, et sa page est rouverte (un lien de la carte, le téléphone) : il repart.
+    if (!this.active && this.asleep !== null && opens) this.wake(this.asleep);
     const a = this.active;
     if (!a || a.status !== "ready") {
-      res.writeHead(404, { ...this.headers(true), "Content-Type": "text/html; charset=utf-8" });
-      return void res.end(`<!doctype html><meta charset="utf-8"><title>Aperçu</title><p style="font:15px system-ui;padding:24px">Aucun aperçu ouvert. Ouvre-le depuis une tâche dev, dans Clark.</p>`);
+      const starting = a?.status === "starting" || (!a && this.opening !== null);
+      // 503 : la page du projet n'est pas encore là (une vérification ne doit pas prendre celle-ci pour elle).
+      res.writeHead(starting ? 503 : 404, { ...this.headers(true), "Content-Type": "text/html; charset=utf-8", ...(starting ? { "Retry-After": "2" } : {}) });
+      return void res.end(starting ? notice("L'aperçu démarre, la page s'affiche dès qu'il est prêt…", true) : notice(a ? "L'aperçu n'a pas démarré. Le détail est dans la fiche de la tâche, dans Clark." : "Aucun aperçu ouvert. Ouvre-le depuis une tâche dev, dans Clark."));
     }
+    if (opens) this.usedAt = Date.now();
     if (a.kind === "server") return this.proxy(req, res, a.target!, far ? this.publicOrigin! : this.origin);
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405, this.headers(false));

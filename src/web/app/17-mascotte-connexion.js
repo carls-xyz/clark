@@ -176,11 +176,21 @@ $("#mascot-pop").addEventListener("click", async (e) => {
 
 // ── Connexion ───────────────────────────────────────────────────────────
 
-function connect() {
-  const events = new EventSource("/api/events");
-  events.addEventListener("state", (e) => {
+let events = null;
+let reconnectTimer = null;
+
+/**
+ * Page visible : l'état complet à chaque changement. Page cachée : seulement ce qui t'attend, de quoi
+ * tenir le titre de l'onglet et les notifications sans relire ni redessiner toute l'interface.
+ */
+function connect(watching = false) {
+  clearTimeout(reconnectTimer);
+  events?.close();
+  const source = (events = new EventSource(watching ? "/api/events?veille=onglet" : "/api/events"));
+  source.addEventListener("state", (e) => {
     const first = state === null;
     state = JSON.parse(e.data);
+    mergeDevDetails();
     if (first && view === "inbox") void loadHistory();
     // Adresse d'une conversation lue avant l'arrivée de l'état, ou devenue l'ouverte entre-temps.
     if (view === "chat" && (first || pastId === state.conversationId)) route();
@@ -189,14 +199,33 @@ function connect() {
     status.innerHTML = `<span class="visually-hidden">Clark est en ligne</span>`;
     render();
   });
-  events.addEventListener("error", () => {
-    status.dataset.state = "offline";
-    status.textContent = "hors ligne, Clark est arrêté ?";
-    if (state) renderMascot();
+  source.addEventListener("veille", (e) => {
+    const s = JSON.parse(e.data);
+    renderTitle(s);
+    notifyNew(s);
+  });
+  source.addEventListener("error", () => {
+    if (source !== events) return;
+    // En veille, la page n'est pas à l'écran : elle dira où en est Clark quand tu y reviendras.
+    if (!watching) {
+      status.dataset.state = "offline";
+      status.textContent = "hors ligne, Clark est arrêté ?";
+      if (state) renderMascot();
+    }
     // EventSource se reconnecte seul après une coupure, mais abandonne pour de bon si le serveur
     // répond par une erreur HTTP (redémarrage derrière un proxy) : on relance alors nous-mêmes.
-    if (events.readyState === EventSource.CLOSED) setTimeout(connect, 3000);
+    if (source.readyState === EventSource.CLOSED) reconnectTimer = setTimeout(() => connect(watching), 3000);
   });
 }
 
 connect();
+
+// Un aller-retour rapide entre deux onglets ne change rien : la veille commence après 20 s cachée.
+let hideTimer = null;
+function watchWhenHidden() {
+  clearTimeout(hideTimer);
+  if (document.hidden) hideTimer = setTimeout(() => (state ? connect(true) : watchWhenHidden()), 20_000);
+  else if (events?.url.includes("veille=")) connect();
+}
+document.addEventListener("visibilitychange", watchWhenHidden);
+watchWhenHidden();

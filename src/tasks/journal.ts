@@ -98,6 +98,10 @@ export class TaskJournal {
         updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
       );
       CREATE INDEX IF NOT EXISTS steps_task ON steps(task_id, id);
+      -- L'interface relit ces listes à chaque changement : sans ces index, toute la table est parcourue à chaque fois.
+      -- (tasks_open ne sert que si la requête reprend exactement sa liste d'états.)
+      CREATE INDEX IF NOT EXISTS tasks_status ON tasks(status, id);
+      CREATE INDEX IF NOT EXISTS tasks_label ON tasks(label, id);
     `);
     // Colonnes ajoutées après la première version : 'write' par défaut, par prudence.
     this.addColumn("steps", "effect", "TEXT NOT NULL DEFAULT 'write'");
@@ -105,6 +109,7 @@ export class TaskJournal {
     this.addColumn("tasks", "alerted_at", "TEXT");
     // Équipe d'agents : chaque agent est une sous-tâche, avec son propre journal d'étapes.
     this.addColumn("tasks", "parent_id", "INTEGER");
+    db.exec("CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(parent_id) WHERE parent_id IS NOT NULL");
     this.addColumn("tasks", "access", "TEXT");
     this.addColumn("tasks", "attempt", "TEXT");
     this.addColumn("tasks", "checkpoint", "TEXT");

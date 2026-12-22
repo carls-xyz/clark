@@ -357,19 +357,21 @@ side.addEventListener("click", (e) => {
 
 // ── Réglages › Notifications ──
 
-const CHANNEL_NAMES = { telegram: "Telegram", imessage: "iMessage", browser: "Navigateur" };
+const CHANNEL_NAMES = { telegram: "Telegram", imessage: "iMessage", browser: "Navigateur", mac: "App Mac" };
 
 function buildNotify() {
   const n = state.notify;
   if (!n) return "";
   const p = n.prefs;
-  const live = { telegram: state.clark.telegram, imessage: state.imessage?.channel, browser: notifySupported && notifyOn };
+  const live = { telegram: state.clark.telegram, imessage: state.imessage?.channel, browser: notifySupported && notifyOn, mac: state.clark.macApp };
+  // L'app Mac n'existe que là où Clark tourne sur un Mac.
+  const channels = Object.keys(CHANNEL_NAMES).filter((c) => c !== "mac" || state.system?.mac !== false);
   const grid = `<table class="notify-grid">
-    <thead><tr><th scope="col">Quoi</th>${Object.keys(CHANNEL_NAMES).map((c) => `<th scope="col">${CHANNEL_NAMES[c]}${live[c] ? "" : `<span class="quiet notify-off">pas branché</span>`}</th>`).join("")}</tr></thead>
+    <thead><tr><th scope="col">Quoi</th>${channels.map((c) => `<th scope="col">${CHANNEL_NAMES[c]}${live[c] ? "" : `<span class="quiet notify-off">pas branché</span>`}</th>`).join("")}</tr></thead>
     <tbody>${n.kinds
       .map(
         ([k, label]) =>
-          `<tr><th scope="row">${esc(label)}</th>${Object.keys(CHANNEL_NAMES)
+          `<tr><th scope="row">${esc(label)}</th>${channels
             .map((c) => `<td><input type="checkbox" aria-label="${esc(label)} sur ${CHANNEL_NAMES[c]}" data-notify-route="${k}:${c}"${p.routes[k]?.[c] ? " checked" : ""} /></td>`)
             .join("")}</tr>`,
       )

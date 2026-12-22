@@ -514,7 +514,9 @@ function buildPlugins() {
              <li>Colle l'ID client et le code secret ici :</li>
            </ol>
            ${googleCreds("Enregistrer")}`;
-  const notify = !notifySupported
+  const notify = inMacApp
+    ? plugin("Notifications du Mac", "on", `L'app Mac les montre elle-même. Tu choisis lesquelles dans <a href="#reglages/toi">Réglages › Notifications</a>.`)
+    : !notifySupported
     ? plugin("Notifications du navigateur", "off", "Ce navigateur ne les prend pas en charge.")
     : Notification.permission === "denied"
       ? plugin("Notifications du navigateur", "off", "Bloquées par le navigateur : autorise-les dans les réglages du site.")
