@@ -34,6 +34,7 @@ test("relecture de mémoire : les souvenirs ignorés et leur raison sont dans la
   const prompt = reviewPrompt([{ id: 1, role: "user", text: "salut", created_at: "2026-12-01 10:00:00" }], [], [{ id: 7, content: "Il aime le café", reason: "Pas utile à retenir" }]);
   assert.match(prompt, /Déjà ignoré par l'utilisateur \(ne le repropose pas, même reformulé/);
   assert.match(prompt, /#7 Il aime le café — raison : Pas utile à retenir/);
+  assert.match(prompt, /À ne pas retenir[^\n]*l'état d'un travail \(PR ouverte ou fusionnée/, "une PR fusionnée ne devient pas un souvenir");
   assert.doesNotMatch(reviewPrompt([{ id: 1, role: "user", text: "salut", created_at: "2026-12-01 10:00:00" }], []), /Déjà ignoré/);
 });
 

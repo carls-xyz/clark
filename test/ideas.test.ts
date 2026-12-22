@@ -9,6 +9,7 @@ import type { executeTask, RunOptions } from "../src/core/agent.ts";
 import { Conversation } from "../src/core/conversation.ts";
 import { createHub, OWNER_CHAT } from "../src/core/hub.ts";
 import { DEFAULT_SOURCES, IDEA_DIG_LABEL, IDEAS_CHAT, IDEAS_TOUR_LABEL, isFeed, MAX_NEW } from "../src/core/ideas.ts";
+import { Settings } from "../src/core/settings.ts";
 import { Store } from "../src/memory/store.ts";
 import { memoryTools } from "../src/memory/tools.ts";
 import { effectOf } from "../src/policy/permissions.ts";
@@ -133,7 +134,7 @@ test("consignes : le tour donne les sites, les idées déjà vues et les gardée
   assert.match(p, /Références design qu'il a gardées[^\n]*\n- Grille de Linear/);
   assert.match(p, /Pour le design :\n- https:\/\/godly\.website\//);
   assert.match(p, /kind « projet » ou « design »/);
-  assert.match(p, /verre dépoli, grain, lueurs/, "son goût sobre est donné");
+  assert.doesNotMatch(p, /écrits par lui|verre dépoli/, "aucun goût écrit en dur : sans réglage, rien n'est supposé");
   assert.match(p, /ne te connecte jamais/);
   assert.match(p, /nothing_new/);
 
@@ -144,6 +145,48 @@ test("consignes : le tour donne les sites, les idées déjà vues et les gardée
 
   assert.match(heartbeatPrompt([], [], new Date(), undefined, ["Clark sur VPS"]), /Idées de projets que [Ll]'utilisateur a gardées[\s\S]*- Clark sur VPS/);
   assert.doesNotMatch(heartbeatPrompt([], []), /Idées de projets/);
+});
+
+test("goûts et sujets : ceux des réglages, dans le tour et quand on creuse ; rien d'écrit en dur", () => {
+  const sites = { projet: ["https://x.com/home"], design: ["https://godly.website/"] };
+  const design = { id: 8, kind: "design", title: "Grille", pitch: "Une grille", why: "", source_url: "https://x.dev", source_label: "" } as any;
+  const perso = /portfolio|boutique|alternance|e-commerce/;
+  delete process.env.CLARK_DESIGN_TASTE;
+  delete process.env.CLARK_TOPICS;
+  const vide = ideasTourPrompt(sites, [], []);
+  assert.match(vide, /ses sujets \(ceux que tu connais de lui\)/);
+  assert.doesNotMatch(vide, perso);
+  assert.match(ideaDigPrompt(design), /3\. Compare avec ses goûts en design \(recall\)\. Si/);
+  assert.doesNotMatch(ideaDigPrompt(design), perso);
+  assert.doesNotMatch(ideaDigPrompt({ ...design, kind: "projet" }), perso);
+
+  process.env.CLARK_DESIGN_TASTE = " J'aime les grilles nettes.\nPas de néon. ";
+  process.env.CLARK_TOPICS = "photo, vélo";
+  try {
+    const p = ideasTourPrompt(sites, [], []);
+    assert.match(p, /ses sujets \(photo, vélo\)/);
+    assert.match(p, /écrits par lui : « J'aime les grilles nettes\.\nPas de néon\. » Ne note pas/);
+    assert.match(ideaDigPrompt(design), /écrits par lui : « J'aime les grilles nettes\.\nPas de néon\. » Si/);
+  } finally {
+    delete process.env.CLARK_DESIGN_TASTE;
+    delete process.env.CLARK_TOPICS;
+  }
+});
+
+test("réglages « Tes goûts en design » et « Tes sujets » : texte libre, borné, appliqué tout de suite, effaçable", () => {
+  const settings = new Settings(new Store(":memory:").db);
+  try {
+    assert.deepEqual(settings.set("designTaste", "Sobre.\nPeu de couleurs."), { ok: true, restart: false });
+    assert.equal(process.env.CLARK_DESIGN_TASTE, "Sobre.\nPeu de couleurs.");
+    assert.deepEqual(settings.set("topics", ""), { ok: true, restart: false });
+    assert.match((settings.set("designTaste", "x".repeat(1001)) as { error: string }).error, /1000 caractères au plus \(là : 1001\)/);
+    assert.equal(settings.stored("designTaste"), "Sobre.\nPeu de couleurs.", "un texte refusé ne remplace rien");
+    settings.set("designTaste", null);
+    assert.equal(process.env.CLARK_DESIGN_TASTE, undefined);
+  } finally {
+    delete process.env.CLARK_DESIGN_TASTE;
+    delete process.env.CLARK_TOPICS;
+  }
 });
 
 test("tour d'idées : à l'heure, une fois par jour, pas avec trop d'idées à trier", () => {

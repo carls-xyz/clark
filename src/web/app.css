@@ -9415,6 +9415,21 @@ ui-menu-separator {
   width: 100%;
 }
 
+/* Un texte libre (goûts, sujets) : toute la largeur, plusieurs lignes. */
+.set-control textarea {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  resize: vertical;
+}
+
 .set-control .roles-grid {
   min-width: 260px;
 }

@@ -15,9 +15,22 @@ import { createTelegram, type TelegramVoice } from "../src/gateway/telegram.ts";
 import { startWeb, type WebVoice } from "../src/gateway/web.ts";
 import { Store } from "../src/memory/store.ts";
 import { TaskJournal } from "../src/tasks/journal.ts";
-import { forSpeech, resolveVoice } from "../src/voice/voice.ts";
+import { baseVocabulary, forSpeech, resolveVoice } from "../src/voice/voice.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "clark-voice-test-"));
+
+test("dictée : l'aide au vocabulaire donne le prénom réglé, sinon rien à la place", () => {
+  const before = process.env.CLARK_OWNER_NAME;
+  try {
+    process.env.CLARK_OWNER_NAME = "Camille";
+    assert.match(baseVocabulary(), /^Clark, Camille, mails,/);
+    delete process.env.CLARK_OWNER_NAME;
+    assert.match(baseVocabulary(), /^Clark, mails,/);
+  } finally {
+    if (before === undefined) delete process.env.CLARK_OWNER_NAME;
+    else process.env.CLARK_OWNER_NAME = before;
+  }
+});
 process.env.CLARK_PERSONALITY_FILE = join(dir, "personnalite.md");
 
 const config = (port = 0): Config => ({

@@ -16,8 +16,9 @@ export type SettingDef = {
   label: string;
   hint: string;
   section: "Toi" | "Conversations" | "Veille et brief" | "Dev" | "Moteurs" | "Dépense" | "Sécurité" | "Autonomie";
-  type: "int" | "number" | "bool" | "hour" | "select" | "roles" | "domains" | "models" | "name" | "tz" | "path";
+  type: "int" | "number" | "bool" | "hour" | "select" | "roles" | "domains" | "models" | "name" | "tz" | "path" | "text";
   min?: number;
+  /** Le plus grand nombre permis ; pour un texte, sa longueur. */
   max?: number;
   options?: [string, string][];
   /** Valeur par défaut (texte, comme dans .env). */
@@ -29,6 +30,8 @@ export type SettingDef = {
 export const SETTINGS: SettingDef[] = [
   { key: "timeZone", env: "CLARK_TZ", label: "Fuseau horaire", hint: "Pour les heures des routines, des rappels et de l'agenda, et les dates qu'il écrit. Vide : celui du Mac.", section: "Toi", type: "tz", fallback: "", apply: "now" },
   { key: "ownerName", env: "CLARK_OWNER_NAME", label: "Ton prénom", hint: "Clark s'en sert pour te nommer dans ses consignes et celles de ses agents. Vide : il parle de « l'utilisateur ».", section: "Toi", type: "name", fallback: "", apply: "now" },
+  { key: "topics", env: "CLARK_TOPICS", label: "Tes sujets", hint: "Ce que tu suis, en quelques mots. Clark s'en sert pour trier ton fil X pendant le tour d'idées. Vide : il se fie à ce qu'il sait de toi.", section: "Toi", type: "text", max: 300, fallback: "", apply: "now" },
+  { key: "designTaste", env: "CLARK_DESIGN_TASTE", label: "Tes goûts en design", hint: "Ce que tu aimes et ce que tu évites, en quelques phrases. Clark s'en sert pour choisir les références design du tour d'idées et pour les juger quand tu en creuses une. Vide : il se fie à ce qu'il sait de toi.", section: "Toi", type: "text", max: 1000, fallback: "", apply: "now" },
   { key: "newConversation", env: "CLARK_NEW_CONVERSATION_HOURS", label: "Contexte neuf après", hint: "Heures sans échange : à ton message suivant, Clark repart d'un contexte neuf, dans la même conversation (sa mémoire longue reste). 0 : jamais.", section: "Conversations", type: "int", min: 0, max: 168, fallback: "4", apply: "now" },
   { key: "heartbeat", env: "CLARK_HEARTBEAT_MINUTES", label: "Tour de veille", hint: "Toutes les N minutes, de 8 h à 21 h. 0 : coupé.", section: "Veille et brief", type: "int", min: 0, max: 1440, fallback: "120", apply: "now" },
   { key: "ideas", env: "CLARK_IDEAS_HOUR", label: "Tour d'idées", hint: "Heure du tour d'idées (0 à 23) : Clark parcourt quelques sites et note des idées de projets. Vide : coupé.", section: "Veille et brief", type: "hour", fallback: "15", apply: "now" },
@@ -214,6 +217,8 @@ export function validate(d: SettingDef, v: string): string | null {
       return validProjectsDir(v) ? null : `${d.label} : un chemin complet (/Users/toi/Projets ou ~/Projets), ou vide.`;
     case "name":
       return v === "" || (v.length <= 40 && /^[\p{L}][\p{L}\p{M} '’-]*$/u.test(v)) ? null : `${d.label} : des lettres seulement (40 au plus), ou vide.`;
+    case "text":
+      return v.length <= (d.max ?? 1000) ? null : `${d.label} : ${d.max ?? 1000} caractères au plus (là : ${v.length}).`;
     case "hour":
       return v === "" || (/^\d{1,2}$/.test(v) && Number(v) <= 23) ? null : `${d.label} : une heure de 0 à 23, ou vide.`;
     case "bool":
