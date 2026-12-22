@@ -37,6 +37,7 @@ export const SETTINGS: SettingDef[] = [
   { key: "projectsDir", env: "CLARK_PROJECTS_DIR", label: "Dossier des projets", hint: "Là où tu ranges tes projets : point de départ du terminal et des commandes. Vide : ~/Developer s'il existe, sinon ton dossier personnel.", section: "Dev", type: "path", fallback: "", apply: "restart" },
   { key: "devParallel", env: "CLARK_DEV_PARALLEL", label: "Agents de code en même temps", hint: "Au-delà, les autres attendent un agent libre. Le quota s'épuise vite.", section: "Dev", type: "int", min: 1, max: 6, fallback: "2", apply: "now" },
   { key: "stall", env: "CLARK_STALL_MINUTES", label: "Agent silencieux après", hint: "Minutes sans activité avant de te prévenir.", section: "Dev", type: "int", min: 1, max: 240, fallback: "10", apply: "now" },
+  { key: "previewIdle", env: "CLARK_PREVIEW_IDLE_MINUTES", label: "Aperçu mis en pause après", hint: "Minutes sans personne devant l'aperçu avant d'arrêter son serveur de dev. Il repart quand tu l'ouvres. 0 : jamais.", section: "Dev", type: "int", min: 0, max: 1440, fallback: "20", apply: "now" },
   { key: "prPoll", env: "CLARK_PR_POLL_MINUTES", label: "Relecture des PR", hint: "Toutes les N minutes : CI, reviews, merge.", section: "Dev", type: "int", min: 1, max: 120, fallback: "3", apply: "restart" },
   {
     key: "engine",

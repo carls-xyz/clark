@@ -7,7 +7,7 @@ import type { DatabaseSync } from "node:sqlite";
 /**
  * Notifications : quoi part sur quel canal, les heures calmes, et garder le Mac éveillé.
  * Tout reste dans la conversation et dans l'interface : seuls les envois (Telegram, iMessage,
- * notifications du navigateur) sont réglés ici.
+ * notifications du navigateur et de l'app Mac) sont réglés ici.
  */
 
 export const NOTIFY_KINDS = [
@@ -22,7 +22,7 @@ export const NOTIFY_KINDS = [
 ] as const;
 /** « alert » : une alerte de santé urgente, envoyée comme « health » mais qui peut passer pendant les heures calmes. */
 export type NotifyKind = (typeof NOTIFY_KINDS)[number][0] | "digest" | "quiet" | "alert";
-export const NOTIFY_CHANNELS = ["telegram", "imessage", "browser"] as const;
+export const NOTIFY_CHANNELS = ["telegram", "imessage", "browser", "mac"] as const;
 export type NotifyChannel = (typeof NOTIFY_CHANNELS)[number];
 export type AwakeMode = "agent" | "always" | "never";
 
@@ -33,10 +33,10 @@ export type NotifyPrefs = {
   awake: AwakeMode;
 };
 
-/** Par défaut : comme avant (tout sur Telegram ; réponses et accords sur iMessage et le navigateur). */
+/** Par défaut : tout sur Telegram ; réponses et accords sur iMessage et le navigateur ; ce qui te demande un geste sur l'app Mac. */
 export function defaultPrefs(): NotifyPrefs {
   const routes: NotifyPrefs["routes"] = {};
-  for (const [k] of NOTIFY_KINDS) routes[k] = { telegram: true, imessage: k === "reply" || k === "approval", browser: k === "reply" || k === "approval" || k === "health" };
+  for (const [k] of NOTIFY_KINDS) routes[k] = { telegram: true, imessage: k === "reply" || k === "approval", browser: k === "reply" || k === "approval" || k === "health", mac: k === "reply" || k === "approval" || k === "dev" || k === "health" };
   return { routes, quiet: { on: false, from: "23:00", to: "08:00", approvals: true, alerts: true }, awake: "agent" };
 }
 
@@ -124,7 +124,7 @@ export function notifyAllowed(channel: string, kind: NotifyKind, text?: string, 
 }
 
 /** Un seul canal tient le compte de ce qui a été retenu (sinon chaque note compterait deux fois). */
-const firstRoutedChannel = (prefs: NotifyPrefs, kind: string) => NOTIFY_CHANNELS.find((c) => c !== "browser" && prefs.routes[kind]?.[c]);
+const firstRoutedChannel = (prefs: NotifyPrefs, kind: string) => NOTIFY_CHANNELS.find((c) => c !== "browser" && c !== "mac" && prefs.routes[kind]?.[c]);
 
 /** À la fin des heures calmes : un seul message qui résume ce qui n'est pas parti. */
 export function startQuietDigest(post: (text: string) => void): () => void {

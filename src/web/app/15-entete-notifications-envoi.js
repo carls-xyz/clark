@@ -19,16 +19,21 @@ function renderChrome() {
   }
   $("#notices").innerHTML = notices.join("");
 
-  // Le nombre d'éléments qui t'attendent, visible dans l'onglet même en arrière-plan.
-  const titleCount = approvals.length + state.questions.length + checks.length + state.posts.length + (state.mails ?? []).length;
+  renderTitle(state);
+}
 
-  const base = approvals.length || (state.mails ?? []).length ? "Clark · accord demandé" : state.questions.length ? "Clark · question pour toi" : "Clark";
-  document.title = titleCount ? `(${titleCount}) ${base}` : base;
+/** Le nombre d'éléments qui t'attendent, visible dans l'onglet même en arrière-plan. `s` : l'état, ou sa version de veille. */
+function renderTitle(s) {
+  const mails = (s.mails ?? []).length;
+  const count = s.approvals.length + s.questions.length + s.checks.length + (s.posts ?? []).length + mails;
+  const base = s.approvals.length || mails ? "Clark · accord demandé" : s.questions.length ? "Clark · question pour toi" : "Clark";
+  document.title = count ? `(${count}) ${base}` : base;
 }
 
 // ── Notifications (idée reprise d'Orca : être prévenu quand un agent finit ou attend) ──
 
 const notifySupported = "Notification" in window;
+const inMacApp = navigator.userAgent.includes("ClarkMac/");
 let notifyOn = false;
 try {
   notifyOn = notifySupported && Notification.permission === "granted" && localStorage.getItem("clark-notify") !== "off";
@@ -48,11 +53,11 @@ function eventsOf(s) {
 }
 
 /** Lecteur d'écran : on annonce seulement ce qui vient d'arriver, pas tout le fil. */
-function announceNew(before, now) {
+function announceNew(s, before, now) {
   const lines = [];
-  if (state.approvals.some((x) => !before.approvals.has(x.id))) lines.push("Clark demande ton accord.");
-  if (state.questions.some((x) => !before.questions.has(x.id))) lines.push("Une question t'attend.");
-  if ((state.mails ?? []).some((x) => !before.mails.has(x.id))) lines.push("Un mail attend ton accord.");
+  if (s.approvals.some((x) => !before.approvals.has(x.id))) lines.push("Clark demande ton accord.");
+  if (s.questions.some((x) => !before.questions.has(x.id))) lines.push("Une question t'attend.");
+  if ((s.mails ?? []).some((x) => !before.mails.has(x.id))) lines.push("Un mail attend ton accord.");
   if (now.lastReply > before.lastReply) lines.push("Clark a répondu.");
   if (lines.length) $("#announce").textContent = lines.join(" ");
 }
@@ -68,14 +73,15 @@ function quietNow(prefs) {
   return a === b ? false : a < b ? t >= a && t < b : t >= a || t < b;
 }
 
-function notifyNew() {
-  const now = eventsOf(state);
+/** `s` : l'état, ou sa version de veille (page cachée, src/gateway/attention.ts). */
+function notifyNew(s) {
+  const now = eventsOf(s);
   const before = known;
   known = now;
-  if (before) announceNew(before, now);
+  if (before) announceNew(s, before, now);
   if (!before || !notifyOn || !document.hidden) return;
   // Réglages › Notifications : ce genre part-il sur le navigateur, et pas pendant les heures calmes ?
-  const prefs = state.notify?.prefs;
+  const prefs = s.notify?.prefs;
   const wants = (kind) => {
     if (!prefs) return true;
     const route = kind === "alert" ? "health" : kind;
@@ -92,14 +98,14 @@ function notifyNew() {
       };
     } catch {}
   };
-  for (const q of state.questions) if (!before.questions.has(q.id)) show(`${q.agent ? `Le ${q.agent}` : "Clark"} te pose une question`, q.question, `q${q.id}`);
-  for (const a of state.approvals) if (!before.approvals.has(a.id)) show(`${a.agent ? `Le ${a.agent}` : "Clark"} demande ton accord`, a.summary, `a${a.id}`);
-  for (const c of state.checks) if (!before.checks.has(c.id)) show("Tâche à vérifier", c.prompt, `c${c.id}`);
-  for (const p of state.posts ?? []) if (!before.posts.has(p.id)) show("Contenu à valider", p.title, `p${p.id}`);
-  for (const m of state.mails ?? []) if (!before.mails.has(m.id)) show(`Mail à valider pour ${m.to}`, m.subject, `m${m.id}`);
-  for (const i of state.initiatives ?? []) if (!before.initiatives.has(i.id)) show(`Clark te propose : ${i.title}`, i.why, `i${i.id}`, "proposals");
+  for (const q of s.questions) if (!before.questions.has(q.id)) show(`${q.agent ? `Le ${q.agent}` : "Clark"} te pose une question`, q.question, `q${q.id}`);
+  for (const a of s.approvals) if (!before.approvals.has(a.id)) show(`${a.agent ? `Le ${a.agent}` : "Clark"} demande ton accord`, a.summary, `a${a.id}`);
+  for (const c of s.checks) if (!before.checks.has(c.id)) show("Tâche à vérifier", c.prompt, `c${c.id}`);
+  for (const p of s.posts ?? []) if (!before.posts.has(p.id)) show("Contenu à valider", p.title, `p${p.id}`);
+  for (const m of s.mails ?? []) if (!before.mails.has(m.id)) show(`Mail à valider pour ${m.to}`, m.subject, `m${m.id}`);
+  for (const i of s.initiatives ?? []) if (!before.initiatives.has(i.id)) show(`Clark te propose : ${i.title}`, i.why, `i${i.id}`, "proposals");
   if (now.lastReply > before.lastReply) {
-    const m = state.messages.find((x) => x.id === now.lastReply);
+    const m = s.messages.find((x) => x.id === now.lastReply);
     if (m) show("Clark a répondu", m.text.replace(/[*`]/g, ""), "reply", "reply");
   }
 }
@@ -150,7 +156,7 @@ function render() {
   renderAskBar();
   markMotion();
   if (view === "inbox") scheduleHistory();
-  notifyNew();
+  notifyNew(state);
   firstRender = false;
 }
 

@@ -1095,6 +1095,8 @@ console.log(`[clark] démo : ${web.url}  (faux agent, base data/demo.db, Ctrl+C 
 
 const stop = async () => {
   stopScheduler();
+  // Le serveur de dev de l'aperçu est un processus à part : sans ceci, il survit à la démo.
+  await preview.stop();
   await web.close();
   store.db.close();
   process.exit(0);

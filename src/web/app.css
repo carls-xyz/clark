@@ -4585,9 +4585,32 @@ ui-alert-dialog-close[value="confirm"] > button[data-slot="alert-dialog-close"]:
 }
 
 @media (max-width: 600px) {
+  /* Trop de colonnes pour un téléphone : le genre sur sa ligne, ses canaux dessous. */
+  .notify-grid tr {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
   .notify-grid th,
   .notify-grid td {
-    padding: 8px 4px;
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 4px;
+    border-bottom: 0;
+  }
+
+  .notify-grid th[scope="row"] {
+    flex-basis: 100%;
+  }
+
+  .notify-grid thead th {
+    font-size: var(--fs-meta);
+  }
+
+  .notify-grid thead th:first-child {
+    display: none;
   }
 
   .settings-search {

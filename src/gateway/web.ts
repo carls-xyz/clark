@@ -101,22 +101,12 @@ import { READ_ONLY_REFUSAL } from "../policy/permissions.ts";
 import type { MessagesService } from "../imessage/service.ts";
 import type { Plugins, Review } from "../plugins/plugins.ts";
 import type { Settings } from "../core/settings.ts";
+import { attention, macAttention, plainPreview } from "./attention.ts";
 import { awakeActive, heldCount, NOTIFY_KINDS, notifyPrefs, type NotifyStore } from "../core/notify.ts";
 import { legacyAlt } from "../core/owner.ts";
 import { systemTimeZone, userTimeZone } from "../core/timezone.ts";
 import { notConnectedText as slackNotConnected, SlackError, type SlackService } from "../slack/slack.ts";
 import { runSlack, type SlackAction } from "../memory/tools.ts";
-
-/** Aperçu d'un message dans la liste : le texte seul, sans la mise en forme markdown. */
-export function plainPreview(text: string): string {
-  return text
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[*_`~]+/g, "")
-    .replace(/^\s*(#+|[-•>]|\d+[.)])\s+/gm, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 /** Connexion des moteurs par un bouton (absente dans les tests qui ne la fournissent pas). */
 export type EngineLogin = { logins: Logins; readyAtStart: Record<LoginEngine, boolean>; restart: (() => void) | null };
@@ -299,7 +289,135 @@ const short = (text: string, n: number) => (text.length > n ? `${text.slice(0, n
 /** Les variables que déclarent les outils externes ajoutés : réglables aussi depuis l'interface. */
 const mcpVarNames = (store: Store) => store.mcp.list().flatMap((m) => [...m.envVars, ...(m.tokenVar ? [m.tokenVar] : [])]);
 
-export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => HealthReport; demo?: boolean; voice?: WebVoice; voices?: string[]; browser?: BrowserService; extension?: ExtensionBridge; messages?: MessagesService; slack?: SlackService; plugins?: Plugins; settings?: Settings; preview?: PreviewService; engineLogin?: EngineLogin; terminal?: Terminal; obsidian?: ObsidianLink } = {}) {
+/** Une tâche dev telle que l'interface la montre (seule ou dans un groupe). */
+function devTaskView(hub: Hub, t: DevTask) {
+  const { store, journal } = hub.deps;
+  const run = journal.lastByLabel(`dev:${t.id}`);
+  return {
+    id: t.id,
+    project: store.dev.project(t.project_id)?.name ?? "?",
+    title: t.title,
+    // Vue Code : titre provisoire (0), de Clark (1) ou renommé (2) ; épinglée ; rangée.
+    titleAuto: t.title_auto,
+    pinned: Boolean(t.pinned),
+    archived: Boolean(t.archived),
+    instruction: t.instruction,
+    engine: t.engine,
+    branch: t.branch,
+    status: t.status,
+    error: t.error,
+    blockedOn: t.status === "failed" && t.blocked_on ? blockedNeed(t.blocked_on) : null,
+    // Où en est la mission, d'après les résultats enregistrés (src/dev/mission.ts) : verdict, vérifié, reste, action attendue.
+    mission: missionState(hub, t),
+    // Vérifications de l'aperçu web (src/dev/preview-check.ts) : lancer, comprendre le blocage, reprendre, lire le bilan.
+    previewChecks: previewChecksOf(store.db, t.id).map((c) => ({ id: c.id, url: c.url, status: c.status, reason: c.reason, unblock: c.unblock, checks: c.checks, at: c.updated_at })),
+    // Copie jamais préparée : « Reprendre » relance depuis le début.
+    prepared: Boolean(t.base_commit),
+    summary: t.summary,
+    diff: t.diff_stat ? JSON.parse(t.diff_stat) : null,
+    commit: t.commit,
+    tests: t.tests ? JSON.parse(t.tests) : null,
+    // L'aperçu de cette version : état gardé en base, adresse du téléphone, et ce qui bloque l'acceptation.
+    previewRec: (() => {
+      const r = readPreview(t);
+      const p = store.dev.project(t.project_id);
+      return r || (p && previewExpected(p)) ? { ...(r ?? {}), publicUrl: r ? previewPublicUrl(r.url) : null, blocker: p && t.status === "review" ? previewBlocker(p, t) : null } : null;
+    })(),
+    rounds: t.rounds,
+    pr: t.pr_url,
+    at: t.created_at,
+    // Dernière transition qui compte (ISO) : « À traiter » trie dessus. Tâche ancienne : sa création ;
+    // change reste alors null (on ne devine pas une transition qu'on n'a pas vue).
+    changedAt: lastChangeAt(t),
+    change: t.change_kind,
+    // En attente d'un agent libre (pas plus de maxParallel() à la fois).
+    waiting: t.status === "working" && isWaitingSlot(t.id),
+    // Ce que l'agent fait en ce moment (dernières étapes), pendant qu'il travaille.
+    steps: t.status === "working" && run ? journal.recentSteps(run.id, 8).map((s) => ({ id: s.id, effect: s.effect, status: s.status, ...stepView(s.tool, s.input) })) : [],
+    checkpoint: t.status === "working" ? (run?.checkpoint ?? null) : null,
+    dependsOn: dependsOn(t),
+    setup: t.setup_log ? JSON.parse(t.setup_log) : null,
+    // Points de reprise : un par tour ; atRound = le tour dont la copie a l'état (null : le dernier).
+    checkpoints: store.dev.checkpoints(t.id).map((c) => ({ round: c.round, summary: c.summary ? c.summary.split("\n").find((l) => l.trim())?.slice(0, 160) ?? "" : "", diff: c.diff_stat ? JSON.parse(c.diff_stat) : null, at: c.created_at })),
+    atRound: t.at_round,
+    comments: store.dev.comments(t.id).map((c) => ({ id: c.id, file: c.file, side: c.side, start: c.line_start, end: c.line_end, snippet: c.snippet, body: c.body, status: c.status, sent: c.sent_round })),
+    issue: t.issue_number ? { number: t.issue_number, url: t.issue_url } : null,
+    prOf: t.pr_of,
+    onPrBranch: t.existing_branch === 1,
+    prStatus: t.pr_status && !t.pr_of ? prView(JSON.parse(t.pr_status), store.dev.project(t.project_id)?.auto_merge === "on" || autoRepair(), t.pr_url ?? "", prHold(hub, { kind: "task", id: t.id })) : null,
+    // Reprise des relectures (src/dev/review-link.ts) : PR rattachée, commit relu, dernière vérification GitHub.
+    reviewLink: reviewLinkView(t),
+    followUps: t.pr_url && !t.pr_of ? store.dev.followUps(`task:${t.id}`).map((f) => ({ id: f.id, title: f.title, status: f.status })) : [],
+    attempts: t.attempts ?? 1,
+    compareWith: t.compare_with,
+    // Binôme : qui relit, combien de tours, où ça en est (et si le relecteur lit en ce moment).
+    reviewer: t.reviewer,
+    // Binôme en relais : l'étape, qui joue, le plan commun et le carnet.
+    duo: duoView(t),
+    // Le fil de la tâche : questions, demandes de modification, messages et réponses.
+    thread: readThread(t).map((e) => ({ ...e, name: e.who === "github" ? (e.author ?? "GitHub") : whoName(e.who) })),
+    reviewRounds: t.review_rounds,
+    reviewState: t.review_state,
+    reviewing: Boolean(t.reviewer) && t.status === "working" && journal.unfinished().some((x) => x.label === `${DEV_REVIEW_PREFIX}${t.id}`),
+    reviewNotes: reviewNotes(t),
+    // Désaccord : l'avis de Clark (résumé, recommandation, retouche prête), et s'il peut en donner un.
+    arbiter: t.review_state === "disagree" ? arbiterOf(t) : null,
+    canArbitrate: t.status === "review" && t.review_state === "disagree" && Boolean(hub.judge),
+    autopilot: Boolean(t.autopilot) || Boolean(t.group_id && store.dev.group(t.group_id)?.autopilot),
+    groupId: t.group_id,
+    // Groupe encore en cours : la suite se demande depuis le groupe (une tâche d'un groupe fini rouvre seule).
+    groupOpen: t.group_id ? !groupFinished(hub, t.group_id) : false,
+    // Lancée sur le mauvais dépôt (l'agent l'a dit) : le projet à proposer pour la relancer.
+    suggestProject: (() => {
+      if (!["working", "review", "failed"].includes(t.status) || t.group_id || t.pr_of || t.existing_branch) return null;
+      const asked = hub.questions().filter((q) => journal.get(q.task_id)?.chat_id === devChat(t.id)).map((q) => q.question);
+      const said = readThread(t).slice(-4).filter((e) => e.who !== "toi").map((e) => e.text);
+      const hit = wrongProjectIn([t.blocked_on, t.error, readDuo(t)?.question ?? null, ...asked, ...said], t.project_id, store.dev.projects().map((p) => ({ id: p.id, name: p.name, path: p.path })));
+      return hit ? { id: hit.id, name: hit.name } : null;
+    })(),
+    model: t.model,
+    effort: t.effort,
+    // Silencieux depuis (ms), si l'agent ne donne plus signe de vie ; et s'il peut être arrêté.
+    stalledSince: t.status === "working" && run ? (hub.stalled().find((x) => x.taskId === run.id)?.since ?? null) : null,
+    // La machine a dormi depuis la dernière activité de l'agent (minutes) : il reprend à son réveil.
+    sleptMinutes: t.status === "working" && run && run.status === "running" ? Math.floor(hub.sleptSinceActivity(run.id) / 60_000) || null : null,
+    stoppable: t.status === "working" && (isWaitingSlot(t.id) || (run ? canStop(run.id) : false)),
+  };
+}
+
+/**
+ * Ce qui pèse dans une tâche dev : sorties de tests, relectures, carnet, discussion. L'état part à chaque
+ * changement ; une tâche finie n'y met que l'essentiel, et l'interface lit ceci quand sa fiche s'ouvre
+ * (/api/dev/tasks/:id/detail). La version change dès qu'un de ces textes change.
+ */
+const devTaskVersion = (t: DevTask) => `${t.updated_at}/${[t.instruction, t.tests, t.thread, t.duo, t.review_notes, t.setup_log].map((x) => x?.length ?? 0).join(".")}`;
+
+export function devTaskDetail(hub: Hub, t: DevTask) {
+  const { instruction, tests, thread, duo, reviewNotes, setup } = devTaskView(hub, t);
+  return { light: devTaskVersion(t), fields: { instruction, tests, thread, duo, reviewNotes, setup } };
+}
+
+function devTaskInState(hub: Hub, t: DevTask) {
+  const v = devTaskView(hub, t);
+  if (t.status !== "accepted" && t.status !== "discarded") return { ...v, light: null };
+  const cut = <T extends { text: string }>(e: T): T => ({ ...e, text: short(e.text, 400) });
+  // La carte de mission, dans la conversation, montre ton dernier message et la réponse qui a suivi.
+  const mine = v.thread.findLastIndex((e) => e.who === "toi");
+  const reply = v.thread.findLastIndex((e) => e.who !== "toi" && e.who !== "github");
+  return {
+    ...v,
+    light: devTaskVersion(t),
+    // Seule la recherche de la page Code lit la consigne, et elle ne parcourt pas les tâches d'un groupe.
+    instruction: t.group_id ? "" : v.instruction,
+    tests: v.tests ? { ...v.tests, output: "", steps: v.tests.steps?.map((x: object) => ({ ...x, output: "" })) } : null,
+    thread: mine < 0 ? [] : [v.thread[mine], ...(reply > mine ? [v.thread[reply]] : [])].map(cut),
+    duo: v.duo ? { ...v.duo, plan: null, notebook: [] } : null,
+    reviewNotes: [],
+    setup: v.setup ? { ...v.setup, output: "" } : null,
+  };
+}
+
+export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => HealthReport; demo?: boolean; voice?: WebVoice; voices?: string[]; browser?: BrowserService; extension?: ExtensionBridge; messages?: MessagesService; slack?: SlackService; plugins?: Plugins; settings?: Settings; preview?: PreviewService; engineLogin?: EngineLogin; terminal?: Terminal; obsidian?: ObsidianLink; macApp?: boolean } = {}) {
   const { config, store, journal, conversation } = hub.deps;
   // Les limites de la vue Dev ne doivent pas masquer une transition récente dans « À traiter ».
   const devChangedSince = new Date(Date.now() - 86400000).toISOString();
@@ -314,100 +432,6 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
     return { status: l.status, url: l.url, asksCode: l.asksCode, codeSent: l.codeSent, error: l.error };
   };
   const mine = <T extends { chat_id: number }>(list: T[]) => list.filter((t) => t.chat_id === OWNER_CHAT);
-  // Une tâche dev telle que l'interface la montre (seule ou dans un groupe).
-  const devTaskView = (t: DevTask) => {
-    const run = journal.lastByLabel(`dev:${t.id}`);
-    return {
-      id: t.id,
-      project: store.dev.project(t.project_id)?.name ?? "?",
-      title: t.title,
-      // Vue Code : titre provisoire (0), de Clark (1) ou renommé (2) ; épinglée ; rangée.
-      titleAuto: t.title_auto,
-      pinned: Boolean(t.pinned),
-      archived: Boolean(t.archived),
-      instruction: t.instruction,
-      engine: t.engine,
-      branch: t.branch,
-      status: t.status,
-      error: t.error,
-      blockedOn: t.status === "failed" && t.blocked_on ? blockedNeed(t.blocked_on) : null,
-      // Où en est la mission, d'après les résultats enregistrés (src/dev/mission.ts) : verdict, vérifié, reste, action attendue.
-      mission: missionState(hub, t),
-      // Vérifications de l'aperçu web (src/dev/preview-check.ts) : lancer, comprendre le blocage, reprendre, lire le bilan.
-      previewChecks: previewChecksOf(store.db, t.id).map((c) => ({ id: c.id, url: c.url, status: c.status, reason: c.reason, unblock: c.unblock, checks: c.checks, at: c.updated_at })),
-      // Copie jamais préparée : « Reprendre » relance depuis le début.
-      prepared: Boolean(t.base_commit),
-      summary: t.summary,
-      diff: t.diff_stat ? JSON.parse(t.diff_stat) : null,
-      commit: t.commit,
-      tests: t.tests ? JSON.parse(t.tests) : null,
-      // L'aperçu de cette version : état gardé en base, adresse du téléphone, et ce qui bloque l'acceptation.
-      previewRec: (() => {
-        const r = readPreview(t);
-        const p = store.dev.project(t.project_id);
-        return r || (p && previewExpected(p)) ? { ...(r ?? {}), publicUrl: r ? previewPublicUrl(r.url) : null, blocker: p && t.status === "review" ? previewBlocker(p, t) : null } : null;
-      })(),
-      rounds: t.rounds,
-      pr: t.pr_url,
-      at: t.created_at,
-      // Dernière transition qui compte (ISO) : « À traiter » trie dessus. Tâche ancienne : sa création ;
-      // change reste alors null (on ne devine pas une transition qu'on n'a pas vue).
-      changedAt: lastChangeAt(t),
-      change: t.change_kind,
-      // En attente d'un agent libre (pas plus de maxParallel() à la fois).
-      waiting: t.status === "working" && isWaitingSlot(t.id),
-      // Ce que l'agent fait en ce moment (dernières étapes), pendant qu'il travaille.
-      steps: t.status === "working" && run ? journal.recentSteps(run.id, 8).map((s) => ({ id: s.id, effect: s.effect, status: s.status, ...stepView(s.tool, s.input) })) : [],
-      checkpoint: t.status === "working" ? (run?.checkpoint ?? null) : null,
-      dependsOn: dependsOn(t),
-      setup: t.setup_log ? JSON.parse(t.setup_log) : null,
-      // Points de reprise : un par tour ; atRound = le tour dont la copie a l'état (null : le dernier).
-      checkpoints: store.dev.checkpoints(t.id).map((c) => ({ round: c.round, summary: c.summary ? c.summary.split("\n").find((l) => l.trim())?.slice(0, 160) ?? "" : "", diff: c.diff_stat ? JSON.parse(c.diff_stat) : null, at: c.created_at })),
-      atRound: t.at_round,
-      comments: store.dev.comments(t.id).map((c) => ({ id: c.id, file: c.file, side: c.side, start: c.line_start, end: c.line_end, snippet: c.snippet, body: c.body, status: c.status, sent: c.sent_round })),
-      issue: t.issue_number ? { number: t.issue_number, url: t.issue_url } : null,
-      prOf: t.pr_of,
-      onPrBranch: t.existing_branch === 1,
-      prStatus: t.pr_status && !t.pr_of ? prView(JSON.parse(t.pr_status), store.dev.project(t.project_id)?.auto_merge === "on" || autoRepair(), t.pr_url ?? "", prHold(hub, { kind: "task", id: t.id })) : null,
-      // Reprise des relectures (src/dev/review-link.ts) : PR rattachée, commit relu, dernière vérification GitHub.
-      reviewLink: reviewLinkView(t),
-      followUps: t.pr_url && !t.pr_of ? store.dev.followUps(`task:${t.id}`).map((f) => ({ id: f.id, title: f.title, status: f.status })) : [],
-      attempts: t.attempts ?? 1,
-      compareWith: t.compare_with,
-      // Binôme : qui relit, combien de tours, où ça en est (et si le relecteur lit en ce moment).
-      reviewer: t.reviewer,
-      // Binôme en relais : l'étape, qui joue, le plan commun et le carnet.
-      duo: duoView(t),
-      // Le fil de la tâche : questions, demandes de modification, messages et réponses.
-      thread: readThread(t).map((e) => ({ ...e, name: e.who === "github" ? (e.author ?? "GitHub") : whoName(e.who) })),
-      reviewRounds: t.review_rounds,
-      reviewState: t.review_state,
-      reviewing: Boolean(t.reviewer) && t.status === "working" && journal.unfinished().some((x) => x.label === `${DEV_REVIEW_PREFIX}${t.id}`),
-      reviewNotes: reviewNotes(t),
-      // Désaccord : l'avis de Clark (résumé, recommandation, retouche prête), et s'il peut en donner un.
-      arbiter: t.review_state === "disagree" ? arbiterOf(t) : null,
-      canArbitrate: t.status === "review" && t.review_state === "disagree" && Boolean(hub.judge),
-      autopilot: Boolean(t.autopilot) || Boolean(t.group_id && store.dev.group(t.group_id)?.autopilot),
-      groupId: t.group_id,
-      // Groupe encore en cours : la suite se demande depuis le groupe (une tâche d'un groupe fini rouvre seule).
-      groupOpen: t.group_id ? !groupFinished(hub, t.group_id) : false,
-      // Lancée sur le mauvais dépôt (l'agent l'a dit) : le projet à proposer pour la relancer.
-      suggestProject: (() => {
-        if (!["working", "review", "failed"].includes(t.status) || t.group_id || t.pr_of || t.existing_branch) return null;
-        const asked = hub.questions().filter((q) => journal.get(q.task_id)?.chat_id === devChat(t.id)).map((q) => q.question);
-        const said = readThread(t).slice(-4).filter((e) => e.who !== "toi").map((e) => e.text);
-        const hit = wrongProjectIn([t.blocked_on, t.error, readDuo(t)?.question ?? null, ...asked, ...said], t.project_id, store.dev.projects().map((p) => ({ id: p.id, name: p.name, path: p.path })));
-        return hit ? { id: hit.id, name: hit.name } : null;
-      })(),
-      model: t.model,
-      effort: t.effort,
-      // Silencieux depuis (ms), si l'agent ne donne plus signe de vie ; et s'il peut être arrêté.
-      stalledSince: t.status === "working" && run ? (hub.stalled().find((x) => x.taskId === run.id)?.since ?? null) : null,
-      // La machine a dormi depuis la dernière activité de l'agent (minutes) : il reprend à son réveil.
-      sleptMinutes: t.status === "working" && run && run.status === "running" ? Math.floor(hub.sleptSinceActivity(run.id) / 60_000) || null : null,
-      stoppable: t.status === "working" && (isWaitingSlot(t.id) || (run ? canStop(run.id) : false)),
-    };
-  };
   return {
     clark: {
       engine: hub.engine(),
@@ -417,6 +441,8 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
       model: hub.engine().model,
       hasApiKey: config.hasApiKey,
       telegram: Boolean(config.telegram),
+      // L'app Mac est ouverte et suit Clark : c'est elle qui montre les notifications du Mac.
+      macApp: Boolean(opts.macApp),
       demo: Boolean(opts.demo),
       // Démo : un plugin d'exemple à relire, dans un dossier temporaire.
       demoPlugin: opts.demo ? (process.env.CLARK_DEMO_PLUGIN ?? null) : null,
@@ -593,13 +619,13 @@ export function snapshot(hub: Hub, opts: { remote?: unknown; health?: () => Heal
         commit: g.commit_sha,
         pr: g.pr_url,
         at: g.created_at,
-        tasks: store.dev.groupTasks(g.id).map(devTaskView),
+        tasks: store.dev.groupTasks(g.id).map((t) => devTaskInState(hub, t)),
         issue: g.issue_number ? { number: g.issue_number, url: g.issue_url } : null,
         prStatus: g.pr_status ? prView(JSON.parse(g.pr_status), store.dev.project(g.project_id)?.auto_merge === "on" || autoRepair(), g.pr_url ?? "", prHold(hub, { kind: "group", id: g.id })) : null,
         followUps: g.pr_url ? store.dev.followUps(`group:${g.id}`).map((f) => ({ id: f.id, title: f.title, status: f.status })) : [],
         gates: store.dev.gates(g.id).map((x) => ({ id: x.id, question: x.question, options: x.options, tasks: x.task_ids, resolution: x.resolution })),
       })),
-      tasks: store.dev.list(undefined, devChangedSince).map(devTaskView),
+      tasks: store.dev.list(undefined, devChangedSince).map((t) => devTaskInState(hub, t)),
       // Rangées : une vue légère (la liste « Rangées » ne montre que le titre, le projet et l'état).
       archived: store.dev.archivedList().map((t) => ({ id: t.id, project: store.dev.project(t.project_id)?.name ?? "?", title: t.title, status: t.status, pr: t.pr_url, at: t.created_at, engine: t.engine, rounds: t.rounds })),
     },
@@ -990,7 +1016,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
   let googleLogin: { state: string; verifier: string; redirect: string; at: number } | null = null;
   // Tailscale lu une fois (puis à la demande) : pour la carte « Accès depuis le téléphone ».
   let tailscale = tailscaleInfo();
-  const streams = new Set<ServerResponse>();
+  const streams = new Map<ServerResponse, { feed: "state" | "onglet" | "mac"; last: string }>();
   // La santé : celle de Clark (avec alertes, ping, surveillance), ou un relevé simple (tests, démo).
   // Agents créés par l'utilisateur : le registre est chargé ici (et relu à chaque changement).
   const custom = new CustomAgents(hub.deps.store.db);
@@ -1005,8 +1031,15 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     });
   const health = opts.health ?? cachedHealth(hub, { root: paths.root, logFile: join(paths.root, "data", "logs", "clark.log"), backupDir: join(paths.root, "data", "backups") });
   const remoteView = () => ({ hosts: access.remote, users: access.users ? [...access.users] : [], port: opts.port, tailscale });
-  const view = () => snapshot(hub, { remote: remoteView(), health, demo: opts.demo, voice, voices, browser: opts.browser, extension: opts.extension, messages: opts.messages, slack: opts.slack, plugins: opts.plugins, settings: opts.settings, preview: opts.preview, engineLogin: opts.engineLogin, terminal: opts.terminal, obsidian: opts.obsidian });
-  const state = () => JSON.stringify(view());
+  const view = () => snapshot(hub, { remote: remoteView(), health, demo: opts.demo, voice, voices, browser: opts.browser, extension: opts.extension, messages: opts.messages, slack: opts.slack, plugins: opts.plugins, settings: opts.settings, preview: opts.preview, engineLogin: opts.engineLogin, terminal: opts.terminal, obsidian: opts.obsidian, macApp: [...streams.values()].some((s) => s.feed === "mac") });
+  // Ce que suit chaque page ouverte : l'état complet, ou seulement ce qui t'attend (onglet caché, app Mac).
+  const titleOf = (t: Task) => short(historyTitle(t, hub.deps.store), 160);
+  const feeds = {
+    state: () => JSON.stringify(view()),
+    onglet: () => JSON.stringify(attention(hub, titleOf)),
+    mac: () => JSON.stringify(macAttention(hub, titleOf)),
+  };
+  const send = (res: ServerResponse, feed: keyof typeof feeds, data: string) => res.write(`event: ${feed === "state" ? "state" : "veille"}\ndata: ${data}\n\n`);
 
   // Plusieurs changements rapprochés (une étape, puis son résultat) partent en un seul envoi.
   let pendingPush: NodeJS.Timeout | null = null;
@@ -1014,8 +1047,17 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
     if (pendingPush || streams.size === 0) return;
     pendingPush = setTimeout(() => {
       pendingPush = null;
-      const data = `event: state\ndata: ${state()}\n\n`;
-      for (const res of streams) res.write(data);
+      // Clark s'arrête : la base est fermée, plus rien à lire ni à envoyer.
+      if (!hub.deps.store.db.isOpen) return;
+      const made: Partial<Record<keyof typeof feeds, string>> = {};
+      for (const [res, s] of streams) {
+        const data = (made[s.feed] ??= feeds[s.feed]());
+        // En veille, rien ne part si rien n'a changé. L'état complet part toujours : la page se redessine
+        // à sa réception, et un bouton en attente se libère même quand l'action n'a rien changé.
+        if (s.feed !== "state" && data === s.last) continue;
+        s.last = data;
+        send(res, s.feed, data);
+      }
     }, 80);
   });
 
@@ -1249,6 +1291,12 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         const o = stepOutput(store.db, Number(stepOut[1]));
         return o ? json(res, 200, o) : json(res, 404, { error: "Étape introuvable" });
       }
+      // Le détail d'une tâche finie, que l'état n'envoie pas à chaque changement.
+      const taskDetail = path.match(/^\/api\/dev\/tasks\/(\d+)\/detail$/);
+      if (taskDetail) {
+        const t = store.dev.get(Number(taskDetail[1]));
+        return t ? json(res, 200, devTaskDetail(hub, t)) : json(res, 404, { error: "Tâche introuvable" });
+      }
       const patch = path.match(/^\/api\/dev\/tasks\/(\d+)\/diff$/);
       if (patch) {
         const text = await devPatch(hub, Number(patch[1])).catch((err) => `Diff indisponible : ${err instanceof Error ? err.message : String(err)}`);
@@ -1336,12 +1384,19 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
       if (media) return sendVideo(req, res, store.posts.get(Number(media[1])));
       if (path === "/api/events") {
         res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": "text/event-stream", Connection: "keep-alive" });
-        res.write(`event: state\ndata: ${state()}\n\n`);
-        streams.add(res);
+        // Un onglet caché et l'app Mac ne demandent que ce qui t'attend (src/gateway/attention.ts).
+        const quiet = url.searchParams.get("veille");
+        const feed = quiet === "mac" || quiet === "onglet" ? quiet : "state";
+        const first = feeds[feed]();
+        send(res, feed, first);
+        streams.set(res, { feed, last: feed === "state" ? "" : first });
+        // Réglages › Notifications dit si l'app Mac est branchée.
+        if (feed === "mac") hub.touch();
         const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
         req.on("close", () => {
           clearInterval(ping);
           streams.delete(res);
+          if (feed === "mac") hub.touch();
         });
         return;
       }
@@ -2544,7 +2599,7 @@ export function startWeb(hub: Hub, opts: { health?: (fresh?: boolean) => HealthR
         url: `http://localhost:${opts.port}`,
         close: () =>
           new Promise<void>((done) => {
-            for (const res of streams) res.end();
+            for (const res of streams.keys()) res.end();
             server.close(() => done());
             // Une connexion restée ouverte (la page, le relais de Tailscale) retenait server.close :
             // les inactives sont coupées tout de suite, les autres après 2 s.
